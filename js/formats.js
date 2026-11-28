@@ -22,7 +22,6 @@ export const LEGAL_KEYS = [...new Set(Object.values(FORMATS).map((f) => f.key).f
 const LEGAL_NAMES = { l: 'Legal', n: 'No legal', b: 'Prohibida', r: 'Restringida' };
 export const legalName = (v) => LEGAL_NAMES[v] || '—';
 
-const PARTNER_KW = ['partner', 'partner with', 'friends forever', "doctor's companion", 'choose a background'];
 
 function copyLimit(d, fmt) {
   if (/\bBasic\b/.test(d.type_line || '')) return Infinity;
@@ -34,6 +33,20 @@ function copyLimit(d, fmt) {
     return words[m[1].toLowerCase()] || parseInt(m[1], 10) || 4;
   }
   return fmt.singleton ? 1 : fmt.copies;
+}
+
+// Parejas de comandantes: Partner, Partner with, Friends forever, Doctor's companion, Choose a Background
+function validPair(a, b) {
+  const kw = (c) => (c.kw || []).map((k) => k.toLowerCase());
+  const [ka, kb] = [kw(a), kw(b)];
+  const both = (k) => ka.includes(k) && kb.includes(k);
+  if (both('partner') || both('friends forever')) return true;
+  if (ka.includes('partner with') || kb.includes('partner with')) return true;
+  const doctor = (c) => /\bTime Lord Doctor\b/.test(c.type_line || '');
+  if ((ka.includes("doctor's companion") && doctor(b)) || (kb.includes("doctor's companion") && doctor(a))) return true;
+  const bg = (c) => /\bBackground\b/.test(c.type_line || '');
+  if ((ka.includes('choose a background') && bg(b)) || (kb.includes('choose a background') && bg(a))) return true;
+  return false;
 }
 
 function canBeCommander(d, fmt) {
@@ -90,10 +103,7 @@ export function validateDeck(deck, fmtKey, getDef) {
     if (!cmdN) errors.push('Elige un comandante.');
     if (cmdN > 2) errors.push('No puede haber más de dos comandantes.');
     for (const c of cmds) if (!canBeCommander(c, fmt)) errors.push(`${c.name} no puede ser comandante.`);
-    if (cmds.length === 2) {
-      const ok = cmds.every((c) => c.kw?.some((k) => PARTNER_KW.includes(k.toLowerCase())) || /\bBackground\b/.test(c.type_line || ''));
-      if (!ok) warnings.push('Dos comandantes solo valen si tienen Compañero (Partner) o similar.');
-    }
+    if (cmds.length === 2 && !validPair(cmds[0], cmds[1])) warnings.push('Dos comandantes solo valen si tienen Compañero (Partner) o similar.');
     if (cmds.length) {
       const ci = new Set(cmds.flatMap((c) => c.ci || []));
       const out = [];

@@ -80,3 +80,19 @@ test('Vintage: restringida', () => {
   const v = validateDeck({ main: [{ id: 'ring', n: 2 }, { id: 'mtn', n: 58 }], side: [], commanders: [] }, 'vintage', g);
   assert.ok(v.errors.some((e) => e.includes('restringida')));
 });
+
+test('parejas de comandantes: Doctor y acompañante, Partner with', () => {
+  const D = {
+    doc: { id: 'doc', name: 'The Tenth Doctor', type_line: 'Legendary Creature — Time Lord Doctor', ci: ['R', 'G', 'U'], kw: [] },
+    rose: { id: 'rose', name: 'Rose Tyler', type_line: 'Legendary Creature — Human', ci: ['W'], kw: ["Doctor's companion"] },
+    frodo: { id: 'frodo', name: 'Frodo', type_line: 'Legendary Creature — Halfling', ci: ['W'], kw: ['Partner with'] },
+    sam: { id: 'sam', name: 'Sam', type_line: 'Legendary Creature — Halfling', ci: ['G'], kw: ['Partner with'] },
+    bear: { id: 'bear', name: 'Some Legend', type_line: 'Legendary Creature — Bear', ci: ['G'], kw: [] },
+  };
+  const g = (id) => D[id];
+  const deck = (c) => ({ main: [], side: [], commanders: c });
+  const warn = (c) => validateDeck(deck(c), 'commander', g).warnings.some((w) => w.includes('Dos comandantes'));
+  assert.equal(warn(['doc', 'rose']), false);
+  assert.equal(warn(['frodo', 'sam']), false);
+  assert.equal(warn(['bear', 'rose']), true);
+});

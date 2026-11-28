@@ -8,7 +8,7 @@ import { GROUPS, deckGroup, imgOf, nameOf, typeOf, face } from '../cardinfo.js';
 import { S, SCREENS, SHEETS, A, go, render, toast, openSheet, closeSheet, ask, confirmDlg, icon, symText, backBar } from './core.js';
 import { hostRoom, joinRoom, restoreHost, leaveRoom, deckPayload } from './room.js';
 import { importText } from './importer.js';
-import { preconList, ensurePrecons, addPrecon } from './precons.js';
+import { preconList, ensurePrecons, addPrecon, GROUPS as PRECON_GROUPS } from './precons.js';
 
 const fmtOptions = (sel) =>
   Object.entries(FORMATS)
@@ -28,7 +28,11 @@ const deckOptions = (sel) => {
   }
   const have = new Set(decks.map((d) => d.precon).filter(Boolean));
   const pre = list.filter((p) => !have.has(p.id));
-  return pre.length ? `${decks.length ? `<optgroup label="Tus mazos">${mine}</optgroup>` : mine}<optgroup label="Mazos precon (se descargan al elegirlos)">${pre.map((p) => `<option value="precon:${esc(p.id)}">${esc(p.name)} · ${esc(p.commander)}</option>`).join('')}</optgroup>` : mine;
+  const groups = PRECON_GROUPS.map(([g, label]) => {
+    const l = pre.filter((p) => (p.group || 'popular') === g);
+    return l.length ? `<optgroup label="Precon · ${esc(label)} (se descarga al elegirlo)">${l.map((p) => `<option value="precon:${esc(p.id)}">${esc(p.name)} · ${esc(p.commander)}</option>`).join('')}</optgroup>` : '';
+  }).join('');
+  return pre.length ? `${decks.length ? `<optgroup label="Tus mazos">${mine}</optgroup>` : mine}${groups}` : mine;
 };
 
 function refreshDeckSelects(sel) {

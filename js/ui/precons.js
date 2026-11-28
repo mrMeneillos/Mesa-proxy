@@ -28,11 +28,12 @@ async function loadCommanders() {
   const map = cmdMap();
   const missing = DATA.decks.filter((d) => !map[d.id] || !store.getCard(map[d.id]));
   if (!missing.length) return;
-  const ids = missing.map((d) => (d.cmdCn ? { set: d.cmdSet, collector_number: d.cmdCn } : { name: d.commander, set: d.cmdSet }));
+  const ids = missing.map((d) => (d.cmdCn ? { set: d.cmdSet, collector_number: d.cmdCn } : { name: d.cmdName || d.commander, set: d.cmdSet }));
   const r = await api('/cards/collection', { identifiers: ids });
   const defs = [];
   for (const d of missing) {
-    const c = (r.data || []).find((x) => (d.cmdCn ? x.set === d.cmdSet && x.collector_number === d.cmdCn : x.name.toLowerCase() === d.commander.toLowerCase() || x.name.split(' // ')[0].toLowerCase() === d.commander.toLowerCase()));
+    const nm = (d.cmdName || d.commander).toLowerCase();
+    const c = (r.data || []).find((x) => (d.cmdCn ? x.set === d.cmdSet && x.collector_number === d.cmdCn : x.name.toLowerCase() === nm || x.name.split(' // ')[0].toLowerCase() === nm));
     if (c) {
       const def = compact(c);
       defs.push(def);
@@ -62,6 +63,27 @@ export async function addPrecon(id, onProgress = () => {}) {
 const pips = (ci) => (ci?.length ? ci : ['C']).map((c) => `<img class="sym" src="${symbolUrl(c)}" alt="${c}">`).join('');
 const owned = (id) => store.listDecks().filter((d) => d.precon === id);
 
+export const GROUPS = [
+  ['popular', 'Los más jugados'],
+  ['ff', 'Final Fantasy'],
+  ['marvel', 'Marvel'],
+  ['40k', 'Warhammer 40.000'],
+  ['lotr', 'El Señor de los Anillos'],
+  ['who', 'Doctor Who'],
+  ['fallout', 'Fallout'],
+];
+
+function tile(p, map) {
+  const c = store.getCard(map[p.id]);
+  const src = c ? imgOf(c, 0, 'normal') : null;
+  const have = owned(p.id).length;
+  return `<button class="precon" data-a="preconOpen" data-id="${esc(p.id)}">
+    <span class="art">${src ? `<img src="${esc(src)}" alt="" loading="lazy">` : ''}</span>
+    <span class="pi"><b>${esc(cleanName(p.name))}</b><small>${esc(p.commander)}</small><small>${esc(prod(p))}</small>
+    <span class="pips">${c ? pips(c.ci) : ''}${p.theme ? `<em>${esc(p.theme)}</em>` : ''}</span></span>
+    ${have ? '<i class="have">Lo tienes</i>' : ''}</button>`;
+}
+
 SCREENS.precons = {
   html() {
     if (!DATA) {
@@ -75,24 +97,25 @@ SCREENS.precons = {
       return `${backBar('Mazos precon', 'decks')}<main class="pad"><p class="hint pulse">Cargando…</p></main>`;
     }
     const map = cmdMap();
+    const f = S.preconFilter || 'all';
+    const groups = GROUPS.filter(([g]) => f === 'all' || f === g);
     return `${backBar('Mazos precon', 'decks')}
     <main class="pad">
-      <p class="hint">Mazos preconstruidos de Commander, ordenados por la popularidad de su comandante en EDHREC. Al añadir uno se descargan sus 100 cartas de Scryfall y queda en «Mis mazos» para jugarlo o modificarlo.</p>
-      <div class="precons">${DATA.decks
-        .map((p) => {
-          const c = store.getCard(map[p.id]);
-          const src = c ? imgOf(c, 0, 'normal') : null;
-          const have = owned(p.id).length;
-          return `<button class="precon" data-a="preconOpen" data-id="${esc(p.id)}">
-          <span class="art">${src ? `<img src="${esc(src)}" alt="" loading="lazy">` : ''}</span>
-          <span class="pi"><b>${esc(cleanName(p.name))}</b><small>${esc(p.commander)}</small><small>${esc(prod(p))}</small>
-          <span class="pips">${c ? pips(c.ci) : ''}${p.theme ? `<em>${esc(p.theme)}</em>` : ''}</span></span>
-          ${have ? '<i class="have">Lo tienes</i>' : ''}</button>`;
+      <p class="hint">Mazos preconstruidos de Commander con sus listas oficiales. Al añadir uno se descargan sus 100 cartas de Scryfall y queda en «Mis mazos» para jugarlo o modificarlo.</p>
+      <nav class="chips" data-keep="chips">${[['all', 'Todos'], ...GROUPS].map(([g, l]) => `<button class="chip ${f === g ? 'on' : ''}" data-a="preconFilter" data-g="${g}">${esc(l)}</button>`).join('')}</nav>
+      ${groups
+        .map(([g, label]) => {
+          const list = DATA.decks.filter((p) => (p.group || 'popular') === g);
+          if (!list.length) return '';
+          return `<h3 class="sec">${esc(label)} <span>${list.length}</span></h3>${g === 'popular' ? '<p class="hint">Ordenados por la popularidad de su comandante en EDHREC.</p>' : ''}<div class="precons">${list.map((p) => tile(p, map)).join('')}</div>`;
         })
-        .join('')}</div>
-      <p class="hint">Listas oficiales publicadas por Wizards of the Coast.</p>
+        .join('')}
     </main>`;
   },
+};
+A.preconFilter = (ds) => {
+  S.preconFilter = ds.g;
+  render();
 };
 
 const prod = (p) => (String(p.product).includes(String(p.year)) ? p.product : `${p.product} · ${p.year}`);

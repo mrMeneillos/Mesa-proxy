@@ -11,7 +11,10 @@ Esta versión incluye las **fases 1 a 4** del plan.
 | 3. Multijugador en la misma WiFi | Salas de hasta 8 jugadores con código de 6 letras, pila visible con prioridad (Pasar / Responder), Commander (zona de mando, impuesto de comandante, daño de comandante, 40 vidas), todos contra todos, registro de acciones y avisos |
 | 4. Multijugador por internet | La misma conexión WebRTC funciona por internet, con reconexión automática si alguien pierde la conexión y recuperación de la partida si el anfitrión cierra la app |
 
-Además incluye una biblioteca de **mazos precon de Commander**: 16 de los más jugados (elegidos por la popularidad de su comandante en EDHREC), listos para añadir a «Mis mazos» con un toque.
+Además incluye una biblioteca de **38 mazos precon de Commander**, listos para añadir a «Mis mazos» con un toque (también desde el selector de mazo al crear o unirse a una sala):
+
+- 14 de los más jugados, elegidos por la popularidad de su comandante en EDHREC.
+- Los cuatro mazos de cada edición de Universes Beyond: Final Fantasy, Marvel Super Heroes, Warhammer 40.000, El Señor de los Anillos, Doctor Who y Fallout.
 
 La app **no comprueba las reglas de Magic** todavía (eso es la fase 5): se juega como en una mesa real.
 

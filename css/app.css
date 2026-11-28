@@ -158,6 +158,10 @@ em.bad { color: #ffb4a6; background: rgba(236, 90, 67, 0.15); }
 .curve i { font-style: normal; color: var(--muted); padding-bottom: 4px; }
 
 /* ---------- precons ---------- */
+.chips { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: 0 calc(-1 * max(4vw, 14px)); padding: 2px max(4vw, 14px); }
+.chips::-webkit-scrollbar { display: none; }
+.chip { flex: none; min-height: 38px; padding: 6px 14px; border-radius: 99px; border: 1px solid var(--line); background: rgba(8, 22, 17, 0.72); cursor: pointer; font-weight: 700; font-size: 15px; white-space: nowrap; }
+.chip.on { background: var(--brass); color: #1d1405; border-color: var(--brass-d); }
 .precons { display: grid; gap: 10px; }
 .precon { position: relative; display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 12px; align-items: center; padding: 8px; border-radius: var(--r); background: rgba(8, 22, 17, 0.72); border: 1px solid var(--line); cursor: pointer; text-align: left; }
 .precon:active { transform: scale(0.99); }

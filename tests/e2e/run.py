@@ -122,6 +122,18 @@ with sync_playwright() as pw:
     tap(a, 'Mazos precon')
     a.wait_for_selector('.precon .art img', timeout=15000)
     shot(a, '02e-precons')
+    a.locator('.chip', has_text='Doctor Who').click()
+    assert a.locator('.precon').count() == 4
+    a.locator('.precon', has_text='Timey-Wimey').click()
+    sheet_btn(a, 'Añadir a mis mazos')
+    a.wait_for_selector('.deck-ed', timeout=30000)
+    time.sleep(0.3)
+    assert 'Válido para Commander' in a.inner_text('main'), a.inner_text('.check')
+    assert a.locator('.cname[data-sec=commander]').count() == 2  # el Doctor y su acompañante
+    shot(a, '02e2-who-deck')
+    a.get_by_role('button', name='Volver').click()
+    tap(a, 'Mazos precon')
+    a.locator('.chip', has_text='Todos').click()
     a.locator('.precon').first.click()
     sheet_btn(a, 'Añadir a mis mazos')
     a.wait_for_selector('.deck-ed', timeout=30000)
