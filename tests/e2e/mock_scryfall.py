@@ -51,6 +51,8 @@ CARDS = [
     card('jace', 'Jace Beleren', '{1}{U}{U}', 3, 'Legendary Planeswalker — Jace', '+2: Each player draws a card.\n−1: Target player draws a card.\n−10: Target player mills twenty cards.', 'U', loyalty='3'),
     card('krenko', 'Krenko, Mob Boss', '{2}{R}{R}', 4, 'Legendary Creature — Goblin Warrior', '{T}: Create X 1/1 red Goblin creature tokens, where X is the number of Goblins you control.', 'R', p='3', t='3', parts=[part('tgob', 'Goblin', 'Token Creature — Goblin')]),
     card('tgob', 'Goblin', '', 0, 'Token Creature — Goblin', '', 'R', p='1', t='1', layout='token', setc='tm13'),
+    card('visionary', 'Elvish Visionary', '{1}{G}', 2, 'Creature — Elf Shaman', 'When Elvish Visionary enters the battlefield, draw a card.', 'G', p='1', t='1'),
+    card('kavu', 'Flametongue Kavu', '{3}{R}', 4, 'Creature — Kavu', 'When Flametongue Kavu enters the battlefield, it deals 4 damage to target creature.', 'R', p='4', t='2'),
     card('ring', 'Sol Ring', '{1}', 1, 'Artifact', '{T}: Add {C}{C}.', legal=leg(modern='not_legal', pioneer='not_legal', standard='not_legal', legacy='banned', vintage='restricted', pauper='not_legal')),
 ]
 # Carta de doble cara (transformar): las imágenes están en cada cara

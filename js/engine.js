@@ -4,7 +4,7 @@
 
 import { shuffle as shuf, clampInt } from './util.js';
 import { typeOf, nameOf, isPermanentType, hasKw, loyaltyOf, isLand, isCreature, ptOf } from './cardinfo.js';
-import { spellEffects, activatedAbilities, describe } from './effects.js';
+import { spellEffects, activatedAbilities, triggeredAbilities, entersWith, describe } from './effects.js';
 import { emptyPool, parseCost, manaCostOf, manaSources, planPayment, allocate, costText, manaOptions, MANA } from './mana.js';
 
 export const PHASES = [
@@ -189,8 +189,13 @@ function resetPerm(c) {
 }
 
 // Mueve una carta a una zona. Devuelve la carta o null si era una ficha y deja de existir.
-function moveTo(st, c, to, ctx, { pos = 'top', ctrl, down = false } = {}) {
+function moveTo(st, c, to, ctx, { pos = 'top', ctrl, down = false, x = 0 } = {}) {
   const from = c.z;
+  // Sale del campo: puede activar disparos («when ~ dies», «whenever another creature dies»...)
+  if (from === 'battlefield' && to !== 'battlefield' && ctx) {
+    const d = ctx.getDef(c.def);
+    raise(st, { type: 'leave', to, card: { ...c }, creature: !c.down && isCreature(d, c.face), typeLine: c.down ? '' : typeOf(d, c.face) }, ctx);
+  }
   detach(st, c);
   if (from === 'battlefield' && to !== 'battlefield') resetPerm(c);
   if (from === 'stack' && to !== 'battlefield') c.down = false;
@@ -218,10 +223,23 @@ function moveTo(st, c, to, ctx, { pos = 'top', ctrl, down = false } = {}) {
   const arr = st.zones[zp][to];
   if (to === 'library' && pos !== 'bottom') arr.unshift(c.iid);
   else arr.push(c.iid);
+  if (to === 'battlefield' && from !== 'battlefield' && ctx) {
+    const d = ctx.getDef(c.def);
+    if (!c.down && d) {
+      // «Enters with two +1/+1 counters on it», «enters tapped»
+      const ew = entersWith(d, c.face);
+      for (const k of ew.counters) {
+        const n = k.n === 'x' ? x : k.n;
+        if (n > 0) c.ctr[k.k] = (c.ctr[k.k] || 0) + n;
+      }
+      if (ew.tapped) c.tapped = true;
+    }
+    raise(st, { type: 'enter', card: c, typeLine: c.down ? '' : typeOf(d, c.face) }, ctx);
+  }
   return c;
 }
 
-function drawN(st, pid, n) {
+function drawN(st, pid, n, ctx = null) {
   const z = st.zones[pid];
   let k = 0;
   for (; k < n && z.library.length; k++) {
@@ -230,6 +248,7 @@ function drawN(st, pid, n) {
     c.z = 'hand';
     c.zp = pid;
     z.hand.push(iid);
+    if (ctx) raise(st, { type: 'draw', pid }, ctx);
   }
   return k;
 }
@@ -316,6 +335,7 @@ function doBlock(st, P, b, at, ctx, lines) {
   b.blkOf = at.iid;
   at.blocked = true;
   lines.push(`${an} con ${bn}`);
+  raise(st, { type: 'block', card: b }, ctx);
 }
 
 // Un paso de daño de combate. who(c): qué criaturas hacen daño en este paso (dañar primero...)
@@ -358,10 +378,14 @@ function dealStep(st, ctx, who, lines) {
       T.life -= e.n;
       if (e.src.cmd) T.cmdDmg[e.src.iid] = (T.cmdDmg[e.src.iid] || 0) + e.n;
       lines.push(`${sn} hace ${e.n} a ${T.name} (${T.life} vidas${e.src.cmd ? `, ${T.cmdDmg[e.src.iid]} de comandante` : ''})`);
+      raise(st, { type: 'combatDamage', card: e.src }, ctx);
     }
     if (KW(e.src, ctx, 'Lifelink')) {
       const C = player(st, e.src.ctrl);
-      if (C) C.life += e.n;
+      if (C) {
+        C.life += e.n;
+        raise(st, { type: 'gain', pid: C.id }, ctx);
+      }
     }
   }
 }
@@ -433,7 +457,7 @@ function resolveTop(st, ctx) {
       const d = ctx.getDef(c.def);
       if (isPermanentType(typeOf(d, c.face))) {
         c.z = 'stackgone';
-        moveTo(st, c, 'battlefield', ctx, { ctrl: it.ctrl });
+        moveTo(st, c, 'battlefield', ctx, { ctrl: it.ctrl, x: it.x || 0 });
         log(st, `Se resuelve ${nm}: entra en el campo de batalla.`, { k: 'stack' });
       } else if (it.copy || c.tok) {
         delete st.cards[c.iid];
@@ -447,7 +471,7 @@ function resolveTop(st, ctx) {
       }
     }
   } else {
-    log(st, `Se resuelve la habilidad de ${it.srcName || '—'}: ${short(it.fxText || it.text)}`, { k: 'stack' });
+    log(st, `Se resuelve ${it.kind === 'trigger' ? 'el disparo' : 'la habilidad'} de ${it.srcName || '—'}: ${short(it.fxText || it.text)}`, { k: 'stack' });
     if (it.fx) applyFx(st, it, ctx);
   }
   if (st.stack.length) givePrioTo(st, st.turn.active, ctx);
@@ -555,6 +579,14 @@ function stateChecks(st, ctx) {
     for (const iid of [...st.zones[p.id].battlefield]) {
       const c = st.cards[iid];
       const d = ctx.getDef(c.def);
+      // Un contador +1/+1 y uno -1/-1 en la misma carta se anulan
+      const both = Math.min(c.ctr['+1/+1'] || 0, c.ctr['-1/-1'] || 0);
+      if (both) {
+        for (const k of ['+1/+1', '-1/-1']) {
+          c.ctr[k] -= both;
+          if (!c.ctr[k]) delete c.ctr[k];
+        }
+      }
       if (isCreature(d, c.face) && !c.down) {
         const t = parseInt(ptOf(c, d)?.t, 10);
         if (!Number.isFinite(t)) continue;
@@ -570,6 +602,112 @@ function stateChecks(st, ctx) {
       }
     }
 }
+
+// ---------- disparos ----------
+// Los eventos (entrar, morir, atacar, fases, lanzar, ganar vidas, robar) se apuntan en una cola.
+// Al acabar cada acción, la cola se vacía: los disparos que se entienden van a la pila; los que
+// piden objetivo o son opcionales esperan a que su dueño elija; los que no se entienden se avisan.
+
+const whoOk = (who, actor, ctrl) => (who === 'you' ? actor === ctrl : who === 'opp' ? actor !== ctrl : true);
+function spellOk(spell, tl = '') {
+  if (spell === 'noncreature') return !/\bCreature\b/.test(tl);
+  if (spell === 'creature') return /\bCreature\b/.test(tl);
+  if (spell === 'instant') return /\b(Instant|Sorcery)\b/.test(tl);
+  return true;
+}
+
+function specMatch(st, sp, ev, L) {
+  const onField = L.z === 'battlefield';
+  switch (sp.ev) {
+    case 'enter':
+      if (ev.type !== 'enter') return false;
+      if (sp.self) return ev.card.iid === L.iid;
+      break;
+    case 'die':
+      if (ev.type !== 'leave' || ev.to !== 'graveyard' || !ev.creature) return false;
+      if (sp.self) return ev.card.iid === L.iid;
+      break;
+    case 'leave':
+      return ev.type === 'leave' && sp.self && ev.card.iid === L.iid;
+    case 'attack':
+      if (ev.type !== 'attack') return false;
+      return sp.self ? ev.card.iid === L.iid : onField && ev.card.ctrl === L.ctrl;
+    case 'block':
+      return ev.type === 'block' && ev.card.iid === L.iid;
+    case 'combatDamage':
+      return ev.type === 'combatDamage' && ev.card.iid === L.iid;
+    case 'phase':
+      return ev.type === 'phase' && onField && ev.phase === sp.phase && whoOk(sp.who, st.turn.active, L.ctrl);
+    case 'cast':
+      return ev.type === 'cast' && onField && whoOk(sp.who, ev.pid, L.ctrl) && spellOk(sp.spell, ev.typeLine);
+    case 'gain':
+    case 'draw':
+      return ev.type === sp.ev && onField && ev.pid === L.ctrl;
+    default:
+      return false;
+  }
+  // Entra o muere otra carta: filtros de tipo, controlador y fichas
+  if (!onField || (sp.other && ev.card.iid === L.iid)) return false;
+  if (sp.ctrl === 'you' && ev.card.ctrl !== L.ctrl) return false;
+  if (sp.ctrl === 'opp' && ev.card.ctrl === L.ctrl) return false;
+  if (sp.nontoken && ev.card.tok) return false;
+  const t = ev.typeLine || '';
+  if (!sp.types.some((ty) => ty === 'permanent' || new RegExp(`\\b${ty}\\b`, 'i').test(t))) return false;
+  return !sp.sub || new RegExp(`\\b${sp.sub}s?\\b`, 'i').test(t);
+}
+
+// Un evento: se buscan disparos en las cartas del campo (y en la que sale, si sale del campo)
+function raise(st, ev, ctx) {
+  if (!ctx?.getDef) return;
+  const listeners = [];
+  for (const p of st.players) for (const iid of st.zones[p.id].battlefield) listeners.push(st.cards[iid]);
+  if (ev.type === 'leave') listeners.push(ev.card);
+  for (const L of listeners) {
+    if (!L || L.down) continue;
+    if (ev.type === 'leave' && L !== ev.card && L.iid === ev.card.iid) continue; // la que sale cuenta una vez (como era)
+    const d = ctx.getDef(L.def);
+    if (!d) continue;
+    triggeredAbilities(d, L.face).forEach((t, k) => {
+      if (t.specs.some((sp) => specMatch(st, sp, ev, L))) {
+        (st.trigQ ||= []).push({ src: L.iid, def: L.def, face: L.face, ctrl: L.ctrl, srcName: nameOf(d, L.face), tidx: k, obj: ev.card?.iid || null });
+      }
+    });
+  }
+}
+
+function pushTrigger(st, q, t, a, ctx) {
+  const b = bindFx(st, t, a, ctx);
+  st.stack.push({ sid: 's' + st.nid++, kind: 'trigger', src: q.src, srcName: q.srcName, ctrl: q.ctrl, text: t.text, fx: b.fx, rest: b.rest, fxText: b.text, obj: q.obj });
+  log(st, `Disparo de ${q.srcName}: ${b.text || short(t.text)}.`, { k: 'stack', by: q.ctrl });
+}
+
+function flushTriggers(st, ctx) {
+  let guard = 0;
+  while (st.trigQ?.length && guard++ < 100) {
+    const q = st.trigQ.shift();
+    const d = ctx.getDef(q.def);
+    const t = d && triggeredAbilities(d, q.face)[q.tidx];
+    if (!t) continue;
+    if (!t.fx.length) {
+      log(st, `Disparo de ${q.srcName} (${pname(st, q.ctrl)}): hazlo a mano — «${short(t.text)}»`, { k: 'warn' });
+      continue;
+    }
+    // Con objetivo, opcional, condicional, modal o con X: decide su dueño
+    if (t.fx.some((e) => e.tg) || t.optional || t.cond || t.modal || t.fx.some((e) => e.n === 'x')) {
+      if (!isConnected(ctx, q.ctrl)) {
+        log(st, `Disparo de ${q.srcName}: ${pname(st, q.ctrl)} no está conectado; hacedlo a mano.`, { k: 'warn' });
+        continue;
+      }
+      (st.pendingTrig ||= []).push({ id: 't' + st.nid++, pid: q.ctrl, src: q.src, def: q.def, face: q.face, srcName: q.srcName, tidx: q.tidx, obj: q.obj });
+      log(st, `Disparo de ${q.srcName}: ${pname(st, q.ctrl)} tiene que ${t.optional || t.cond ? 'decidir si lo usa' : 'elegir'}.`, { k: 'stack', by: q.ctrl });
+      continue;
+    }
+    pushTrigger(st, q, t, {}, ctx);
+  }
+  if (st.trigQ?.length) st.trigQ = [];
+}
+
+const trigPending = (st, ctx) => (st.pendingTrig || []).filter((t) => isConnected(ctx, t.pid));
 
 // ---------- maná ----------
 
@@ -636,7 +774,7 @@ function applyFx(st, it, ctx, from = 0) {
     const list = e.ref?.p ? [tg] : e.who ? playersFor(st, e.who, P) : [];
     switch (e.t) {
       case 'draw':
-        for (const p of list) say(`${p.name} roba ${drawN(st, p.id, e.n)}`);
+        for (const p of list) say(`${p.name} roba ${drawN(st, p.id, e.n, ctx)}`);
         break;
       case 'damage':
         if (e.ref?.c) {
@@ -658,6 +796,7 @@ function applyFx(st, it, ctx, from = 0) {
         for (const p of list) {
           p.life += e.t === 'gain' ? e.n : -e.n;
           say(`${p.name} ${e.t === 'gain' ? 'gana' : 'pierde'} ${e.n} vidas (vidas: ${p.life})`);
+          if (e.t === 'gain' && e.n > 0) raise(st, { type: 'gain', pid: p.id }, ctx);
         }
         break;
       case 'destroy':
@@ -704,8 +843,13 @@ function applyFx(st, it, ctx, from = 0) {
         break;
       }
       case 'counters': {
-        const cs = e.self ? (srcCard?.z === 'battlefield' ? [srcCard] : []) : e.all ? permsFor(st, e.all, P, srcCard, ctx) : [tg];
+        const one = e.it ? st.cards[it.obj] || srcCard : srcCard;
+        const cs = e.self || e.it ? (one?.z === 'battlefield' ? [one] : []) : e.all ? permsFor(st, e.all, P, srcCard, ctx) : [tg];
         for (const c of cs) c.ctr[e.k] = (c.ctr[e.k] || 0) + e.n;
+        if (!cs.length) {
+          warn('la carta ya no está en el campo: no se ponen los contadores.');
+          break;
+        }
         say(`pone ${e.n} contador${e.n === 1 ? '' : 'es'} ${e.k} en ${cs.length === 1 ? nameFor(st, cs[0], ctx) : cs.length + ' permanentes'}`);
         break;
       }
@@ -718,7 +862,8 @@ function applyFx(st, it, ctx, from = 0) {
       }
       case 'pump': {
         const val = (v) => (v.endsWith('x') ? (v[0] === '-' ? -e.x : e.x) : parseInt(v, 10) || 0);
-        const cs = e.self ? (srcCard?.z === 'battlefield' ? [srcCard] : []) : e.all ? permsFor(st, e.all, P, srcCard, ctx) : [tg];
+        const one = e.it ? st.cards[it.obj] || srcCard : srcCard;
+        const cs = e.self || e.it ? (one?.z === 'battlefield' ? [one] : []) : e.all ? permsFor(st, e.all, P, srcCard, ctx) : [tg];
         for (const c of cs) c.pump = { p: (c.pump?.p || 0) + val(e.p), t: (c.pump?.t || 0) + val(e.tt) };
         say(`${cs.length === 1 ? nameFor(st, cs[0], ctx) : cs.length + ' criaturas'} obtiene ${e.p.replace('x', e.x)}/${e.tt.replace('x', e.x)} hasta el final del turno`);
         break;
@@ -791,6 +936,7 @@ function newTurn(st, ctx) {
   }
   st.turn.phase = 1; // el paso de enderezar se hace automáticamente
   log(st, `Turno ${st.turn.n}: ${pname(st, next)}. Endereza sus permanentes.`, { k: 'turn', by: next });
+  raise(st, { type: 'phase', phase: 'upkeep' }, ctx);
 }
 
 function advance(st, ctx) {
@@ -804,10 +950,11 @@ function advance(st, ctx) {
     const skip = st.turn.n === 1 && act === st.turn.first && alive(st).length === 2;
     if (skip) log(st, `${pname(st, act)} no roba en su primer turno (partida a dos).`);
     else {
-      const got = drawN(st, act, 1);
+      const got = drawN(st, act, 1, ctx);
       log(st, got ? `${pname(st, act)} roba por el turno.` : `${pname(st, act)} no puede robar: su biblioteca está vacía.`, { k: got ? '' : 'warn' });
     }
   }
+  if (['upkeep', 'draw', 'main1', 'combat', 'end'].includes(k)) raise(st, { type: 'phase', phase: k }, ctx);
   if (k === 'block') {
     startBlocks(st, ctx);
     // Si nadie tiene que decidir, se pasa directamente al daño
@@ -858,6 +1005,7 @@ export function viewFor(st, pid) {
     stack: st.stack,
     turn: st.turn,
     combat: st.combat || null,
+    pendingTrig: st.pendingTrig || [],
     log: st.log.slice(-120),
     reveal: st.reveal,
     over: st.over,
@@ -899,9 +1047,9 @@ const ACTIONS = {
     log(st, `${P.name}: ${t}`, { k: 'chat', by: P.id });
   },
 
-  draw(st, P, a) {
+  draw(st, P, a, ctx) {
     const n = clampInt(a.n, 1, 1, 60);
-    const k = drawN(st, P.id, n);
+    const k = drawN(st, P.id, n, ctx);
     log(st, `${P.name} roba ${k === 1 ? '1 carta' : k + ' cartas'}.`, { by: P.id });
     if (k < n) log(st, `${P.name} intentó robar con la biblioteca vacía.`, { k: 'warn', by: P.id });
   },
@@ -997,7 +1145,9 @@ const ACTIONS = {
     c.ctrl = P.id;
     const it = { sid: 's' + st.nid++, kind: 'spell', iid: c.iid, ctrl: P.id, from };
     if (bound) Object.assign(it, { fx: bound.fx, rest: bound.rest, fxText: bound.text });
+    it.x = clampInt(a.x, 0, 0, 99);
     st.stack.push(it);
+    raise(st, { type: 'cast', pid: P.id, card: c, typeLine: typeOf(d, c.face) }, ctx);
     let extra = '';
     if (from === 'command' && c.cmd && owner) {
       owner.cmdTax[c.iid] = (owner.cmdTax[c.iid] || 0) + 1;
@@ -1098,6 +1248,19 @@ const ACTIONS = {
     afterStackAdd(st, P.id, ctx);
   },
 
+  // Decidir un disparo pendiente: objetivos, X, efectos marcados... o no usarlo (skip)
+  trigger(st, P, a, ctx) {
+    const list = st.pendingTrig || [];
+    const i = list.findIndex((t) => t.id === a.id);
+    if (i < 0) return err('Ese disparo ya no está pendiente');
+    const pt = list[i];
+    if (pt.pid !== P.id && !(ctx.isHost(P.id) && a.skip)) return err('Ese disparo es de otro jugador');
+    list.splice(i, 1);
+    const t = triggeredAbilities(ctx.getDef(pt.def), pt.face)[pt.tidx];
+    if (a.skip || !t) return log(st, `Disparo de ${pt.srcName}: ${P.name} no lo usa${t && !t.optional ? ' (lo hace a mano)' : ''}.`, { k: 'stack', by: P.id });
+    pushTrigger(st, { ...pt, ctrl: pt.pid }, t, a, ctx);
+  },
+
   // Corregir la reserva de maná a mano (+1 / -1 de un color)
   pool(st, P, a) {
     if (!MANA.includes(a.c)) return err('Color no válido');
@@ -1150,6 +1313,12 @@ const ACTIONS = {
       if (!a.force) return err(`Esperando a que ${pendingNames(st, ctx)} decida los bloqueos`);
       log(st, `${P.name} sigue sin esperar los bloqueos de ${pendingNames(st, ctx)}.`, { k: 'warn', by: P.id });
     }
+    const tp = trigPending(st, ctx);
+    if (tp.length) {
+      if (!a.force) return err(`Falta que ${[...new Set(tp.map((t) => pname(st, t.pid)))].join(', ')} decida sus disparos`);
+      log(st, `${P.name} sigue sin esperar los disparos pendientes (se descartan).`, { k: 'warn', by: P.id });
+      st.pendingTrig = [];
+    }
     advance(st, ctx);
   },
 
@@ -1161,8 +1330,13 @@ const ACTIONS = {
     if (target <= st.turn.phase) return err('Solo puedes avanzar a una fase posterior');
     const n = st.turn.n;
     if (blocksPending(st, ctx)) return err(`Esperando a que ${pendingNames(st, ctx)} decida los bloqueos`);
-    // Se para en los bloqueos si alguien tiene que decidir
-    while (st.turn.phase < target && st.turn.n === n && !blocksPending(st, ctx)) advance(st, ctx);
+    if (trigPending(st, ctx).length) return err('Antes hay que decidir los disparos pendientes');
+    // Se para si alguien tiene que decidir bloqueos o si un disparo va a la pila
+    while (st.turn.phase < target && st.turn.n === n && !blocksPending(st, ctx)) {
+      advance(st, ctx);
+      flushTriggers(st, ctx);
+      if (st.stack.length || trigPending(st, ctx).length) break;
+    }
   },
 
   endTurn(st, P, a, ctx) {
@@ -1170,7 +1344,12 @@ const ACTIONS = {
     if (e) return err(e);
     const n = st.turn.n;
     if (blocksPending(st, ctx)) return err(`Esperando a que ${pendingNames(st, ctx)} decida los bloqueos`);
-    while (st.turn.n === n && !blocksPending(st, ctx)) advance(st, ctx);
+    if (trigPending(st, ctx).length) return err('Antes hay que decidir los disparos pendientes');
+    while (st.turn.n === n && !blocksPending(st, ctx)) {
+      advance(st, ctx);
+      flushTriggers(st, ctx);
+      if (st.stack.length || trigPending(st, ctx).length) break;
+    }
   },
 
   untapAll(st, P) {
@@ -1210,6 +1389,7 @@ const ACTIONS = {
         c.attT = true;
       }
       log(st, `${P.name} ataca a ${targetName(st, to, ctx)} con ${nm}.`, { k: 'combat', by: P.id });
+      raise(st, { type: 'attack', card: c }, ctx);
     } else {
       c.att = false;
       delete c.attTo;
@@ -1496,7 +1676,17 @@ export function apply(st, pid, a, ctx) {
   // Si el jugador tenía un efecto a medias (p. ej. no colocó las cartas al adivinar), se termina antes
   if (st.pendingFx?.pid === pid && a.type !== 'arrange') runPending(st, ctx);
   const res = ACTIONS[a.type](st, P, a, ctx) || {};
-  if (res.err) return { ok: false, err: res.err, priv: ctx.priv };
+  if (res.err) {
+    st.trigQ = [];
+    return { ok: false, err: res.err, priv: ctx.priv };
+  }
+  flushTriggers(st, ctx);
+  // En solitario no hay a quién pasar la prioridad: lo que haya en la pila se resuelve solo
+  if (alive(st).length === 1)
+    for (let g = 0; g < 50 && st.stack.length; g++) {
+      resolveTop(st, ctx);
+      flushTriggers(st, ctx);
+    }
   if (!st.stack.length) {
     st.turn.prio = null;
     st.turn.passed = [];
@@ -1510,6 +1700,8 @@ export function onDisconnect(st, pid, ctx) {
   if (st.stack.length && st.turn.prio === pid) {
     st.turn.passed.push(pid);
     giveNext(st, pid, ctx);
+    flushTriggers(st, ctx);
+    if (st.stack.length && !st.turn.prio) givePrioTo(st, st.turn.active, ctx);
     st.v++;
   }
 }

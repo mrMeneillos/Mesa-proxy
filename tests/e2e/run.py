@@ -20,7 +20,9 @@ DECK_A = """Deck
 2 Raise the Alarm
 2 Counterspell
 17 Mountain
-20 Island
+18 Island
+1 Elvish Visionary
+1 Flametongue Kavu
 
 Sideboard
 2 Rayo
@@ -83,7 +85,7 @@ def cast_something(p, is_ana):
         sheet_btn(p, 'Lanzar')
         pay_or_skip(p)
         return
-    p.locator('.hcard img:not([alt="Mountain"]):not([alt="Island"])').first.click()
+    p.locator('.hcard img:not([alt="Mountain"]):not([alt="Island"]):not([alt="Flametongue Kavu"]):not([alt="Elvish Visionary"])').first.click()
     sheet_btn(p, 'Lanzar')
     pay_or_skip(p)
 
@@ -338,6 +340,37 @@ with sync_playwright() as pw:
     assert a.locator('.brow.lands .slot.tapped').count() == 1
     assert 'Reserva:' in a.inner_text('.manabar')
     shot(a, '07-solo-board')
+    # disparos: Elvish Visionary roba al entrar (sin preguntar); Flametongue Kavu pide objetivo
+    a.locator('.zone.lib').click()
+    sheet_btn(a, 'Buscar una carta')
+    a.wait_for_selector('#libGrid')
+    for nm in ['Elvish Visionary', 'Flametongue Kavu']:
+        loc = a.locator('#libGrid .gcard', has_text=nm)
+        if loc.count():  # puede que ya esté en la mano
+            loc.first.click()
+            sheet_btn(a, 'A la mano')
+            time.sleep(0.15)
+    sheet_btn(a, 'Barajar y cerrar')
+    time.sleep(0.2)
+    n_hand = a.locator('.hand .hcard').count()
+    a.locator('.hcard img[alt="Elvish Visionary"]').first.click()
+    sheet_btn(a, 'Lanzar')
+    pay_or_skip(a)
+    time.sleep(0.4)
+    assert a.locator('.hand .hcard').count() == n_hand, (a.locator('.hand .hcard').count(), n_hand)  # jugó una y robó otra
+    n_tok = a.locator('.board .flag.tok').count()
+    a.locator('.hcard img[alt="Flametongue Kavu"]').first.click()
+    sheet_btn(a, 'Lanzar')
+    time.sleep(0.3)
+    if a.locator('#sheet .nomana').count():
+        sheet_btn(a, 'Lanzar igualmente (se avisa a todos)')
+    a.wait_for_selector('#sheet .fxl', timeout=8000)  # el disparo pide objetivo: la hoja se abre sola
+    assert 'Disparo de Flametongue Kavu' in a.inner_text('#sheet'), a.inner_text('#sheet')
+    shot(a, '07b-trigger')
+    a.locator('#sheet .tgc', has_text='Soldier').first.click()
+    sheet_btn(a, 'Poner en la pila')
+    time.sleep(0.4)
+    assert a.locator('.board .flag.tok').count() == n_tok - 1
     # fases y turno
     tap(a, 'Pasar turno')
     time.sleep(0.2)
@@ -489,7 +522,7 @@ with sync_playwright() as pw:
     assert att_card in dfn.inner_text('#sheet')
     assert 'Esperando los bloqueos' in att.inner_text('.g-bar')
     shot(dfn, '16b-blocks')
-    dfn.locator('#sheet .tgc', has_text=dfn_card).click()
+    dfn.locator('#sheet .tgc', has_text=dfn_card).first.click()
     sheet_btn(dfn, 'Confirmar bloqueos')
     att.wait_for_function("document.querySelector('.phase em')?.textContent.includes('Daño')", timeout=8000)
     time.sleep(0.4)
@@ -528,7 +561,12 @@ with sync_playwright() as pw:
     b.wait_for_selector('.netwarn', state='detached', timeout=40000)
     time.sleep(1)
     tap(a, 'Robar', exact=True)
-    b.wait_for_function(f"document.querySelectorAll('.pchip')[1].querySelector('.mini').innerText.trim().startsWith('{hand_a + 1}')", timeout=10000)
+    try:
+        b.wait_for_function(f"document.querySelectorAll('.pchip')[1].querySelector('.mini').innerText.trim().startsWith('{hand_a + 1}')", timeout=10000)
+    except Exception:
+        shot(a, 'FAIL-restore-a'); shot(b, 'FAIL-restore-b')
+        print('ERR', errors); print('TOASTS A', a.evaluate('window.__toasts')[-8:]); print('MINI', hand_a, b.locator('.pchip').nth(1).inner_text())
+        raise
     shot(a, '20-host-restored')
     browser.close()
 

@@ -6,7 +6,7 @@ import { cardById, searchTokens } from '../scryfall.js';
 import { imgOf, nameOf, face, boardRow, ptOf, isLand, isCreature, hasKw, abilityLines, typeOf } from '../cardinfo.js';
 import { S, SCREENS, SHEETS, A, go, render, renderSheet, toast, openSheet, closeSheet, topSheet, ask, confirmDlg, icon, symText } from './core.js';
 import { leaveRoom } from './room.js';
-import { spellEffects, activatedAbilities, describe, matchTarget, xHint } from '../effects.js';
+import { spellEffects, activatedAbilities, triggeredAbilities, describe, matchTarget, xHint } from '../effects.js';
 import { MANA, parseCost, manaCostOf, manaSources, planPayment, costText, manaOptions, potential, poolSize } from '../mana.js';
 
 const R = () => S.room;
@@ -150,6 +150,10 @@ function barHtml() {
   if (v.stack.length && v.turn.prio === v.me)
     return `<button class="btn" data-a="respond">Responder</button><button class="btn primary grow" data-a="passPrio">Pasar prioridad</button>`;
   if (v.stack.length) return `<button class="btn" data-a="gDraw">Robar</button><span class="bar-msg">Esperando a ${esc(pl(v.turn.prio)?.name || '—')}…</span>`;
+  // Disparos pendientes: su dueño decide; los demás esperan
+  const trigs = v.pendingTrig || [];
+  if (trigs.some((t) => t.pid === v.me)) return `<button class="btn primary grow" data-a="openTrig">Decidir disparo${trigs.filter((t) => t.pid === v.me).length > 1 ? 's' : ''}</button>`;
+  if (trigs.length && !v.stack.length) return `<span class="bar-msg">Esperando a que ${esc([...new Set(trigs.map((t) => pl(t.pid)?.name))].join(', '))} decida su disparo…</span>`;
   // Bloqueos: el defensor decide; los demás esperan (el activo puede seguir sin esperar)
   if (blocksPendingFor(v, v.me)) return `<button class="btn primary grow" data-a="openBlocks">Decidir bloqueos</button>`;
   const waiting = v.combat && PHASES[v.turn.phase]?.k === 'block' ? v.combat.asked.filter((pid) => !v.combat.done.includes(pid)) : [];
@@ -255,6 +259,12 @@ SCREENS.game = {
     }
     S.lastPrioState = `${v.stack.length}:${v.turn.prio}:${v.stack.at(-1)?.sid}`;
     S.lastPrio = v.v;
+    const myTrig = (v.pendingTrig || []).find((t) => t.pid === v.me);
+    if (myTrig && S.trigAsked !== myTrig.id && !S.sheets.length) {
+      S.trigAsked = myTrig.id;
+      navigator.vibrate?.(30);
+      openTrig(myTrig);
+    }
     if (blocksPendingFor(v, v.me) && S.blockAsked !== `${v.turn.n}` && !S.sheets.length) {
       S.blockAsked = `${v.turn.n}`;
       navigator.vibrate?.([40, 60, 40]);
@@ -669,7 +679,7 @@ function tokenDefs(d, fx) {
   return out;
 }
 
-function openFx({ mode, iid, idx, parsed, d, c, free = false, costX = false, cost = '', payTxt = '', opt }) {
+function openFx({ mode, iid, idx, parsed, d, c, free = false, costX = false, cost = '', payTxt = '', trigId = null }) {
   closeSheet(true);
   const fx = parsed.fx;
   const type = xHint(face(d, c.face)?.oracle_text || d.oracle_text);
@@ -690,6 +700,9 @@ function openFx({ mode, iid, idx, parsed, d, c, free = false, costX = false, cos
     costText: cost || (parsed.costText ? parsed.costText.replace(/~/g, nameOf(d, c.face)) : ''),
     payTxt,
     free,
+    trigId,
+    trigText: mode === 'trig' ? parsed.text.replace(/~/g, nameOf(d, c.face)) : '',
+    optional: !!parsed.optional || !!parsed.cond,
     on: fx.map(() => !parsed.modal),
     tg: fx.map((e) => (e.tg ? defaultTarget(e.tg) : null)),
     needX: needsX(parsed) || costX,
@@ -701,7 +714,7 @@ function openFx({ mode, iid, idx, parsed, d, c, free = false, costX = false, cos
 
 SHEETS.fx = {
   form: true,
-  title: (sh) => (sh.mode === 'cast' ? `Lanzar ${sh.name}` : `Activar ${sh.name}`),
+  title: (sh) => (sh.mode === 'cast' ? `Lanzar ${sh.name}` : sh.mode === 'trig' ? `Disparo de ${sh.name}` : `Activar ${sh.name}`),
   html(sh) {
     const v = V();
     const nameOfRef = (r) => {
@@ -727,6 +740,15 @@ SHEETS.fx = {
       })
       .join('');
     const prio = v.stack.length && v.turn.prio !== v.me ? '<p class="hint warn-t">No tienes la prioridad: se añadirá a la pila igualmente.</p>' : '';
+    if (sh.mode === 'trig') {
+      return `<p class="hint">${symText(sh.trigText)}</p>${sh.optional ? '<p class="hint">Es opcional o depende de una condición: úsalo solo si toca.</p>' : ''}
+      ${sh.modal ? '<p class="hint">Elige el modo: marca solo lo que vayas a usar.</p>' : ''}
+      <ul class="fxl">${items}</ul>
+      ${sh.needX ? `<label class="field"><span>Valor de X</span><input type="number" inputmode="numeric" min="0" max="99" value="${esc(sh.x)}" data-in="fxX"></label>` : ''}
+      ${sh.rest.length ? `<div class="check bad"><b>Esto lo tienes que hacer a mano:</b><ul>${sh.rest.map((r) => `<li>${esc(r.replace(/~/g, sh.name))}</li>`).join('')}</ul></div>` : ''}
+      <div class="actions"><button class="btn primary block" data-a="fxGo">Poner en la pila</button>
+      <button class="btn block" data-a="fxGo" data-manual="1">${sh.optional ? 'No usarlo' : 'No ponerlo: lo hago a mano'}</button></div>`;
+    }
     return `${sh.costText ? `<p class="hint">Coste: ${symText(sh.costText)}${sh.payTxt ? ` · ${esc(sh.payTxt)}` : ''}${sh.free ? ' · <span class="warn-t">sin pagar el maná</span>' : ''}</p>` : ''}${prio}
       ${sh.modal ? '<p class="hint">Elige el modo: marca solo lo que vayas a usar.</p>' : ''}
       <ul class="fxl">${items}</ul>
@@ -751,7 +773,8 @@ A.fxX = (val) => {
 };
 A.fxGo = (ds) => {
   const sh = topSheet();
-  const a = sh.mode === 'cast' ? { type: 'cast', iid: sh.iid } : { type: 'activate', iid: sh.iid, idx: sh.idx };
+  if (sh.mode === 'trig' && ds.manual) return doClose({ type: 'trigger', id: sh.trigId, skip: true });
+  const a = sh.mode === 'cast' ? { type: 'cast', iid: sh.iid } : sh.mode === 'trig' ? { type: 'trigger', id: sh.trigId } : { type: 'activate', iid: sh.iid, idx: sh.idx };
   if (sh.free) a.free = true;
   if (ds.manual) {
     a.auto = false;
@@ -769,6 +792,18 @@ A.fxGo = (ds) => {
     tokDefs: sh.tokDefs,
   });
   doClose(a);
+};
+
+// Disparo pendiente (con objetivo, opcional...): se abre la hoja para decidirlo
+function openTrig(pt) {
+  const d = def(pt.def);
+  const t = d && triggeredAbilities(d, pt.face)[pt.tidx];
+  if (!t) return act({ type: 'trigger', id: pt.id, skip: true });
+  openFx({ mode: 'trig', trigId: pt.id, iid: pt.src, parsed: t, d, c: { face: pt.face } });
+}
+A.openTrig = () => {
+  const pt = (V()?.pendingTrig || []).find((t) => t.pid === V().me);
+  if (pt) openTrig(pt);
 };
 
 // Activar una habilidad: directa si no hay nada que elegir; si no, con la hoja de objetivos
@@ -1296,6 +1331,7 @@ SHEETS.gmenu = {
       <li>Toca tus tierras para girarlas rápido (si hay varias iguales, gira una cada vez).</li>
       <li>Al lanzar un hechizo va a la pila y los demás reciben la prioridad para responder. Cuando todos pasan, se resuelve lo de arriba.</li>
       <li>Cuando tengas la prioridad, pulsa «Responder» para ver qué puedes lanzar o activar y elegir a qué responder.</li>
+      <li>Los disparos («When…», «Whenever…», «At the beginning of…») se ponen solos en la pila. Si piden objetivo o son opcionales, se te pregunta.</li>
       <li>La app lee el texto de las cartas y aplica sola lo que entiende (daño, robar, destruir, contrarrestar, fichas…) al resolverse. Lo que no entiende te lo avisa para que lo hagas a mano.</li>
       <li>Toca las vidas de cualquier jugador para cambiarlas, añadir veneno o daño de comandante.</li>
       <li>Toca a un jugador para ver su campo de batalla.</li>

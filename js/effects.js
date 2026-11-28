@@ -173,13 +173,14 @@ const PATTERNS = [
     },
   },
   {
-    re: new RegExp(`\\bput ${NUM} ([+-]1/[+-]1|[a-z]+) counters? on (~|each (?:other )?creature you control|target [a-z' ]+?)(?=[.;,]| and |$)`, 'g'),
+    re: new RegExp(`\\bput ${NUM} ([+-]1/[+-]1|[a-z]+) counters? on (~|it|that creature|each (?:other )?creature you control|(?:up to one )?target [a-z' ]+?)(?=[.;,]| and |$)`, 'g'),
     make: (m) => {
       const e = { t: 'counters', n: num(m[1]), k: m[2] };
       if (m[3] === '~') return { ...e, self: true };
+      if (m[3] === 'it' || m[3] === 'that creature') return { ...e, it: true }; // la carta del disparo
       if (m[3].startsWith('each')) return { ...e, all: { types: ['creature'], not: [], ctrl: 'you', other: m[3].includes('other') } };
-      const tg = targetSpec(m[3]);
-      return tg ? { ...e, tg } : null;
+      const tg = targetSpec(m[3].replace(/^up to one /, ''));
+      return tg ? { ...e, tg, opt: m[3].startsWith('up to') } : null;
     },
   },
   {
@@ -191,10 +192,11 @@ const PATTERNS = [
     },
   },
   {
-    re: /(?<![a-z])(target [a-z' ]+?|~|creatures you control|other creatures you control) gets? ([+-](?:\d+|x))\/([+-](?:\d+|x)) until end of turn/g,
+    re: /(?<![a-z])(target [a-z' ]+?|~|it|that creature|creatures you control|other creatures you control) gets? ([+-](?:\d+|x))\/([+-](?:\d+|x)) until end of turn/g,
     make: (m) => {
       const e = { t: 'pump', p: m[2], tt: m[3] };
       if (m[1] === '~') return { ...e, self: true };
+      if (m[1] === 'it' || m[1] === 'that creature') return { ...e, it: true };
       if (m[1].endsWith('you control')) return { ...e, all: { types: ['creature'], not: [], ctrl: 'you', other: m[1].startsWith('other') } };
       const tg = targetSpec(m[1]);
       return tg ? { ...e, tg } : null;
@@ -287,8 +289,23 @@ export function spellEffects(d, i = 0) {
   return parseEffects(text);
 }
 
+// Las habilidades de una carta no cambian: se leen una vez y se guardan (no modificar lo devuelto)
+const memo = new Map();
+function cached(kind, d, i, fn) {
+  if (!d?.id) return fn();
+  const k = `${kind}:${d.id}:${i}`;
+  if (!memo.has(k)) {
+    if (memo.size > 4000) memo.clear();
+    memo.set(k, fn());
+  }
+  return memo.get(k);
+}
+
 // Habilidades activadas («coste: efecto») de una cara, en el mismo orden siempre (el índice las identifica)
 export function activatedAbilities(d, i = 0) {
+  return cached('act', d, i, () => readActivated(d, i));
+}
+function readActivated(d, i) {
   const out = [];
   // Las tierras con tipos básicos (Mountain, Forest...) dan maná aunque su texto solo lo recuerde entre paréntesis
   const basics = basicLandMana(d, i);
@@ -351,6 +368,91 @@ export function basicLandMana(d, i = 0) {
     .map(([, v]) => v);
 }
 
+// ---------- disparos ----------
+// Cada disparo dice qué evento lo activa (specs) y qué hace (fx, como un hechizo).
+// Eventos: enter, die, leave, attack, block, combatDamage, phase, cast, gain, draw.
+
+// «another Goblin», «nontoken creature», «land»... → { types, sub, nontoken }
+function nounFilter(ph) {
+  const words = ph.trim().split(' ');
+  const out = { types: [], sub: null, nontoken: false };
+  for (const w of words) if (w === 'nontoken') out.nontoken = true;
+  const noun = words[words.length - 1].replace(/s$/, '');
+  if (TYPES.includes(noun)) out.types.push(noun);
+  else {
+    out.types.push('creature');
+    out.sub = noun; // tipo de criatura: Goblin, Elf...
+  }
+  const adj = words.slice(0, -1).find((w) => !['nontoken', 'another', 'a', 'an', 'other'].includes(w) && !COLORS.includes(w) && w !== 'creature');
+  if (adj && !TYPES.includes(adj)) out.sub = adj;
+  return out;
+}
+
+const PHASE_OF = { upkeep: 'upkeep', 'draw step': 'draw', 'end step': 'end', 'precombat main phase': 'main1' };
+
+function triggerSpecs(low) {
+  let m;
+  if ((m = low.match(/^when(?:ever)? ~ enters(?: the battlefield)?( or (?:attacks|dies))?, (.+)$/))) return [[{ ev: 'enter', self: true }, ...(m[1] ? [{ ev: m[1].includes('attacks') ? 'attack' : 'die', self: true }] : [])], m[2]];
+  if ((m = low.match(/^when(?:ever)? ~ dies, (.+)$/))) return [[{ ev: 'die', self: true }], m[1]];
+  if ((m = low.match(/^whenever ~ or another ([a-z ]+?)( you control)? dies, (.+)$/)))
+    return [[{ ev: 'die', self: true }, { ev: 'die', other: true, ctrl: m[2] ? 'you' : null, ...nounFilter(m[1]) }], m[3]];
+  if ((m = low.match(/^when(?:ever)? ~ leaves the battlefield, (.+)$/))) return [[{ ev: 'leave', self: true }], m[1]];
+  if ((m = low.match(/^whenever ~ attacks( or blocks)?, (.+)$/))) return [[{ ev: 'attack', self: true }, ...(m[1] ? [{ ev: 'block', self: true }] : [])], m[2]];
+  if ((m = low.match(/^whenever ~ blocks( or becomes blocked)?, (.+)$/))) return [[{ ev: 'block', self: true }], m[2]];
+  if ((m = low.match(/^whenever ~ deals combat damage to a player(?: or (?:a )?(?:planeswalker|battle))?, (.+)$/))) return [[{ ev: 'combatDamage', self: true }], m[1]];
+  if ((m = low.match(/^whenever a creature you control attacks, (.+)$/))) return [[{ ev: 'attack', who: 'you' }], m[1]];
+  if ((m = low.match(/^at the beginning of combat on your turn, (.+)$/))) return [[{ ev: 'phase', phase: 'combat', who: 'you' }], m[1]];
+  if ((m = low.match(/^at the beginning of (your|each|each opponent's|each player's) (upkeep|draw step|end step|precombat main phase), (.+)$/)))
+    return [[{ ev: 'phase', phase: PHASE_OF[m[2]], who: m[1] === 'your' ? 'you' : m[1] === "each opponent's" ? 'opp' : 'each' }], m[3]];
+  if ((m = low.match(/^whenever (you|an opponent|a player) casts? (?:a|an) ([a-z ]*?)spell, (.+)$/))) {
+    const w = m[2].trim();
+    const spell = w === 'noncreature' ? 'noncreature' : w === 'creature' ? 'creature' : /^(instant or sorcery|instant|sorcery)$/.test(w) ? 'instant' : w ? 'loose' : 'any';
+    return [[{ ev: 'cast', who: m[1] === 'you' ? 'you' : m[1] === 'an opponent' ? 'opp' : 'each', spell }], m[3]];
+  }
+  if ((m = low.match(/^whenever (another|a|an) ([a-z ]+?)( you control| an opponent controls)? enters(?: the battlefield)?( under your control| under an opponent's control)?, (.+)$/))) {
+    const ctrl = /you control|under your control/.test(`${m[3] || ''}${m[4] || ''}`) ? 'you' : /opponent/.test(`${m[3] || ''}${m[4] || ''}`) ? 'opp' : null;
+    return [[{ ev: 'enter', other: m[1] === 'another', ctrl, ...nounFilter(m[2]) }], m[5]];
+  }
+  if ((m = low.match(/^whenever (another|a|an) ([a-z ]+?)( you control| an opponent controls)? dies, (.+)$/))) {
+    const ctrl = m[3] === ' you control' ? 'you' : m[3] ? 'opp' : null;
+    return [[{ ev: 'die', other: m[1] === 'another', ctrl, ...nounFilter(m[2]) }], m[4]];
+  }
+  if ((m = low.match(/^whenever you gain life, (.+)$/))) return [[{ ev: 'gain', who: 'you' }], m[1]];
+  if ((m = low.match(/^whenever you draw a card, (.+)$/))) return [[{ ev: 'draw', who: 'you' }], m[1]];
+  return null;
+}
+
+// Habilidades disparadas de una cara (las que la app sabe cuándo se activan)
+export function triggeredAbilities(d, i = 0) {
+  return cached('trig', d, i, () => {
+    const out = [];
+    for (const line of normText(d, i).split('\n')) {
+      const clean = line.replace(/^[A-Za-z' ]+ — (?=(when|whenever|at) )/i, ''); // «Landfall — Whenever...»
+      const low = clean.toLowerCase();
+      if (!/^(when|whenever|at) /.test(low)) continue;
+      const r = triggerSpecs(low.replace(/\.$/, ''));
+      if (!r) continue;
+      const [specs, effLow] = r;
+      const effText = clean.slice(clean.length - effLow.length - (low.endsWith('.') ? 1 : 0));
+      const eff = parseEffects(effText);
+      out.push({ text: line, specs, effText, ...eff, optional: /^you may\b/i.test(effText) || eff.fx.some((e) => e.may), cond: /^if\b/i.test(effText) });
+    }
+    return out;
+  });
+}
+
+// Lo que pasa al entrar en el campo: «enters with two +1/+1 counters on it», «enters tapped»
+export function entersWith(d, i = 0) {
+  return cached('enter', d, i, () => {
+    const t = normText(d, i).toLowerCase();
+    const counters = [];
+    const re = new RegExp(`~ enters(?: the battlefield)? with ${NUM} ([+-]1/[+-]1|[a-z]+) counters? on it`, 'g');
+    let m;
+    while ((m = re.exec(t))) counters.push({ n: num(m[1]), k: m[2] });
+    return { counters, tapped: /~ enters(?: the battlefield)? tapped\.(?!\S)/.test(t) && !/~ enters(?: the battlefield)? tapped unless/.test(t) };
+  });
+}
+
 // ¿Pide este efecto elegir un objetivo?
 export const needsTarget = (e) => !!e.tg;
 
@@ -398,13 +500,13 @@ function describeRaw(e, tgName) {
     case 'token':
       return `Crea ${pl(e.n, 'una ficha', 'fichas')} de ${e.name}${e.pt ? ` ${e.pt}` : ''}${e.kw.length ? ` con ${e.kw.join(', ')}` : ''}${e.tapped ? (e.n === 1 ? ' girada' : ' giradas') : ''}`;
     case 'counters':
-      return `Pon ${pl(e.n, `un contador ${ctrES(e.k)}`, `contadores ${ctrES(e.k)}`)} en ${e.self ? 'esta carta' : e.all ? allES(e.all).replace('todas las', 'cada una de las') : T}`;
+      return `Pon ${pl(e.n, `un contador ${ctrES(e.k)}`, `contadores ${ctrES(e.k)}`)} en ${e.self ? 'esta carta' : e.it ? 'esa criatura' : e.all ? allES(e.all).replace('todas las', 'cada una de las') : T}`;
     case 'tap':
       return e.all ? `Gira ${allES(e.all)}` : `Gira ${T}`;
     case 'untap':
       return e.all ? `Endereza ${allES(e.all)}` : `Endereza ${T}`;
     case 'pump':
-      return `${e.self ? 'Esta carta' : e.all ? allES(e.all).replace(/^todas las/, 'Las') : T} obtiene ${e.p}/${e.tt} hasta el final del turno`;
+      return `${e.self ? 'Esta carta' : e.it ? 'Esa criatura' : e.all ? allES(e.all).replace(/^todas las/, 'Las') : T} obtiene ${e.p}/${e.tt} hasta el final del turno`;
     case 'scry':
       return `Adivina ${N}`;
     case 'surveil':

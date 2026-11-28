@@ -26,6 +26,15 @@ La **fase 5** (asistente de reglas) está empezada:
 - Con la prioridad, el botón **Responder** muestra a qué respondes y lo que puedes lanzar o activar en ese momento.
 - **Maná**: cada jugador tiene una reserva. Las tierras (por su tipo básico) y los permanentes que dicen «Add…» son fuentes de maná: tocar una tierra la gira y añade su maná. Al lanzar o activar, la app paga con la reserva y gira las fuentes que hagan falta (como MTG Arena). Si no llega, no deja lanzar, aunque siempre se puede «lanzar igualmente» avisando a todos. Las cartas que no puedes pagar salen apagadas en la mano y la reserva se vacía al cambiar de paso. Se puede desactivar al crear la sala («Comprobar el maná»).
 - **Combate**: al atacar se elige a quién (jugador, planeswalker o batalla). Al pasar a «Declarar bloqueadores», a cada defensor con criaturas sin girar se le abre una hoja para bloquear o recibir el daño, con la previsión de daño. Cuando todos deciden, el daño de combate se hace solo: daño letal en orden, arrollar, dañar primero y dos veces, toque mortal, vínculo vital, daño de comandante y planeswalkers. Volar, alcance, amenaza, defensor y mareo se avisan.
+- **Disparos**: la app detecta los disparos más habituales y los pone solos en la pila:
+  - entrar, morir o salir del campo
+  - atacar, bloquear o hacer daño de combate a un jugador
+  - mantenimiento, paso de robar, inicio del combate y paso final
+  - lanzar un hechizo, ganar vidas o robar
+  - que entre o muera otra criatura, o que entre una tierra
+
+  Si piden objetivo o son opcionales, a su dueño se le abre una hoja para decidir. Los que no entiende se avisan para hacerlos a mano.
+- **Contadores**: los hechizos, habilidades y disparos que ponen contadores lo hacen solos, también «entra con N contadores» y «entra girada». Los +1/+1 y −1/−1 se suman a la fuerza y resistencia (y al daño de combate) y se anulan entre sí.
 - Las reglas se avisan, no se bloquean: lo que la app no entiende se indica para hacerlo a mano.
 
 ## Cómo funciona la conexión
