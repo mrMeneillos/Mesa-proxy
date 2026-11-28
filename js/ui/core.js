@@ -1,0 +1,245 @@
+// Núcleo de la interfaz: estado, renderizado, eventos, hojas (paneles inferiores), avisos y diálogos.
+import { esc } from '../util.js';
+import { symbolUrl } from '../cardinfo.js';
+
+export const S = {
+  screen: 'home',
+  p: {},
+  room: null,
+  sheets: [], // pila de hojas abiertas [{type, ...}]
+  toasts: [],
+  viewPid: null,
+  lastLogSeen: 0,
+};
+
+export const SCREENS = {};
+export const SHEETS = {};
+export const A = {}; // manejadores de acciones de la interfaz (data-a / data-in / data-lp)
+
+const $ = (s) => document.querySelector(s);
+
+export function go(screen, p = {}) {
+  S.screen = screen;
+  S.p = p;
+  S.sheets = [];
+  if (location.hash !== '#' + screen && ['home', 'decks', 'search', 'settings'].includes(screen)) history.replaceState(null, '', '#' + screen);
+  render();
+  window.scrollTo(0, 0);
+}
+
+// ---------- hojas ----------
+export function openSheet(type, data = {}) {
+  S.sheets.push({ type, ...data });
+  renderSheet();
+}
+export function closeSheet(all = false) {
+  if (all) S.sheets = [];
+  else S.sheets.pop();
+  renderSheet();
+}
+export const topSheet = () => S.sheets[S.sheets.length - 1];
+
+// ---------- renderizado ----------
+function keepScroll(root, fn) {
+  const saved = {};
+  root.querySelectorAll('[data-keep]').forEach((el) => (saved[el.dataset.keep] = [el.scrollLeft, el.scrollTop]));
+  fn();
+  root.querySelectorAll('[data-keep]').forEach((el) => {
+    const s = saved[el.dataset.keep];
+    if (s) {
+      el.scrollLeft = s[0];
+      el.scrollTop = s[1];
+    }
+  });
+}
+
+export function render(opts = {}) {
+  const scr = SCREENS[S.screen] || SCREENS.home;
+  const app = $('#app');
+  keepScroll(app, () => {
+    app.innerHTML = scr.html();
+  });
+  document.body.dataset.screen = S.screen;
+  scr.after?.();
+  renderSheet(opts);
+}
+
+export function renderSheet(opts = {}) {
+  const box = $('#sheet');
+  const sh = topSheet();
+  if (!sh) {
+    box.innerHTML = '';
+    box.className = '';
+    return;
+  }
+  const def = SHEETS[sh.type];
+  if (!def) return;
+  // Si la hoja tiene campos de texto y la actualización viene de la red, no la redibujamos
+  if (opts.fromNet && def.form && box.dataset.type === sh.type && box.firstChild) return;
+  keepScroll(box, () => {
+    box.innerHTML = `<div class="scrim" data-a="sheetClose"></div><section class="sheet ${def.wide ? 'wide' : ''}" role="dialog" aria-modal="true">
+      <header class="sheet-h"><h2>${def.title ? esc(def.title(sh)) : ''}</h2><button class="icon-btn" data-a="sheetClose" aria-label="Cerrar">${icon('x')}</button></header>
+      <div class="sheet-b" data-keep="sheet-${sh.type}">${def.html(sh)}</div></section>`;
+  });
+  box.className = 'open';
+  box.dataset.type = sh.type;
+  def.after?.(sh);
+}
+
+// ---------- avisos ----------
+export function toast(msg, kind = '') {
+  const t = { id: Math.random(), msg, kind };
+  S.toasts.push(t);
+  if (S.toasts.length > 2) S.toasts.shift();
+  renderToasts();
+  setTimeout(() => {
+    S.toasts = S.toasts.filter((x) => x !== t);
+    renderToasts();
+  }, kind === 'err' ? 4000 : 2800);
+}
+function renderToasts() {
+  $('#toasts').innerHTML = S.toasts.map((t) => `<div class="toast ${t.kind}">${esc(t.msg)}</div>`).join('');
+}
+
+// ---------- diálogos (sustituyen a prompt/confirm) ----------
+// fields: [{k, label, type:'text'|'number', value, placeholder}]
+export function ask({ title, text = '', fields = [], ok = 'Aceptar', cancel = 'Cancelar', danger = false }) {
+  return new Promise((resolve) => {
+    const box = $('#dialog');
+    box.innerHTML = `<div class="scrim"></div><form class="dialog" novalidate>
+      <h2>${esc(title)}</h2>${text ? `<p>${esc(text)}</p>` : ''}
+      ${fields
+        .map(
+          (f, i) => `<label class="field"><span>${esc(f.label)}</span>
+        ${f.type === 'textarea' ? `<textarea name="${esc(f.k)}" rows="4" placeholder="${esc(f.placeholder || '')}">${esc(f.value ?? '')}</textarea>` : `<input name="${esc(f.k)}" type="${f.type || 'text'}" value="${esc(f.value ?? '')}" placeholder="${esc(f.placeholder || '')}" ${f.type === 'number' ? 'inputmode="numeric"' : ''} autocomplete="off" ${i === 0 ? 'autofocus' : ''}>`}</label>`
+        )
+        .join('')}
+      <div class="row end">${cancel ? `<button type="button" class="btn ghost" data-x="0">${esc(cancel)}</button>` : ''}<button class="btn ${danger ? 'danger' : 'primary'}" data-x="1">${esc(ok)}</button></div></form>`;
+    box.className = 'open';
+    const form = box.querySelector('form');
+    const done = (v) => {
+      box.className = '';
+      box.innerHTML = '';
+      resolve(v);
+    };
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      const out = {};
+      for (const f of fields) out[f.k] = form.elements[f.k].value;
+      done(fields.length ? out : true);
+    };
+    box.querySelector('[data-x="0"]')?.addEventListener('click', () => done(null));
+    box.querySelector('.scrim').addEventListener('click', () => done(null));
+    setTimeout(() => form.querySelector('input,textarea')?.focus(), 50);
+  });
+}
+export const confirmDlg = (title, text, ok = 'Sí', danger = false) => ask({ title, text, ok, danger });
+
+// ---------- eventos ----------
+let suppressClick = false;
+let lp = null;
+
+export function initEvents() {
+  document.addEventListener('click', (e) => {
+    if (suppressClick) {
+      suppressClick = false;
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
+    const el = e.target.closest('[data-a]');
+    if (!el || el.disabled) return;
+    const fn = A[el.dataset.a];
+    if (fn) {
+      e.preventDefault();
+      fn(el.dataset, el, e);
+    }
+  });
+  const onInput = (e) => {
+    const el = e.target.closest('[data-in]');
+    if (!el) return;
+    const fn = A[el.dataset.in];
+    if (fn) fn(el.value, el, e);
+  };
+  document.addEventListener('input', onInput);
+  document.addEventListener('change', (e) => {
+    const el = e.target.closest('[data-ch]');
+    if (el && A[el.dataset.ch]) A[el.dataset.ch](el.type === 'checkbox' ? el.checked : el.value, el, e);
+  });
+  document.addEventListener('submit', (e) => {
+    const f = e.target.closest('[data-submit]');
+    if (f) {
+      e.preventDefault();
+      A[f.dataset.submit]?.(f, e);
+    }
+  });
+  // Pulsación larga (data-lp): abre el menú completo de una carta
+  document.addEventListener('pointerdown', (e) => {
+    const el = e.target.closest('[data-lp]');
+    if (!el) return;
+    const x = e.clientX;
+    const y = e.clientY;
+    lp = {
+      x,
+      y,
+      t: setTimeout(() => {
+        lp = null;
+        suppressClick = true;
+        setTimeout(() => (suppressClick = false), 600);
+        navigator.vibrate?.(15);
+        A[el.dataset.lp]?.(el.dataset, el);
+      }, 450),
+    };
+  });
+  const cancelLp = () => {
+    if (lp) clearTimeout(lp.t);
+    lp = null;
+  };
+  document.addEventListener('pointerup', cancelLp);
+  document.addEventListener('pointercancel', cancelLp);
+  document.addEventListener('pointermove', (e) => {
+    if (lp && Math.hypot(e.clientX - lp.x, e.clientY - lp.y) > 10) cancelLp();
+  });
+  document.addEventListener('contextmenu', (e) => {
+    if (e.target.closest('[data-lp], .cd, .card-img')) e.preventDefault();
+  });
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && $('#dialog').className !== 'open' && topSheet()) closeSheet();
+  });
+}
+
+A.sheetClose = () => closeSheet();
+A.go = (ds) => go(ds.to, ds.id ? { id: ds.id } : {});
+
+// ---------- piezas comunes ----------
+const ICONS = {
+  x: '<path d="M6 6l12 12M18 6L6 18"/>',
+  back: '<path d="M15 5l-7 7 7 7"/>',
+  menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  minus: '<path d="M5 12h14"/>',
+  hand: '<path d="M7 11V6.5a1.5 1.5 0 013 0V11m0-5.5V5a1.5 1.5 0 013 0v6m0-4.5a1.5 1.5 0 013 0V12m0-3a1.5 1.5 0 013 0v5a7 7 0 01-7 7h-1a6 6 0 01-5-2.7L4 15a1.6 1.6 0 012.6-1.8L8 15"/>',
+  lib: '<rect x="6" y="3" width="12" height="18" rx="2"/><path d="M9 7h6"/>',
+  grave: '<path d="M7 21V10a5 5 0 0110 0v11M5 21h14M10 13h4M12 11v5"/>',
+  exile: '<circle cx="12" cy="12" r="8"/><path d="M8 12h8"/>',
+  crown: '<path d="M4 18h16l-1.5-9-4.5 4-2-6-2 6-4.5-4z"/>',
+  share: '<path d="M12 4v11M8 8l4-4 4 4M5 14v5h14v-5"/>',
+  copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 00-1-1H5a1 1 0 00-1 1v10a1 1 0 001 1h3"/>',
+  search: '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/>',
+  stack: '<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/>',
+  heart: '<path d="M12 20s-7-4.4-7-10a4 4 0 017-2.6A4 4 0 0119 10c0 5.6-7 10-7 10z"/>',
+  dot: '<circle cx="12" cy="12" r="4" fill="currentColor"/>',
+};
+export const icon = (n, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || ''}</svg>`;
+
+// Texto con símbolos de maná {R}{2} como imágenes
+export function symText(s) {
+  return esc(s || '')
+    .replace(/\{([^}]{1,6})\}/g, (m, x) => `<img class="sym" src="${symbolUrl(x)}" alt="{${esc(x)}}" loading="lazy">`)
+    .replace(/\n/g, '<br>');
+}
+
+export function backBar(title, to = 'home', extra = '') {
+  return `<header class="topbar"><button class="icon-btn" data-a="go" data-to="${to}" aria-label="Volver">${icon('back')}</button><h1>${esc(title)}</h1>${extra}</header>`;
+}

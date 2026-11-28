@@ -1,0 +1,861 @@
+// Pantalla de partida: mesa, mano, pila, prioridad, jugadores y menús de carta
+import { esc } from '../util.js';
+import * as store from '../store.js';
+import { PHASES, ZONE_NAMES } from '../engine.js';
+import { cardById, searchTokens } from '../scryfall.js';
+import { imgOf, nameOf, face, boardRow, ptOf, isLand, isCreature, hasKw, abilityLines, typeOf } from '../cardinfo.js';
+import { S, SCREENS, SHEETS, A, go, render, renderSheet, toast, openSheet, closeSheet, topSheet, ask, confirmDlg, icon, symText } from './core.js';
+import { leaveRoom } from './room.js';
+
+const R = () => S.room;
+const V = () => S.room?.view;
+const def = (id) => (id ? S.room?.getDef(id) || store.getCard(id) : null);
+const act = (a) => R()?.do(a);
+const pl = (id) => V()?.players.find((p) => p.id === id);
+const me = () => pl(V()?.me);
+
+// ---------- piezas ----------
+function cardFace(c, size = 'small') {
+  const d = c.def ? def(c.def) : null;
+  const hidden = !d || (c.down && c.ctrl !== V().me && c.owner !== V().me);
+  if (hidden) return `<span class="back" aria-label="Carta boca abajo"></span>`;
+  const src = imgOf(d, c.face || 0, size);
+  const nm = nameOf(d, c.face || 0);
+  const pt = ptOf(c, d);
+  const body = src
+    ? `<img src="${esc(src)}" alt="${esc(nm)}" loading="lazy" draggable="false">`
+    : `<span class="txtcard"><b>${esc(nm)}</b><i>${esc(typeOf(d, c.face || 0))}</i>${pt ? `<em>${esc(pt.p)}/${esc(pt.t)}</em>` : ''}</span>`;
+  return body + (c.down ? '<span class="downmark">Boca abajo</span>' : '');
+}
+
+function badges(c) {
+  const d = def(c.def);
+  const out = [];
+  for (const [k, v] of Object.entries(c.ctr || {})) {
+    if (k === '+1/+1' || k === '-1/-1') continue;
+    out.push(`<b class="ctr ${k === 'loyalty' ? 'loy' : ''}">${k === 'loyalty' ? v : `${esc(k)} ${v}`}</b>`);
+  }
+  const pt = c.z === 'battlefield' && d && isCreature(d, c.face) ? ptOf(c, d) : null;
+  let extra = '';
+  if (pt?.changed) extra += `<b class="pt">${esc(pt.p)}/${esc(pt.t)}</b>`;
+  if (c.sick && d && isCreature(d, c.face) && !hasKw(d, 'Haste') && c.z === 'battlefield') extra += '<b class="sick" title="Mareo de invocación">zz</b>';
+  if (c.att) extra += '<b class="flag att">Ataca</b>';
+  if (c.blk) extra += '<b class="flag blk">Bloquea</b>';
+  if (c.tok) extra += '<b class="flag tok">Ficha</b>';
+  if (c.cmd) extra += `<b class="flag cmd">${icon('crown')}</b>`;
+  if (c.note) extra += `<b class="note">${esc(c.note)}</b>`;
+  return `${out.length ? `<span class="ctrs">${out.join('')}</span>` : ''}${extra}`;
+}
+
+function cardBtn(c, { a = 'cardMenu', extraCls = '', count = 0, ids = '' } = {}) {
+  return `<div class="slot ${c.tapped ? 'tapped' : ''} ${count > 1 ? 'pile' : ''}">
+    <button class="cd ${c.att ? 'att' : ''} ${c.blk ? 'blk' : ''} ${extraCls}" data-a="${a}" data-lp="cardMenu" data-i="${esc(c.iid)}" ${ids ? `data-ids="${esc(ids)}"` : ''}>
+      ${cardFace(c)}${badges(c)}${count > 1 ? `<b class="cnt">×${count}</b>` : ''}
+    </button></div>`;
+}
+
+// Agrupa tierras iguales para que ocupen menos
+function landGroups(cards) {
+  const groups = [];
+  for (const c of cards) {
+    const simple = !Object.keys(c.ctr || {}).length && !c.note && !c.att && !c.down;
+    const g = groups[groups.length - 1];
+    if (simple && g && g.simple && g.def === c.def && g.face === c.face) g.items.push(c);
+    else groups.push({ def: c.def, face: c.face, simple, items: [c] });
+  }
+  return groups;
+}
+
+function boardHtml(pid) {
+  const v = V();
+  const z = v.zones[pid];
+  const cs = z.battlefield.map((i) => v.cards[i]).filter(Boolean);
+  const rows = { creature: [], other: [], land: [] };
+  for (const c of cs) rows[c.def && !(c.down && c.ctrl !== v.me) ? boardRow(def(c.def), c.face) : 'creature'].push(c);
+  const mine = pid === v.me;
+  const lands = landGroups(rows.land)
+    .map((g) => {
+      if (g.items.length === 1) return cardBtn(g.items[0], { a: mine ? 'landTap' : 'cardMenu' });
+      const untapped = g.items.filter((c) => !c.tapped);
+      const tapped = g.items.filter((c) => c.tapped);
+      // Una pila para las enderezadas y otra para las giradas
+      return [untapped, tapped]
+        .filter((l) => l.length)
+        .map((l) => cardBtn(l[0], { a: mine ? 'landTap' : 'cardMenu', count: l.length, ids: l.map((c) => c.iid).join(',') }))
+        .join('');
+    })
+    .join('');
+  const empty = !cs.length ? `<p class="board-empty">${mine ? 'Tu campo de batalla está vacío. Juega una tierra desde tu mano.' : 'Campo vacío'}</p>` : '';
+  return `${empty}
+    ${rows.creature.length ? `<div class="brow">${rows.creature.map((c) => cardBtn(c)).join('')}</div>` : ''}
+    ${rows.other.length ? `<div class="brow">${rows.other.map((c) => cardBtn(c)).join('')}</div>` : ''}
+    ${rows.land.length ? `<div class="brow lands">${lands}</div>` : ''}`;
+}
+
+function playersHtml() {
+  const v = V();
+  const order = [...v.players];
+  const i = order.findIndex((p) => p.id === v.me);
+  const rot = i > 0 ? [...order.slice(i), ...order.slice(0, i)] : order;
+  const seats = R().isHost ? R().lobby.seats : R().lobbyView?.seats || [];
+  return rot
+    .map((p) => {
+      const z = v.zones[p.id];
+      const conn = seats.find((s) => s.id === p.id)?.connected !== false;
+      const cls = [p.id === v.turn.active ? 'active' : '', p.id === v.turn.prio ? 'prio' : '', p.id === S.viewPid ? 'viewed' : '', p.out ? 'out' : '', conn ? '' : 'off'].join(' ');
+      const extras = [p.poison ? `<i class="poi">Veneno ${p.poison}</i>` : '', p.energy ? `<i>Energía ${p.energy}</i>` : '', p.exp ? `<i>Exp ${p.exp}</i>` : ''].join('');
+      const cmdMax = Math.max(0, ...Object.values(p.cmdDmg || {}));
+      return `<div class="pchip ${cls}" data-a="viewP" data-id="${esc(p.id)}" role="button" tabindex="0">
+      <span class="nm">${p.id === v.me ? 'Tú' : esc(p.name)}${conn ? '' : ' · sin conexión'}</span>
+      <button class="life ${p.life <= 0 ? 'dead' : ''}" data-a="pStats" data-id="${esc(p.id)}" aria-label="Vidas de ${esc(p.name)}">${p.life}</button>
+      <span class="mini">${icon('hand')}${z.handN} ${icon('lib')}${z.lib}${cmdMax ? ` <i class="${cmdMax >= 21 ? 'poi' : ''}">Cmd ${cmdMax}</i>` : ''}</span>
+      ${extras ? `<span class="mini">${extras}</span>` : ''}
+    </div>`;
+    })
+    .join('');
+}
+
+function stackHtml() {
+  const v = V();
+  if (!v.stack.length) return '';
+  const prio = pl(v.turn.prio);
+  const mine = v.turn.prio === v.me;
+  const items = [...v.stack].reverse();
+  const canForce = R().isHost;
+  return `<section class="stackp ${mine ? 'mine' : ''}">
+    <header><b>${icon('stack')} Pila (${v.stack.length})</b><span>${mine ? 'Tienes la prioridad' : `Prioridad: ${esc(prio?.name || '—')}`}</span>
+    ${canForce ? '<button class="btn small ghost" data-a="forceResolve">Resolver ya</button>' : ''}</header>
+    <ol data-keep="stack">${items
+      .map((it, k) => {
+        const c = it.iid ? v.cards[it.iid] : null;
+        const d = c ? def(c.def) : null;
+        const src = d ? imgOf(d, c.face, 'small') : null;
+        const nm = it.kind === 'spell' ? (d ? nameOf(d, c.face) : 'Hechizo') : it.srcName;
+        return `<li><button data-a="stackItem" data-sid="${esc(it.sid)}" class="${k === 0 ? 'top' : ''}">
+        ${src ? `<img src="${esc(src)}" alt="">` : `<span class="abil">${it.kind === 'trigger' ? 'Disparo' : 'Habilidad'}</span>`}
+        <span><b>${esc(nm)}${it.copy ? ' (copia)' : ''}</b><small>${esc(pl(it.ctrl)?.name || '')}${k === 0 ? ' · se resuelve primero' : ''}</small>${it.text ? `<em>${esc(it.text)}</em>` : ''}</span></button></li>`;
+      })
+      .join('')}</ol>
+  </section>`;
+}
+
+function barHtml() {
+  const v = V();
+  const myTurn = v.turn.active === v.me;
+  const ph = PHASES[v.turn.phase];
+  const next = PHASES[v.turn.phase + 1];
+  if (v.stack.length && v.turn.prio === v.me)
+    return `<button class="btn" data-a="gDraw">Robar</button><button class="btn primary grow" data-a="passPrio">Pasar prioridad</button>`;
+  if (v.stack.length) return `<button class="btn" data-a="gDraw">Robar</button><span class="bar-msg">Esperando a ${esc(pl(v.turn.prio)?.name || '—')}…</span>`;
+  if (myTurn)
+    return `<button class="btn" data-a="gDraw">Robar</button><button class="btn primary grow" data-a="nextPhase">${next ? `Ir a ${esc(next.s)} ›` : 'Fin de turno ›'}</button><button class="btn" data-a="endTurn">Pasar turno</button>`;
+  return `<button class="btn" data-a="gDraw">Robar</button><span class="bar-msg">Turno de ${esc(pl(v.turn.active)?.name || '—')} · ${esc(ph.n)}</span>`;
+}
+
+function handHtml() {
+  const v = V();
+  const z = v.zones[v.me];
+  if (!z.hand.length) return '<p class="hand-empty">Mano vacía</p>';
+  return z.hand
+    .map((i) => {
+      const c = v.cards[i];
+      if (!c) return '';
+      return `<button class="hcard" data-a="cardMenu" data-i="${esc(i)}">${cardFace(c)}</button>`;
+    })
+    .join('');
+}
+
+function zonesHtml(pid) {
+  const v = V();
+  const z = v.zones[pid];
+  const mine = pid === v.me;
+  const top = (arr) => {
+    const c = arr.length ? v.cards[arr[arr.length - 1]] : null;
+    const d = c && def(c.def);
+    const src = d && !c.down ? imgOf(d, c.face, 'small') : null;
+    return src ? `<img src="${esc(src)}" alt="">` : '';
+  };
+  return `
+    <button class="zone ${mine ? 'lib' : ''}" data-a="${mine ? 'libMenu' : 'noop'}" data-id="${esc(pid)}"><span class="back mini"></span><b>${z.lib}</b><small>Biblioteca</small></button>
+    <button class="zone" data-a="zone" data-id="${esc(pid)}" data-z="graveyard">${top(z.graveyard)}<b>${z.graveyard.length}</b><small>Cementerio</small></button>
+    <button class="zone" data-a="zone" data-id="${esc(pid)}" data-z="exile">${top(z.exile)}<b>${z.exile.length}</b><small>Exilio</small></button>
+    ${z.command.length || v.settings.commander ? `<button class="zone" data-a="zone" data-id="${esc(pid)}" data-z="command">${top(z.command)}<b>${z.command.length}</b><small>Mando</small></button>` : ''}`;
+}
+
+// ---------- pantalla ----------
+SCREENS.game = {
+  html() {
+    const r = R();
+    const v = V();
+    if (!r || !v) return '<main class="pad"><p class="empty">No hay partida.</p></main>';
+    if (!S.viewPid || !v.players.some((p) => p.id === S.viewPid)) S.viewPid = v.me;
+    const P = me();
+    const ph = PHASES[v.turn.phase];
+    const viewing = pl(S.viewPid);
+    const need = P && !P.kept ? Math.max(0, P.mull - (v.settings.freeMull === 'always' || v.players.length > 2 ? 1 : 0)) : 0;
+    const status = r.isHost ? '' : r.status === 'ready' ? '' : '<div class="netwarn">Reconectando con el anfitrión…</div>';
+    return `<div class="game">
+      <header class="g-top">
+        <button class="icon-btn" data-a="gMenu" aria-label="Menú">${icon('menu')}</button>
+        <button class="phase" data-a="phaseSheet"><b>T${v.turn.n}</b><span>${esc(pl(v.turn.active)?.id === v.me ? 'Tu turno' : pl(v.turn.active)?.name || '')}</span><em>${esc(ph.n)}</em></button>
+        <button class="icon-btn" data-a="logSheet" aria-label="Registro">${icon('stack')}</button>
+      </header>
+      ${status}
+      ${v.over ? `<div class="over"><b>${esc(pl(v.over.winner)?.name || '')} gana la partida</b>${r.isHost ? '<button class="btn small primary" data-a="rematch">Revancha</button>' : ''}<button class="btn small" data-a="gLeave">Salir</button></div>` : ''}
+      <div class="players" data-keep="players">${playersHtml()}</div>
+      ${stackHtml()}
+      ${P && !P.kept && !P.out ? `<div class="mull"><span>${P.mull ? `Mulligan ${P.mull}: ${need ? `al quedarte pondrás ${need} carta${need > 1 ? 's' : ''} en el fondo` : 'gratis'}` : '¿Te quedas esta mano?'}</span><button class="btn small" data-a="mulligan">Mulligan</button><button class="btn small primary" data-a="keep">Quedarme</button></div>` : ''}
+      <section class="board" data-keep="board">
+        ${S.viewPid !== v.me ? `<div class="viewing"><span>Campo de <b>${esc(viewing?.name || '')}</b></span><button class="btn small" data-a="viewP" data-id="${esc(v.me)}">Ver el mío</button></div>` : ''}
+        ${boardHtml(S.viewPid)}
+      </section>
+      <div class="zones">${zonesHtml(S.viewPid)}</div>
+      <div class="hand" data-keep="hand">${handHtml()}</div>
+      <footer class="g-bar">${barHtml()}</footer>
+    </div>`;
+  },
+  after() {
+    const v = V();
+    if (!v) return;
+    if (v.turn.prio === v.me && S.lastPrio !== v.v && v.stack.length) {
+      if (S.lastPrioState !== `${v.stack.length}:${v.turn.prio}:${v.stack.at(-1)?.sid}`) navigator.vibrate?.([30, 40, 30]);
+    }
+    S.lastPrioState = `${v.stack.length}:${v.turn.prio}:${v.stack.at(-1)?.sid}`;
+    S.lastPrio = v.v;
+    keepAwake();
+  },
+};
+
+let wakeLock = null;
+async function keepAwake() {
+  if (wakeLock || !navigator.wakeLock) return;
+  try {
+    wakeLock = await navigator.wakeLock.request('screen');
+    wakeLock.addEventListener('release', () => (wakeLock = null));
+  } catch {}
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && S.screen === 'game') keepAwake();
+});
+
+// ---------- acciones generales ----------
+A.noop = () => {};
+A.viewP = (ds) => {
+  S.viewPid = ds.id;
+  render();
+};
+A.gDraw = () => act({ type: 'draw', n: 1 });
+A.passPrio = () => act({ type: 'pass' });
+A.forceResolve = async () => {
+  if (await confirmDlg('¿Resolver ya lo de arriba de la pila?', 'Úsalo si alguien no responde o se ha desconectado.')) act({ type: 'resolve' });
+};
+A.nextPhase = () => act({ type: 'next' });
+A.endTurn = () => act({ type: 'endTurn' });
+A.mulligan = () => act({ type: 'mulligan' });
+A.keep = () => {
+  const v = V();
+  const P = me();
+  const need = Math.max(0, P.mull - (v.settings.freeMull === 'always' || v.players.length > 2 ? 1 : 0));
+  if (!need) return act({ type: 'keep', bottom: [] });
+  openSheet('bottom', { need, sel: [] });
+};
+A.rematch = async () => {
+  if (await confirmDlg('¿Empezar una revancha?', 'Se reparte de nuevo con los mismos mazos.')) {
+    const e = R().rematch();
+    if (e) toast(e, 'err');
+  }
+};
+A.gLeave = async () => {
+  if (await leaveRoom()) go('home');
+};
+
+// Toque rápido en tus tierras: gira una (o endereza una si están todas giradas)
+A.landTap = (ds) => {
+  const v = V();
+  const ids = (ds.ids || ds.i).split(',');
+  const cs = ids.map((i) => v.cards[i]).filter(Boolean);
+  const target = cs.find((c) => !c.tapped) || cs[0];
+  if (target) act({ type: 'tap', iid: target.iid });
+};
+
+// ---------- hoja de carta ----------
+A.cardMenu = (ds) => openSheet('gcard', { iid: ds.i });
+
+function sheetCard() {
+  const sh = topSheet();
+  return sh && V()?.cards[sh.iid];
+}
+
+const B = (label, a, data = {}, cls = '') =>
+  `<button class="btn ${cls}" data-a="${a}" ${Object.entries(data)
+    .map(([k, v]) => `data-${k}="${esc(v)}"`)
+    .join(' ')}>${label}</button>`;
+
+SHEETS.gcard = {
+  wide: true,
+  title(sh) {
+    const c = V()?.cards[sh.iid];
+    const d = c && def(c.def);
+    if (!c) return 'Carta';
+    if (!d || (c.down && c.ctrl !== V().me && c.owner !== V().me)) return 'Carta boca abajo';
+    return nameOf(d, c.face);
+  },
+  html(sh) {
+    const v = V();
+    const c = v?.cards[sh.iid];
+    if (!c) return '<p class="empty">Esta carta ya no está aquí.</p>';
+    const d = def(c.def);
+    const hidden = !d || (c.down && c.ctrl !== v.me && c.owner !== v.me);
+    const f = hidden ? null : face(d, c.face);
+    const mine = c.ctrl === v.me || (c.z !== 'battlefield' && c.owner === v.me);
+    const z = c.z;
+    const ph = PHASES[v.turn.phase].k;
+    const combat = ['combat', 'attack', 'block', 'damage'].includes(ph);
+    const owner = pl(c.owner);
+    const acts = [];
+    const moves = [];
+    const mv = (to, label, extra = {}) => moves.push(B(label, 'gMove', { to, ...extra }));
+    if (z === 'hand') {
+      if (isLand(d, c.face)) acts.push(B('Jugar tierra', 'gPlay', {}, 'primary'));
+      else acts.push(B('Lanzar', 'gCast', {}, 'primary'));
+      if (d?.dfc) acts.push(B('Ver la otra cara', 'gFlip'));
+      acts.push(B('Revelar', 'gReveal'));
+      acts.push(B('Habilidad desde la mano', 'gAbil'));
+      mv('battlefield', 'Al campo sin lanzar');
+      mv('battlefield', 'Al campo boca abajo', { down: 1 });
+      mv('graveyard', 'Descartar');
+      mv('exile', 'Exiliar');
+      mv('exile', 'Exiliar boca abajo', { down: 1 });
+      mv('library', 'Arriba de la biblioteca', { pos: 'top' });
+      mv('library', 'Fondo de la biblioteca', { pos: 'bottom' });
+    } else if (z === 'battlefield') {
+      acts.push(B(c.tapped ? 'Enderezar' : 'Girar', 'gTap', {}, 'primary'));
+      if (mine && isCreature(d, c.face) && !c.down) {
+        if (combat || c.att) acts.push(B(c.att ? 'Retirar del ataque' : 'Atacar', 'gAttack', {}, c.att ? '' : 'warn'));
+        if (combat || c.blk) acts.push(B(c.blk ? 'No bloquear' : 'Bloquear', 'gBlock'));
+      }
+      acts.push(B('Contadores', 'gCtr'));
+      if (!hidden && d) acts.push(B('Habilidad a la pila', 'gAbil'));
+      if (!hidden && d?.faces && d.faces.length > 1) acts.push(B(d.dfc ? 'Transformar' : 'Cambiar cara', 'gFlip'));
+      acts.push(B(c.down ? 'Poner boca arriba' : 'Poner boca abajo', 'gDown'));
+      acts.push(B('Copiar (ficha)', 'gCopy'));
+      acts.push(B(c.note ? 'Cambiar nota' : 'Añadir nota', 'gNote'));
+      if (v.players.length > 1) acts.push(B('Dar el control…', 'gControl'));
+      mv('hand', 'A la mano');
+      mv('graveyard', c.tok ? 'Al cementerio (desaparece)' : 'Al cementerio');
+      mv('exile', 'Exiliar');
+      mv('library', 'Arriba de la biblioteca', { pos: 'top' });
+      mv('library', 'Fondo de la biblioteca', { pos: 'bottom' });
+      if (c.cmd) mv('command', 'A la zona de mando');
+    } else {
+      // cementerio, exilio, zona de mando
+      if (!(isLand(d, c.face) && !isCreature(d, c.face))) acts.push(B(z === 'command' ? `Lanzar${taxLabel(c)}` : 'Lanzar', 'gCast', {}, 'primary'));
+      if (!hidden && d) acts.push(B('Habilidad a la pila', 'gAbil'));
+      if (z === 'exile' && c.down && (c.owner === v.me || c.ctrl === v.me)) acts.push(B('Poner boca arriba', 'gDown'));
+      mv('battlefield', 'Al campo');
+      mv('hand', 'A la mano');
+      if (z !== 'graveyard') mv('graveyard', 'Al cementerio');
+      if (z !== 'exile') mv('exile', 'Exiliar');
+      mv('library', 'Arriba de la biblioteca', { pos: 'top' });
+      mv('library', 'Fondo de la biblioteca', { pos: 'bottom' });
+      if (c.cmd && z !== 'command') mv('command', 'A la zona de mando');
+    }
+    if (!hidden && d?.tokens?.length) acts.push(B(`Crear sus fichas (${d.tokens.length})`, 'gTokens'));
+    const ptNow = f && isCreature(d, c.face) ? ptOf(c, d) : null;
+    const where = `${ZONE_NAMES[z] || z}${owner && owner.id !== v.me ? ` de ${owner.name}` : ''}${c.ctrl !== c.owner && z === 'battlefield' ? ` · controlada por ${pl(c.ctrl)?.name}` : ''}`;
+    return `<div class="card-detail game">
+      <div class="imgs">${hidden ? '<span class="back big"></span>' : imgOf(d, c.face, 'normal') ? `<img class="card-img" src="${esc(imgOf(d, c.face, 'normal'))}" alt="${esc(f.name)}">` : `<span class="txtcard big"><b>${esc(f.name)}</b><i>${esc(f.type_line)}</i></span>`}</div>
+      <div class="txt">
+        <p class="where">${esc(where)}${c.tok ? ' · ficha' : ''}${c.cmd ? ' · comandante' : ''}</p>
+        ${f ? `<p class="tl"><b>${esc(f.name)}</b><span class="mana">${symText(f.mana_cost || '')}</span></p><p class="ty">${esc(f.type_line || '')}</p><p class="ot">${symText(f.oracle_text || '')}</p>` : '<p class="ot">No puedes ver esta carta.</p>'}
+        ${ptNow ? `<p class="ptx">${esc(ptNow.p)}/${esc(ptNow.t)}${ptNow.changed ? ' (con contadores)' : ''}</p>` : ''}
+        ${Object.keys(c.ctr || {}).length ? `<p class="hint">Contadores: ${Object.entries(c.ctr).map(([k, n]) => `${esc(k === 'loyalty' ? 'lealtad' : k)} ${n}`).join(', ')}</p>` : ''}
+        ${c.note ? `<p class="hint">Nota: ${esc(c.note)}</p>` : ''}
+      </div>
+      <div class="actions grid2">${acts.join('')}</div>
+      <h4 class="grp">Mover</h4>
+      <div class="actions grid2">${moves.join('')}</div>
+    </div>`;
+  },
+};
+
+function taxLabel(c) {
+  const owner = pl(c.owner);
+  const n = owner?.cmdTax?.[c.iid] || 0;
+  return n ? ` (impuesto +${n * 2})` : '';
+}
+
+const curIid = (ds) => ds?.i || topSheet()?.iid;
+// Cierra las hojas antes de actuar: en el anfitrión la respuesta (p. ej. «buscar») llega al instante
+const doClose = (a) => {
+  closeSheet(true);
+  act(a);
+};
+A.gTap = (ds) => doClose({ type: 'tap', iid: curIid(ds) });
+A.gPlay = (ds) => doClose({ type: 'play', iid: curIid(ds) });
+A.gCast = (ds) => {
+  const v = V();
+  if (v.stack.length && v.turn.prio !== v.me) toast('No tienes la prioridad, pero se añade a la pila igualmente', 'warn');
+  doClose({ type: 'cast', iid: curIid(ds) });
+};
+A.gAttack = (ds) => doClose({ type: 'attack', iid: curIid(ds) });
+A.gBlock = (ds) => doClose({ type: 'block', iid: curIid(ds) });
+A.gFlip = (ds) => {
+  act({ type: 'flip', iid: curIid(ds) });
+};
+A.gDown = (ds) => doClose({ type: 'facedown', iid: curIid(ds) });
+A.gCopy = (ds) => doClose({ type: 'copy', iid: curIid(ds) });
+A.gReveal = (ds) => doClose({ type: 'reveal', iid: curIid(ds) });
+A.gMove = (ds) => doClose({ type: 'move', iid: curIid(ds), to: ds.to, pos: ds.pos, down: !!ds.down });
+A.gNote = async () => {
+  const c = sheetCard();
+  const r = await ask({ title: 'Nota en la carta', text: 'Por ejemplo: +2/+2 hasta el final del turno', fields: [{ k: 't', label: 'Nota', value: c?.note || '' }] });
+  if (r) act({ type: 'note', iid: c.iid, text: r.t });
+};
+A.gControl = () => openSheet('control', { iid: topSheet().iid });
+SHEETS.control = {
+  title: () => 'Dar el control a…',
+  html: (sh) =>
+    `<div class="actions">${V()
+      .players.map((p) => B(esc(p.id === V().me ? 'Ti' : p.name), 'gCtrlTo', { id: p.id, i: sh.iid }))
+      .join('')}</div>`,
+};
+A.gCtrlTo = (ds) => doClose({ type: 'control', iid: ds.i, to: ds.id });
+
+// ---------- contadores ----------
+A.gCtr = () => openSheet('ctr', { iid: topSheet().iid });
+SHEETS.ctr = {
+  title: () => 'Contadores',
+  html(sh) {
+    const c = V()?.cards[sh.iid];
+    if (!c) return '<p class="empty">La carta ya no está.</p>';
+    const keys = [...new Set([...Object.keys(c.ctr || {}), '+1/+1', '-1/-1'])];
+    const lbl = (k) => (k === 'loyalty' ? 'Lealtad' : k);
+    return `<ul class="ctr-list">${keys
+      .map(
+        (k) => `<li><span>${esc(lbl(k))}</span>
+      <button class="qty" data-a="ctrD" data-k="${esc(k)}" data-d="-1" aria-label="Quitar">${icon('minus')}</button><b>${c.ctr?.[k] || 0}</b>
+      <button class="qty" data-a="ctrD" data-k="${esc(k)}" data-d="1" aria-label="Añadir">${icon('plus')}</button></li>`
+      )
+      .join('')}</ul>
+      <div class="actions inline">${['loyalty', 'carga', 'escudo', 'tiempo', 'aturdimiento', 'oro']
+        .filter((k) => !(k in (c.ctr || {})))
+        .map((k) => B(`+ ${lbl(k)}`, 'ctrD', { k, d: 1 }, 'small'))
+        .join('')}${B('Otro…', 'ctrOther', {}, 'small')}</div>`;
+  },
+};
+A.ctrD = (ds) => act({ type: 'counter', iid: topSheet().iid, k: ds.k, d: parseInt(ds.d, 10) });
+A.ctrOther = async () => {
+  const iid = topSheet().iid;
+  const r = await ask({ title: 'Nuevo tipo de contador', fields: [{ k: 'k', label: 'Nombre', placeholder: 'p. ej. ingenio' }, { k: 'n', label: 'Cantidad', type: 'number', value: 1 }] });
+  if (r?.k) act({ type: 'counter', iid, k: r.k, d: parseInt(r.n, 10) || 1 });
+};
+
+// ---------- habilidades a la pila ----------
+A.gAbil = () => openSheet('abil', { iid: topSheet()?.iid || null });
+SHEETS.abil = {
+  title: () => 'Habilidad o disparo a la pila',
+  form: true,
+  html(sh) {
+    const c = sh.iid ? V()?.cards[sh.iid] : null;
+    const d = c && def(c.def);
+    const lines = d ? abilityLines(d, c.face) : [];
+    return `${lines.length ? `<p class="hint">Toca una habilidad de la carta:</p><div class="actions">${lines.map((l, i) => B(`${l.kind === 'trigger' ? '<em>Disparo</em> ' : ''}${symText(l.text)}`, 'abilPick', { n: i }, 'left')).join('')}</div>` : ''}
+      <form class="stack-f" data-submit="abilFree"><label class="field"><span>${lines.length ? 'U otra cosa' : 'Qué hace'}</span><textarea name="t" rows="3" placeholder="Ej.: Al entrar, roba una carta"></textarea></label>
+      <label class="check-l"><input type="checkbox" name="trig"> Es una habilidad disparada</label>
+      <button class="btn primary block">Poner en la pila</button></form>`;
+  },
+};
+A.abilPick = (ds) => {
+  const sh = topSheet();
+  const c = V()?.cards[sh.iid];
+  const l = abilityLines(def(c.def), c.face)[parseInt(ds.n, 10)];
+  if (l) doClose({ type: 'ability', iid: sh.iid, text: l.text, trigger: l.kind === 'trigger' });
+};
+A.abilFree = (f) => {
+  const t = f.elements.t.value.trim();
+  if (!t) return toast('Escribe qué hace', 'err');
+  doClose({ type: 'ability', iid: topSheet().iid, text: t, trigger: f.elements.trig.checked });
+};
+
+// ---------- fichas ----------
+A.gTokens = () => openSheet('tokens', { iid: topSheet()?.iid || null, res: null });
+SHEETS.tokens = {
+  title: () => 'Crear fichas',
+  form: true,
+  html(sh) {
+    const c = sh.iid ? V()?.cards[sh.iid] : null;
+    const d = c && def(c.def);
+    const own = d?.tokens || [];
+    return `${own.length ? `<h4 class="grp">Fichas de ${esc(d.name)}</h4><div class="actions">${own.map((t) => B(`${esc(t.name)} <small>${esc(t.type || '')}</small>`, 'tokPick', { id: t.id }, 'left')).join('')}</div>` : ''}
+      <h4 class="grp">Buscar ficha</h4>
+      <form class="search-f" data-submit="tokSearch"><input name="q" placeholder="soldier, treasure, 1/1 goblin…" value="${esc(sh.q || '')}"><button class="btn">${icon('search')}</button></form>
+      ${sh.res ? (sh.res.length ? `<div class="grid small">${sh.res.map((t) => `<button class="gcard" data-a="tokPickRes" data-id="${esc(t.id)}"><img src="${esc(imgOf(t, 0, 'small') || '')}" alt="${esc(t.name)}" loading="lazy"><span>${esc(t.name)}</span></button>`).join('')}</div>` : '<p class="hint">Sin resultados.</p>') : ''}
+      <h4 class="grp">Ficha rápida</h4>
+      <div class="actions inline">${['Tesoro|Treasure', 'Pista|Clue', 'Comida|Food', 'Sangre|Blood'].map((x) => B(x.split('|')[0], 'tokQuick', { q: x.split('|')[1] }, 'small')).join('')}</div>
+      <form class="stack-f" data-submit="tokCustom">
+        <div class="row2"><label class="field"><span>Nombre</span><input name="n" placeholder="Soldado"></label><label class="field"><span>F/R</span><input name="pt" placeholder="1/1"></label></div>
+        <label class="field"><span>Texto (opcional)</span><input name="t" placeholder="Volar"></label>
+        <div class="row2"><label class="field"><span>Cantidad</span><input name="q" type="number" value="1" min="1" max="50"></label><button class="btn">Crear personalizada</button></div>
+      </form>`;
+  },
+};
+async function createTokenFrom(d) {
+  const r = await ask({ title: `Crear ${d.name}`, fields: [{ k: 'n', label: 'Cantidad', type: 'number', value: 1 }] });
+  if (!r) return;
+  doClose({ type: 'token', def: d, n: parseInt(r.n, 10) || 1 });
+}
+A.tokPick = async (ds) => {
+  try {
+    const d = store.getCard(ds.id) || (await cardById(ds.id));
+    store.putCards([d]);
+    createTokenFrom(d);
+  } catch (e) {
+    toast(e.message, 'err');
+  }
+};
+A.tokSearch = async (f) => {
+  const sh = topSheet();
+  sh.q = f.elements.q.value.trim();
+  if (!sh.q) return;
+  try {
+    sh.res = await searchTokens(sh.q);
+    S.tokCache = Object.fromEntries(sh.res.map((t) => [t.id, t]));
+  } catch (e) {
+    toast(e.message, 'err');
+  }
+  renderSheet();
+};
+A.tokQuick = async (ds) => {
+  try {
+    const res = await searchTokens(`!"${ds.q}"`);
+    if (!res.length) return toast('No encontrada', 'err');
+    store.putCards([res[0]]);
+    createTokenFrom(res[0]);
+  } catch (e) {
+    toast(e.message, 'err');
+  }
+};
+A.tokPickRes = (ds) => {
+  const d = S.tokCache?.[ds.id];
+  if (d) createTokenFrom(d);
+};
+A.tokCustom = (f) => {
+  const e = f.elements;
+  const name = e.n.value.trim() || 'Ficha';
+  const [p, t] = (e.pt.value.trim() || '').split('/');
+  const d = {
+    id: 'custom-' + Math.random().toString(36).slice(2, 10),
+    name,
+    type_line: p != null && t != null ? `Token Creature — ${name}` : `Token — ${name}`,
+    oracle_text: e.t.value.trim(),
+    power: p != null && t != null ? p.trim() : undefined,
+    toughness: p != null && t != null ? t.trim() : undefined,
+    custom: true,
+    kw: [],
+    ci: [],
+    colors: [],
+  };
+  doClose({ type: 'token', def: d, n: parseInt(e.q.value, 10) || 1 });
+};
+
+// ---------- pila ----------
+A.stackItem = (ds) => openSheet('stackItem', { sid: ds.sid });
+SHEETS.stackItem = {
+  title: () => 'En la pila',
+  wide: true,
+  html(sh) {
+    const v = V();
+    const it = v.stack.find((s) => s.sid === sh.sid);
+    if (!it) return '<p class="empty">Ya se ha resuelto.</p>';
+    const c = it.iid ? v.cards[it.iid] : null;
+    const d = c && def(c.def);
+    const f = d && face(d, c.face);
+    return `<div class="card-detail game">
+      ${f ? `<div class="imgs">${imgOf(d, c.face, 'normal') ? `<img class="card-img" src="${esc(imgOf(d, c.face, 'normal'))}" alt="">` : ''}</div>` : ''}
+      <div class="txt">
+        <p class="where">${it.kind === 'spell' ? 'Hechizo' : it.kind === 'trigger' ? 'Habilidad disparada' : 'Habilidad'} de ${esc(pl(it.ctrl)?.name || '')}</p>
+        ${f ? `<p class="tl"><b>${esc(f.name)}</b><span class="mana">${symText(f.mana_cost || '')}</span></p><p class="ty">${esc(f.type_line)}</p><p class="ot">${symText(f.oracle_text || '')}</p>` : `<p class="tl"><b>${esc(it.srcName)}</b></p><p class="ot">${symText(it.text)}</p>`}
+      </div>
+      <div class="actions grid2">
+        ${d?.tokens?.length ? B(`Crear sus fichas (${d.tokens.length})`, 'stackTokens', { i: it.iid }) : ''}
+        ${it.kind === 'spell' ? B('Contrarrestar (al cementerio)', 'stackRm', { to: 'graveyard' }, 'warn') + B('Exiliar', 'stackRm', { to: 'exile' }) + B('Devolver a la mano', 'stackRm', { to: 'hand' }) + B('Copiar', 'stackCopy') : B('Contrarrestar la habilidad', 'stackRm', { to: 'graveyard' }, 'warn')}
+      </div></div>`;
+  },
+};
+A.stackTokens = (ds) => openSheet('tokens', { iid: ds.i, res: null });
+A.stackRm = (ds) => doClose({ type: 'stackRemove', sid: topSheet().sid, to: ds.to });
+A.stackCopy = () => {
+  const it = V().stack.find((s) => s.sid === topSheet().sid);
+  if (it?.iid) doClose({ type: 'copy', iid: it.iid });
+};
+
+// ---------- jugadores: vidas, veneno, daño de comandante ----------
+A.pStats = (ds) => openSheet('pstats', { pid: ds.id });
+SHEETS.pstats = {
+  title: (sh) => (sh.pid === V()?.me ? 'Tus contadores' : `Contadores de ${pl(sh.pid)?.name || ''}`),
+  html(sh) {
+    const v = V();
+    const p = pl(sh.pid);
+    if (!p) return '';
+    const row = (label, k, val, steps = [-1, 1]) => `<li><span>${label}</span>${steps
+      .filter((s) => s < 0)
+      .map((s) => `<button class="qty" data-a="pAdj" data-k="${k}" data-d="${s}">${s}</button>`)
+      .join('')}<b>${val}</b>${steps
+      .filter((s) => s > 0)
+      .map((s) => `<button class="qty" data-a="pAdj" data-k="${k}" data-d="${s}">+${s}</button>`)
+      .join('')}</li>`;
+    const cmds = Object.values(v.cards).filter((c) => c.cmd && c.owner !== p.id && c.def);
+    return `<div class="life-big ${p.life <= 0 ? 'dead' : ''}">${p.life}<small>vidas</small></div>
+      <ul class="ctr-list">
+        ${row('Vidas', 'life', p.life, [-5, -1, 1, 5])}
+        ${row('Veneno', 'poison', p.poison)}
+        ${row('Energía', 'energy', p.energy)}
+        ${row('Experiencia', 'exp', p.exp)}
+      </ul>
+      ${cmds.length ? `<h4 class="grp">Daño de comandante recibido</h4><ul class="ctr-list">${cmds.map((c) => `<li><span>${esc(nameOf(def(c.def), 0))} <small>(${esc(pl(c.owner)?.name || '')})</small></span><button class="qty" data-a="cmdAdj" data-src="${esc(c.iid)}" data-d="-1">-1</button><b class="${(p.cmdDmg?.[c.iid] || 0) >= 21 ? 'dead' : ''}">${p.cmdDmg?.[c.iid] || 0}</b><button class="qty" data-a="cmdAdj" data-src="${esc(c.iid)}" data-d="1">+1</button></li>`).join('')}</ul><p class="hint">Al sumar daño de comandante también se restan las vidas.</p>` : ''}`;
+  },
+};
+A.pAdj = (ds) => {
+  const pid = topSheet().pid;
+  const d = parseInt(ds.d, 10);
+  if (ds.k === 'life') act({ type: 'life', to: pid, d });
+  else act({ type: 'stat', to: pid, k: ds.k, d });
+};
+A.cmdAdj = (ds) => act({ type: 'cmdDmg', to: topSheet().pid, src: ds.src, d: parseInt(ds.d, 10) });
+
+// ---------- zonas ----------
+A.zone = (ds) => openSheet('zone', { pid: ds.id, z: ds.z });
+SHEETS.zone = {
+  title: (sh) => `${ZONE_NAMES[sh.z][0].toUpperCase() + ZONE_NAMES[sh.z].slice(1)}${sh.pid !== V()?.me ? ` de ${pl(sh.pid)?.name || ''}` : ''}`,
+  html(sh) {
+    const v = V();
+    const ids = [...(v.zones[sh.pid]?.[sh.z] || [])].reverse();
+    if (!ids.length) return '<p class="empty">Vacío.</p>';
+    return `<div class="grid">${ids
+      .map((i) => {
+        const c = v.cards[i];
+        if (!c) return '';
+        const extra = sh.z === 'command' && c.cmd ? `<span>${esc(taxLabel(c).trim() || 'Sin impuesto')}</span>` : '';
+        return `<button class="gcard" data-a="cardMenu" data-i="${esc(i)}">${cardFace(c)}${extra}</button>`;
+      })
+      .join('')}</div>`;
+  },
+};
+
+A.libMenu = () => openSheet('lib');
+SHEETS.lib = {
+  title: () => 'Tu biblioteca',
+  html: () => `<p class="hint">${V().zones[V().me].lib} cartas</p><div class="actions grid2">
+    ${B('Robar 1', 'libDo', { t: 'draw', n: 1 }, 'primary')}${B('Robar varias…', 'libAsk', { t: 'draw' })}
+    ${B('Mirar las primeras…', 'libAsk', { t: 'look' })}${B('Buscar una carta', 'libDo', { t: 'search' })}
+    ${B('Barajar', 'libDo', { t: 'shuffle' })}${B('Moler…', 'libAsk', { t: 'mill' })}
+    ${B('Revelar la primera', 'libDo', { t: 'revealTop' })}</div>`,
+};
+A.libDo = (ds) => {
+  if (ds.t === 'revealTop') return doClose({ type: 'reveal', what: 'top' });
+  doClose({ type: ds.t, n: parseInt(ds.n, 10) || 1 });
+};
+A.libAsk = async (ds) => {
+  const titles = { draw: '¿Cuántas cartas robas?', look: '¿Cuántas cartas miras?', mill: '¿Cuántas cartas mueles?' };
+  const r = await ask({ title: titles[ds.t], fields: [{ k: 'n', label: 'Cantidad', type: 'number', value: ds.t === 'look' ? 3 : 2 }] });
+  if (r) doClose({ type: ds.t, n: parseInt(r.n, 10) || 1 });
+};
+
+// Mirar las primeras cartas (adivinar, vigilar...) y recolocarlas
+SHEETS.look = {
+  title: () => 'Coloca las cartas',
+  wide: true,
+  html(sh) {
+    const ids = sh.msg.iids;
+    sh.plan ||= {};
+    sh.order ||= [...ids];
+    const opts = [
+      ['top', 'Arriba'],
+      ['bottom', 'Fondo'],
+      ['grave', 'Cementerio'],
+      ['hand', 'Mano'],
+    ];
+    return `<p class="hint">La primera de la lista queda encima. Usa las flechas para ordenar.</p><ol class="look">${sh.order
+      .map((i, k) => {
+        const c = sh.msg.cards[i];
+        const d = c && def(c.def);
+        const where = sh.plan[i] || 'top';
+        return `<li><img src="${esc(imgOf(d, c?.face || 0, 'small') || '')}" alt="${esc(d?.name || '')}" data-a="lookZoom" data-i="${esc(i)}">
+        <div><b>${esc(d?.name || '')}</b><div class="seg">${opts.map(([k, l]) => `<button class="${where === k ? 'on' : ''}" data-a="lookSet" data-i="${esc(i)}" data-w="${k}">${l}</button>`).join('')}</div>
+        <div class="seg"><button data-a="lookMove" data-k="${k}" data-d="-1" ${k === 0 ? 'disabled' : ''}>Subir</button><button data-a="lookMove" data-k="${k}" data-d="1" ${k === sh.order.length - 1 ? 'disabled' : ''}>Bajar</button></div></div></li>`;
+      })
+      .join('')}</ol><button class="btn primary block" data-a="lookDone">Confirmar</button>`;
+  },
+};
+A.lookSet = (ds) => {
+  topSheet().plan[ds.i] = ds.w;
+  renderSheet();
+};
+A.lookMove = (ds) => {
+  const sh = topSheet();
+  const k = parseInt(ds.k, 10);
+  const j = k + parseInt(ds.d, 10);
+  [sh.order[k], sh.order[j]] = [sh.order[j], sh.order[k]];
+  renderSheet();
+};
+A.lookZoom = (ds) => {
+  const sh = topSheet();
+  const c = sh.msg.cards[ds.i];
+  openSheet('zoom', { def: c.def, face: c.face });
+};
+A.lookDone = () => {
+  const sh = topSheet();
+  const pick = (w) => sh.order.filter((i) => (sh.plan[i] || 'top') === w);
+  doClose({ type: 'arrange', top: pick('top'), bottom: pick('bottom'), grave: pick('grave'), hand: pick('hand') });
+};
+
+SHEETS.zoom = {
+  title: (sh) => def(sh.def)?.name || '',
+  html: (sh) => {
+    const d = def(sh.def);
+    const f = face(d, sh.face || 0);
+    return `<div class="card-detail"><div class="imgs"><img class="card-img" src="${esc(imgOf(d, sh.face || 0, 'normal') || '')}" alt=""></div><div class="txt"><p class="ty">${esc(f?.type_line || '')}</p><p class="ot">${symText(f?.oracle_text || '')}</p></div></div>`;
+  },
+};
+
+// Buscar en la biblioteca
+SHEETS.searchLib = {
+  title: () => 'Buscar en tu biblioteca',
+  wide: true,
+  form: true,
+  html(sh) {
+    const ids = sh.msg.iids.filter((i) => !(sh.taken || []).includes(i));
+    const q = (sh.q || '').toLowerCase();
+    const list = ids
+      .map((i) => ({ i, c: sh.msg.cards[i], d: def(sh.msg.cards[i]?.def) }))
+      .filter((x) => x.d && (!q || x.d.name.toLowerCase().includes(q) || (x.d.type_line || '').toLowerCase().includes(q)))
+      .sort((a, b) => a.d.name.localeCompare(b.d.name));
+    return `<input class="filter" placeholder="Filtrar por nombre o tipo (tierra, criatura…)" value="${esc(sh.q || '')}" data-in="libFilter">
+      <div class="grid" id="libGrid">${list.map((x) => `<button class="gcard" data-a="libPick" data-i="${esc(x.i)}"><img src="${esc(imgOf(x.d, 0, 'small') || '')}" alt="${esc(x.d.name)}" loading="lazy"><span>${esc(x.d.name)}</span></button>`).join('')}</div>
+      <div class="row sticky-b"><button class="btn primary grow" data-a="libClose" data-shuffle="1">Barajar y cerrar</button><button class="btn" data-a="libClose">Cerrar</button></div>`;
+  },
+};
+A.libFilter = (v) => {
+  const sh = topSheet();
+  sh.q = v;
+  const el = document.getElementById('libGrid');
+  const box = document.createElement('div');
+  box.innerHTML = SHEETS.searchLib.html(sh);
+  el.replaceWith(box.querySelector('#libGrid'));
+};
+A.libPick = (ds) => openSheet('libDest', { i: ds.i });
+SHEETS.libDest = {
+  title: () => '¿A dónde va?',
+  html: () => `<div class="actions grid2">${B('A la mano', 'libTo', { to: 'hand' }, 'primary')}${B('Al campo', 'libTo', { to: 'battlefield' })}${B('Al cementerio', 'libTo', { to: 'graveyard' })}${B('Al exilio', 'libTo', { to: 'exile' })}${B('Arriba de la biblioteca', 'libTo', { to: 'library', pos: 'top' })}</div>`,
+};
+A.libTo = (ds) => {
+  const dest = S.sheets.pop();
+  const sh = topSheet();
+  act({ type: 'move', iid: dest.i, to: ds.to, pos: ds.pos });
+  sh.taken = [...(sh.taken || []), dest.i];
+  renderSheet();
+};
+A.libClose = (ds) => {
+  if (ds.shuffle) act({ type: 'shuffle' });
+  closeSheet(true);
+};
+
+// Elegir cartas para el fondo tras el mulligan
+SHEETS.bottom = {
+  title: (sh) => `Elige ${sh.need} carta${sh.need > 1 ? 's' : ''} para el fondo`,
+  html(sh) {
+    const v = V();
+    return `<div class="grid">${v.zones[v.me].hand
+      .map((i) => `<button class="gcard ${sh.sel.includes(i) ? 'sel' : ''}" data-a="bottomSel" data-i="${esc(i)}">${cardFace(v.cards[i])}</button>`)
+      .join('')}</div><button class="btn primary block" data-a="bottomDone" ${sh.sel.length !== sh.need ? 'disabled' : ''}>Quedarme (${sh.sel.length}/${sh.need})</button>`;
+  },
+};
+A.bottomSel = (ds) => {
+  const sh = topSheet();
+  if (sh.sel.includes(ds.i)) sh.sel = sh.sel.filter((x) => x !== ds.i);
+  else if (sh.sel.length < sh.need) sh.sel.push(ds.i);
+  renderSheet();
+};
+A.bottomDone = () => doClose({ type: 'keep', bottom: topSheet().sel });
+
+// Cartas reveladas por otro jugador
+SHEETS.reveal = {
+  title: () => `${pl(V()?.reveal?.by)?.name || ''} revela`,
+  wide: true,
+  html() {
+    const r = V()?.reveal;
+    if (!r) return '';
+    return `<div class="grid">${r.list.map((x) => `<div class="gcard"><img src="${esc(imgOf(def(x.def), x.face || 0, 'normal') || '')}" alt="${esc(def(x.def)?.name || '')}"><span>${esc(nameOf(def(x.def), x.face || 0))}</span></div>`).join('')}</div>`;
+  },
+};
+
+// ---------- fases ----------
+A.phaseSheet = () => openSheet('phases');
+SHEETS.phases = {
+  title: () => `Turno ${V().turn.n} · ${pl(V().turn.active)?.name || ''}`,
+  html() {
+    const v = V();
+    const mine = v.turn.active === v.me;
+    return `<ol class="phases">${PHASES.map((p, i) => {
+      const cls = i === v.turn.phase ? 'cur' : i < v.turn.phase ? 'past' : '';
+      return `<li class="${cls}">${mine && i > v.turn.phase && !v.stack.length ? `<button data-a="jumpPhase" data-to="${i}">${esc(p.n)}<small>Ir aquí</small></button>` : `<span>${esc(p.n)}</span>`}</li>`;
+    }).join('')}</ol>
+    ${mine ? `<button class="btn block" data-a="endTurnS">Pasar el turno</button>` : '<p class="hint">Solo el jugador activo avanza las fases.</p>'}
+    <p class="hint">Al pasar a «Robar» se roba automáticamente. Al empezar tu turno se enderezan tus permanentes.</p>`;
+  },
+};
+A.jumpPhase = (ds) => doClose({ type: 'phase', to: parseInt(ds.to, 10) });
+A.endTurnS = () => doClose({ type: 'endTurn' });
+
+// ---------- menú y registro ----------
+A.gMenu = () => openSheet('gmenu');
+SHEETS.gmenu = {
+  title: () => 'Menú de la partida',
+  html() {
+    const r = R();
+    return `<div class="actions grid2">
+      ${B('Registro', 'logSheet')}${B('Mensaje', 'chat')}
+      ${B('Moneda', 'roll', { s: 2 })}${B('Dado de 6', 'roll', { s: 6 })}
+      ${B('Dado de 20', 'roll', { s: 20 })}${B('Enderezar lo mío', 'untapAll')}
+      ${B('Crear ficha', 'gTokensFree')}${B('Efecto a la pila', 'gAbilFree')}
+      ${B('Revelar mi mano', 'revealHand')}${r.isHost ? B('Revancha', 'rematch') : ''}
+    </div>
+    ${!r.offline ? `<p class="hint">Sala ${esc(r.code)}${r.isHost ? ' · eres el anfitrión: no cierres la app' : ''}</p>` : ''}
+    <div class="actions grid2">${B('Rendirse', 'concede', {}, 'danger')}${B('Salir', 'gLeave')}</div>
+    <details class="help"><summary>Cómo se juega</summary><ul>
+      <li>Toca una carta para ver su texto y sus acciones. Mantén pulsada cualquier carta para abrir su menú.</li>
+      <li>Toca tus tierras para girarlas rápido (si hay varias iguales, gira una cada vez).</li>
+      <li>Al lanzar un hechizo va a la pila y los demás reciben la prioridad para responder. Cuando todos pasan, se resuelve lo de arriba.</li>
+      <li>Toca las vidas de cualquier jugador para cambiarlas, añadir veneno o daño de comandante.</li>
+      <li>Toca a un jugador para ver su campo de batalla.</li>
+      <li>La app no comprueba las reglas todavía: jugad como en una mesa real.</li></ul></details>`;
+  },
+};
+A.gTokensFree = () => {
+  closeSheet(true);
+  openSheet('tokens', { iid: null });
+};
+A.gAbilFree = () => {
+  closeSheet(true);
+  openSheet('abil', { iid: null });
+};
+A.roll = (ds) => doClose({ type: 'roll', sides: parseInt(ds.s, 10) });
+A.untapAll = () => doClose({ type: 'untapAll' });
+A.revealHand = () => doClose({ type: 'reveal', what: 'hand' });
+A.concede = async () => {
+  if (await confirmDlg('¿Rendirte?', 'Dejarás de jugar esta partida.', 'Rendirme', true)) doClose({ type: 'concede' });
+};
+A.chat = async () => {
+  const r = await ask({ title: 'Mensaje para la mesa', fields: [{ k: 't', label: 'Mensaje', placeholder: '¿Respondes?' }] });
+  if (r?.t) act({ type: 'chat', text: r.t });
+};
+A.logSheet = () => openSheet('log');
+SHEETS.log = {
+  title: () => 'Registro',
+  html: () =>
+    `<ol class="log">${[...(V()?.log || [])]
+      .reverse()
+      .map((e) => `<li class="k-${esc(e.k)}"><time>${new Date(e.t).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}</time>${esc(e.m)}</li>`)
+      .join('')}</ol>`,
+};

@@ -1,0 +1,91 @@
+# Mesa Proxy
+
+App web para móvil para jugar a Magic: The Gathering con mazos de proxies. Un móvil hace de servidor (anfitrión) y los demás se conectan a él con un código de sala. Funciona en la misma WiFi y por internet.
+
+Esta versión incluye las **fases 1 a 4** del plan.
+
+| Fase | Qué incluye |
+|---|---|
+| 1. Mazos | Importar listas de texto (Moxfield, Archidekt, MTG Arena, MTGO), buscador de cartas de Scryfall, editor con curva de maná, validación por formato (Estándar, Pioneer, Modern, Legacy, Vintage, Pauper, Premodern, Commander, Pauper Commander, Brawl, Brawl Estándar) y exportación a texto |
+| 2. Mesa | Robar, barajar, mulligan de Londres, jugar tierras, girar y enderezar, mover cartas entre zonas, fichas (las de cada carta, buscadas o personalizadas), contadores, notas, transformar cartas de doble cara, boca abajo, copias, mirar y recolocar las primeras cartas, buscar en la biblioteca, revelar, dados y moneda, fases del turno con robo y enderezado automáticos |
+| 3. Multijugador en la misma WiFi | Salas de hasta 8 jugadores con código de 6 letras, pila visible con prioridad (Pasar / Responder), Commander (zona de mando, impuesto de comandante, daño de comandante, 40 vidas), todos contra todos, registro de acciones y avisos |
+| 4. Multijugador por internet | La misma conexión WebRTC funciona por internet, con reconexión automática si alguien pierde la conexión y recuperación de la partida si el anfitrión cierra la app |
+
+La app **no comprueba las reglas de Magic** todavía (eso es la fase 5): se juega como en una mesa real.
+
+## Cómo funciona la conexión
+
+- El móvil anfitrión ejecuta la partida y es la fuente de verdad. A cada jugador le envía solo lo que puede ver: nadie recibe las cartas de la mano o la biblioteca de otro.
+- La conexión entre móviles es WebRTC (librería PeerJS). El servidor gratuito de PeerJS solo sirve para presentar a los jugadores. Después, la partida va directa de móvil a móvil.
+- Hace falta internet para entrar en la sala y para descargar los datos de las cartas de Scryfall. Las imágenes se guardan en el móvil al verlas.
+- Algunas redes móviles impiden la conexión directa. Si os pasa, añade un servidor TURN en Ajustes → Conexión avanzada.
+- El anfitrión debe mantener la app abierta y la pantalla encendida (la app intenta evitar que se apague). En iPhone, si la app pasa a segundo plano, la conexión se corta.
+
+## Publicarla gratis en GitHub Pages
+
+Los archivos de la app están en la raíz del repositorio, así que basta con activar GitHub Pages:
+
+1. En el repositorio, ve a **Settings → Pages**.
+2. En *Build and deployment*, elige **Deploy from a branch**, rama `main` y carpeta `/ (root)`. Pulsa **Save**.
+3. En uno o dos minutos la app estará en `https://mrmeneillos.github.io/mesa-proxy/` (la dirección exacta aparece en esa misma página).
+4. Ábrela en el móvil y, en el menú del navegador, elige **Añadir a pantalla de inicio**. Se abrirá como una app.
+
+Para invitar a alguien, crea una sala y pulsa **Invitar**: se comparte un enlace que abre directamente la pantalla para unirse.
+
+## Probarla en tu ordenador
+
+```bash
+python3 -m http.server 8080
+# abre http://localhost:8080
+```
+
+Para probar con móviles de tu red local necesitas HTTPS (los navegadores bloquean algunas funciones en HTTP). Lo más sencillo es GitHub Pages.
+
+## Convertirla en APK de Android (opcional)
+
+Con Node.js y Android Studio instalados, copia `index.html`, `sw.js`, `manifest.webmanifest` y las carpetas `css`, `js`, `lib` e `icons` a una carpeta `www/`, y después:
+
+```bash
+npm install @capacitor/core @capacitor/cli @capacitor/android
+npx cap init "Mesa Proxy" es.mesaproxy.app --web-dir www
+npx cap add android
+npx cap open android   # en Android Studio: Build → Build APK
+```
+
+## Estructura del código
+
+```
+index.html, manifest.webmanifest, sw.js     página, instalación y modo sin conexión
+css/app.css                                estilos (móvil primero)
+lib/peerjs.min.js                          conexión WebRTC (PeerJS 1.5.4)
+js/
+  parser.js     lectura de listas de mazo en texto
+  scryfall.js   API de Scryfall (máx. 10 peticiones/s) y formato compacto de carta
+  formats.js    formatos y validación de mazos
+  store.js      mazos, caché de cartas y ajustes en el móvil
+  engine.js     motor de la mesa: zonas, turnos, pila, prioridad e información oculta
+  net.js        sala del anfitrión y del invitado (PeerJS), reconexión y guardado
+  cardinfo.js   ayudas para leer cartas (tipo, fuerza/resistencia, habilidades)
+  ui/           pantallas (inicio, mazos, buscador, sala, partida) y componentes
+tests/
+  *.test.js       pruebas del lector de listas, la validación y el motor (npm test)
+  e2e/            prueba completa en Chrome con dos jugadores conectados por WebRTC
+```
+
+## Pruebas
+
+```bash
+npm install
+npm test                       # lector de listas, validación de formatos y motor de juego
+node tests/e2e/peerserver.cjs  # servidor PeerJS local (en otra terminal)
+python3 -m http.server 8080   # (en otra terminal)
+python3 tests/e2e/run.py       # requiere Playwright: pip install playwright
+```
+
+La prueba completa simula la API de Scryfall, importa mazos, juega una partida en solitario y otra a dos jugadores (pila, prioridad, vidas, reconexión del invitado y recuperación del anfitrión).
+
+## Aviso legal
+
+Mesa Proxy es contenido de fans no oficial permitido por la Fan Content Policy. No está aprobado ni respaldado por Wizards. Parte de los materiales usados son propiedad de Wizards of the Coast. ©Wizards of the Coast LLC.
+
+Los datos y las imágenes de las cartas vienen de Scryfall. Su uso debe ser gratuito: no se puede cobrar por la app ni poner los datos tras un muro de pago. No recortes ni tapes el copyright ni el nombre del artista de las imágenes.

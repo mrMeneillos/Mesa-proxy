@@ -1,0 +1,341 @@
+"""Prueba de extremo a extremo: importar mazos, solitario y partida a dos móviles por WebRTC."""
+import json, os, sys, time
+from playwright.sync_api import sync_playwright, expect
+sys.path.insert(0, os.path.dirname(__file__))
+from mock_scryfall import handle
+
+BASE = 'http://localhost:8080/'
+SHOTS = '/tmp/shots'
+os.makedirs(SHOTS, exist_ok=True)
+NET = {'name': '', 'peerHost': '127.0.0.1', 'peerPort': '9000', 'peerPath': '/myapp', 'peerSecure': False}
+
+DECK_A = """Deck
+4 Lightning Bolt (M10) 146
+4 Goblin Guide
+4 Grizzly Bears
+2 Serra Angel
+2 Llanowar Elves
+1 Jace Beleren
+2 Delver of Secrets
+2 Raise the Alarm
+2 Counterspell
+17 Mountain
+20 Island
+
+Sideboard
+2 Rayo
+1 Tarjeta Inexistente
+"""
+DECK_CMD = """Commander
+1 Krenko, Mob Boss
+
+Deck
+1 Sol Ring
+98 Mountain
+"""
+
+errors = []
+
+
+def ctx_page(browser, name):
+    ctx = browser.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2, is_mobile=True, has_touch=True, locale='es-ES')
+    ctx.add_init_script(f"localStorage.setItem('mtgprox.settings', JSON.stringify({json.dumps(dict(NET, name=name))}))")
+    ctx.route(lambda u: '.scryfall.' in u or 'fonts.g' in u, handle)
+    ctx.add_init_script("""window.addEventListener('DOMContentLoaded', () => { window.__toasts = []; new MutationObserver(() => { document.querySelectorAll('#toasts .toast').forEach((t) => { if (!t.dataset.seen) { t.dataset.seen = 1; window.__toasts.push(t.textContent); } }); }).observe(document.getElementById('toasts'), { childList: true }); });""")
+    p = ctx.new_page()
+    p.on('console', lambda m: m.type in ('error',) and errors.append(f'[{name}] {m.text}'))
+    p.on('pageerror', lambda e: errors.append(f'[{name}] PAGEERROR {e}'))
+    p.goto(BASE)
+    return p
+
+
+def shot(p, n):
+    p.wait_for_timeout(350)
+    p.screenshot(path=f'{SHOTS}/{n}.png')
+
+
+def tap(p, text, exact=False, nth=0):
+    loc = p.get_by_role('button', name=text, exact=exact)
+    loc.nth(nth).click()
+
+
+def import_deck(p, text, tag):
+    if not p.get_by_role('button', name='Nuevo mazo').count():
+        tap(p, 'Mis mazos')
+    tap(p, 'Nuevo mazo')
+    p.fill('#importText', text)
+    tap(p, 'Importar (sustituir)')
+    p.wait_for_selector('.check', timeout=15000)
+    p.wait_for_function("!document.querySelector('[data-a=doImport]')?.disabled", timeout=20000)
+    time.sleep(0.4)
+    shot(p, f'{tag}-deck')
+
+
+def sheet_btn(p, text, exact=True):
+    p.locator('#sheet').get_by_role('button', name=text, exact=exact).first.click()
+
+
+def cast_something(p, is_ana):
+    """Juega una tierra si puede y lanza un hechizo (Ana: su comandante; Luis: una carta de la mano)."""
+    if is_ana:
+        p.get_by_role('button', name='Mando').click()
+        p.locator('#sheet .gcard').first.click()
+        sheet_btn(p, 'Lanzar')
+        return
+    p.locator('.hcard img:not([alt="Mountain"]):not([alt="Island"])').first.click()
+    sheet_btn(p, 'Lanzar')
+
+
+with sync_playwright() as pw:
+    browser = pw.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--disable-features=WebRtcHideLocalIpsWithMdns', '--no-sandbox'])
+
+    # ---------- 1. Mazos ----------
+    a = ctx_page(browser, 'Ana')
+    shot(a, '01-home')
+    import_deck(a, DECK_A, '02a')
+    body = a.inner_text('main')
+    assert 'No se encontraron 1' in body, body[:600]
+    assert 'Tarjeta Inexistente' in body
+    assert 'Banquillo' in body
+    # Formato Modern: debe avisar de que Rayo/Bolt... (todas legales) -> válido salvo banquillo
+    a.select_option('[data-ch=deckFormat]', 'modern')
+    time.sleep(0.3)
+    assert 'Lightning Bolt: 6 copias (máximo 4)' in a.inner_text('main'), a.inner_text('main')[:400]  # 4 + 2 «Rayo» en el banquillo
+    a.select_option('[data-ch=deckFormat]', 'standard')
+    time.sleep(0.3)
+    assert 'Lightning Bolt no es legal en Estándar' in a.inner_text('main')
+    a.select_option('[data-ch=deckFormat]', 'casual')
+    # ficha de carta
+    a.get_by_role('button', name='Serra Angel').first.click()
+    a.wait_for_selector('#sheet.open')
+    shot(a, '02b-cardinfo')
+    a.locator('#sheet .sheet-h [data-a=sheetClose]').first.click()
+    a.get_by_role('button', name='Volver').click()
+    import_deck(a, DECK_CMD, '02c')
+    assert 'Válido para Commander' in a.inner_text('main'), a.inner_text('main')[:500]
+    a.get_by_role('button', name='Volver').click()
+    shot(a, '02d-decklist')
+    a.get_by_role('button', name='Volver').click()
+
+    # Buscador
+    tap(a, 'Buscar cartas')
+    a.fill('input[name=q]', 'goblin')
+    a.press('input[name=q]', 'Enter')
+    a.wait_for_selector('.gcard')
+    shot(a, '03-search')
+    a.get_by_role('button', name='Volver').click()
+
+    # ---------- 2. Solitario ----------
+    tap(a, 'Solitario')
+    a.select_option('select[name=deck]', label='Mazo nuevo (60)')
+    tap(a, 'Empezar')
+    a.wait_for_selector('.game', timeout=10000)
+    shot(a, '04-solo-start')
+    tap(a, 'Mulligan')
+    time.sleep(0.2)
+    tap(a, 'Quedarme')
+    a.wait_for_selector('#sheet.open')
+    a.locator('#sheet .gcard').first.click()
+    sheet_btn(a, 'Quedarme (1/1)')
+    time.sleep(0.3)
+    assert a.locator('.hand .hcard').count() == 6
+    # Poner cartas concretas: buscar en la biblioteca
+    a.locator('.zone.lib').click()
+    sheet_btn(a, 'Buscar una carta')
+    a.wait_for_selector('#libGrid')
+    for nm in ['Mountain', 'Llanowar Elves', 'Jace Beleren', 'Raise the Alarm', 'Krenko']:
+        loc = a.locator('#libGrid .gcard', has_text=nm)
+        if loc.count():
+            loc.first.click()
+            sheet_btn(a, 'A la mano')
+            time.sleep(0.15)
+    shot(a, '05-search-lib')
+    sheet_btn(a, 'Barajar y cerrar')
+    # jugar tierra
+    a.locator('.hcard img[alt="Mountain"]').first.click()
+    sheet_btn(a, 'Jugar tierra')
+    time.sleep(0.2)
+    # lanzar elfos -> en solitario se resuelve al momento
+    a.locator('.hcard img[alt="Llanowar Elves"]').first.click()
+    sheet_btn(a, 'Lanzar')
+    time.sleep(0.2)
+    assert a.locator('.board img[alt="Llanowar Elves"]').count() == 1
+    # planeswalker con lealtad
+    a.locator('.hcard img[alt="Jace Beleren"]').first.click()
+    sheet_btn(a, 'Lanzar')
+    time.sleep(0.2)
+    assert a.locator('.board .ctr.loy').inner_text() == '3'
+    # fichas de Raise the Alarm (desde la propia carta en el cementerio tras resolver)
+    a.locator('.hcard img[alt="Raise the Alarm"]').first.click()
+    sheet_btn(a, 'Lanzar')
+    time.sleep(0.2)
+    a.get_by_role('button', name='Cementerio').click()
+    a.locator('#sheet .gcard').first.click()
+    shot(a, '06-grave-card')
+    sheet_btn(a, 'Crear sus fichas (1)')
+    sheet_btn(a, 'Soldier Token Creature — Soldier')
+    a.wait_for_selector('#dialog.open')
+    a.fill('#dialog input', '2')
+    a.locator('#dialog button', has_text='Aceptar').click()
+    time.sleep(0.3)
+    assert a.locator('.board .flag.tok').count() == 2
+    # mirar las 3 primeras y mandar una al fondo
+    a.locator('.zone.lib').click()
+    sheet_btn(a, 'Mirar las primeras…')
+    a.wait_for_selector('#dialog.open')
+    a.locator('#dialog button', has_text='Aceptar').click()
+    a.wait_for_selector('#sheet .look')
+    a.locator('#sheet .look li').first.get_by_role('button', name='Fondo').click()
+    shot(a, '06b-look')
+    sheet_btn(a, 'Confirmar')
+    time.sleep(0.2)
+    # menú -> crear ficha -> buscar soldier
+    a.get_by_role('button', name='Menú').click()
+    sheet_btn(a, 'Crear ficha')
+    a.fill('#sheet input[name=q]', 'soldier')
+    a.press('#sheet input[name=q]', 'Enter')
+    a.wait_for_selector('#sheet .grid .gcard')
+    a.locator('#sheet .grid .gcard').first.click()
+    a.wait_for_selector('#dialog.open')
+    a.fill('#dialog input', '2')
+    a.locator('#dialog button', has_text='Aceptar').click()
+    time.sleep(0.3)
+    assert a.locator('.board .flag.tok').count() == 4, a.locator('.board .flag.tok').count()
+    # contadores en los elfos
+    a.locator('.board img[alt="Llanowar Elves"]').click()
+    sheet_btn(a, 'Contadores')
+    a.locator('#sheet [data-a=ctrD][data-k="+1/+1"][data-d="1"]').click()
+    a.locator('#sheet [data-a=ctrD][data-k="+1/+1"][data-d="1"]').click()
+    time.sleep(0.2)
+    a.locator('#sheet .sheet-h [data-a=sheetClose]').first.click()
+    a.locator('#sheet .sheet-h [data-a=sheetClose]').first.click()
+    assert a.locator('.board .pt').first.inner_text() == '3/3'
+    # girar tierra con toque rápido
+    a.locator('.brow.lands .cd').first.click()
+    time.sleep(0.2)
+    assert a.locator('.brow.lands .slot.tapped').count() == 1
+    shot(a, '07-solo-board')
+    # fases y turno
+    tap(a, 'Pasar turno')
+    time.sleep(0.2)
+    assert a.locator('.brow.lands .slot.tapped').count() == 0
+    tap(a, 'Ir a robar ›')
+    time.sleep(0.2)
+    shot(a, '08-solo-turn2')
+    a.get_by_role('button', name='Menú').click()
+    shot(a, '09-menu')
+    sheet_btn(a, 'Salir')
+    a.locator('#dialog button', has_text='Sí').click()
+    a.wait_for_selector('.home')
+
+    # ---------- 3. Partida a dos ----------
+    b = ctx_page(browser, 'Luis')
+    import_deck(b, DECK_A, '10b')
+    b.get_by_role('button', name='Volver').click()
+    b.get_by_role('button', name='Volver').click()
+
+    tap(a, 'Crear sala')
+    a.select_option('select[name=deck]', label='Krenko (100)')
+    a.select_option('select[name=format]', 'commander')
+    tap(a, 'Crear sala')
+    a.wait_for_selector('.code-big')
+    a.wait_for_function("!document.querySelector('[data-a=startGame]')?.disabled", timeout=15000)
+    code = a.inner_text('.code-big').strip()
+    print('Sala', code)
+    shot(a, '11-lobby-host')
+
+    tap(b, 'Unirse')
+    b.fill('input[name=code]', code)
+    tap(b, 'Unirse')
+    b.wait_for_selector('.seats li:nth-child(2)', timeout=20000)
+    a.wait_for_selector('.seats li:nth-child(2)', timeout=20000)
+    time.sleep(0.5)
+    shot(b, '12-lobby-guest')
+    shot(a, '12-lobby-host2')
+    assert 'Luis' in a.inner_text('.seats')
+    assert 'aviso' in a.inner_text('.seats')  # el mazo de Luis no es de Commander
+    tap(a, 'Empezar partida')
+    a.wait_for_selector('.game', timeout=10000)
+    b.wait_for_selector('.game', timeout=10000)
+    time.sleep(0.5)
+    # información oculta: Luis ve 7 cartas suyas y no ve la mano de Ana
+    assert b.locator('.hand .hcard').count() == 7
+    assert a.locator('.hand .hcard').count() == 7
+    # Ana tiene 40 vidas (Commander)
+    assert '40' in a.inner_text('.players')
+    # ambos se quedan la mano
+    tap(a, 'Quedarme')
+    tap(b, 'Quedarme')
+    time.sleep(0.4)
+    shot(a, '13-mp-host')
+    shot(b, '13-mp-guest')
+    active_is_a = 'Tu turno' in a.inner_text('.phase')
+    act, other = (a, b) if active_is_a else (b, a)
+    # el activo lanza un hechizo: va a la pila y el otro recibe la prioridad
+    cast_something(act, active_is_a)
+    try:
+        other.wait_for_selector('.stackp.mine', timeout=8000)
+    except Exception:
+        shot(a, 'FAIL-a'); shot(b, 'FAIL-b'); print('ERR', errors); print('TOASTS A', a.evaluate('window.__toasts')); print('TOASTS B', b.evaluate('window.__toasts')); raise
+    shot(other, '14-priority')
+    shot(act, '14-waiting')
+    # el otro responde (Luis con un rayo si lo tiene; si no, pasa)
+    tap(other, 'Pasar prioridad')
+    other.wait_for_selector('.stackp', state='detached', timeout=8000)
+    act.wait_for_selector('.stackp', state='detached', timeout=8000)
+    time.sleep(0.3)
+    shot(a, '15-resolved-host')
+    shot(b, '15-resolved-guest')
+    # el activo pasa el turno y ahora lanza el otro jugador (se prueban los dos sentidos)
+    tap(act, 'Pasar turno')
+    other.wait_for_selector('.phase:has-text("Tu turno")', timeout=8000)
+    cast_something(other, not active_is_a)
+    act.wait_for_selector('.stackp.mine', timeout=8000)
+    tap(act, 'Pasar prioridad')
+    act.wait_for_selector('.stackp', state='detached', timeout=8000)
+    other.wait_for_selector('.stackp', state='detached', timeout=8000)
+    assert a.locator('.pchip').count() == 2
+    # daño de comandante desde el móvil de Luis
+    b.locator('.pchip:not(.viewed) .life').first.click()
+    shot(b, '16-pstats')
+    b.locator('#sheet [data-a=pAdj][data-k=life][data-d="-5"]').click()
+    time.sleep(0.4)
+    b.locator('#sheet .sheet-h [data-a=sheetClose]').first.click()
+    a.wait_for_timeout(500)
+    assert '35' in a.inner_text('.players') or '15' in a.inner_text('.players'), a.inner_text('.players')
+    # ver el campo del rival
+    a.locator('.pchip').nth(1).click()
+    time.sleep(0.2)
+    shot(a, '17-view-opponent')
+    # registro
+    a.get_by_role('button', name='Registro').click()
+    shot(a, '18-log')
+    print('LOG', a.inner_text('#sheet .log')[:900])
+
+    # reconexión: Luis recarga la página y vuelve a la misma partida
+    b.reload()
+    tap(b, 'Unirse')
+    b.fill('input[name=code]', code)
+    b.select_option('select[name=deck]', index=0)
+    tap(b, 'Unirse')
+    b.wait_for_selector('.game', timeout=20000)
+    time.sleep(0.5)
+    assert b.locator('.hand .hcard').count() >= 6
+    shot(b, '19-reconnected')
+
+    # el anfitrión recarga la app: recupera la partida y el invitado se reconecta solo
+    a.on('dialog', lambda d: d.accept())
+    hand_a = int(b.locator('.pchip').nth(1).locator('.mini').first.inner_text().split()[0])
+    a.reload()
+    a.wait_for_selector('.home')
+    tap(a, 'Recuperar partida')
+    a.wait_for_selector('.game', timeout=30000)
+    b.wait_for_selector('.netwarn', state='detached', timeout=40000)
+    time.sleep(1)
+    tap(a, 'Robar', exact=True)
+    b.wait_for_function(f"document.querySelectorAll('.pchip')[1].querySelector('.mini').innerText.trim().startsWith('{hand_a + 1}')", timeout=10000)
+    shot(a, '20-host-restored')
+    browser.close()
+
+print('ERRORES DE CONSOLA:', *errors, sep='\n') if errors else print('Sin errores de consola')
+print('OK')

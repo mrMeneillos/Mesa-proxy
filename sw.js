@@ -1,0 +1,47 @@
+// Service worker: la app funciona sin conexión una vez abierta; las imágenes de cartas se guardan al verlas.
+const VERSION = 'mesa-proxy-v1';
+const SHELL = [
+  './', './index.html', './css/app.css', './manifest.webmanifest', './lib/peerjs.min.js',
+  './js/main.js', './js/util.js', './js/cardinfo.js', './js/parser.js', './js/formats.js', './js/scryfall.js',
+  './js/store.js', './js/engine.js', './js/net.js', './js/ui/core.js', './js/ui/room.js', './js/ui/screens.js', './js/ui/game.js',
+  './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png',
+];
+const IMG = 'mesa-proxy-img-v1';
+
+self.addEventListener('install', (e) => {
+  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+});
+self.addEventListener('activate', (e) => {
+  e.waitUntil(
+    caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== VERSION && k !== IMG).map((k) => caches.delete(k)))).then(() => self.clients.claim())
+  );
+});
+self.addEventListener('fetch', (e) => {
+  const url = new URL(e.request.url);
+  if (e.request.method !== 'GET') return;
+  // Imágenes de cartas y símbolos: primero la caché
+  if (/(^|\.)scryfall\.io$/.test(url.hostname)) {
+    e.respondWith(
+      caches.open(IMG).then(async (c) => {
+        const hit = await c.match(e.request);
+        if (hit) return hit;
+        const res = await fetch(e.request);
+        if (res.ok || res.type === 'opaque') c.put(e.request, res.clone());
+        return res;
+      })
+    );
+    return;
+  }
+  // La propia app: primero la red (para recibir actualizaciones), si no hay conexión, la caché
+  if (url.origin === self.location.origin) {
+    e.respondWith(
+      fetch(e.request)
+        .then((res) => {
+          const copy = res.clone();
+          caches.open(VERSION).then((c) => c.put(e.request, copy));
+          return res;
+        })
+        .catch(() => caches.match(e.request, { ignoreSearch: true }).then((r) => r || caches.match('./index.html')))
+    );
+  }
+});

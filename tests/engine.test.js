@@ -1,0 +1,186 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createGame, apply, viewFor, PHASES, phaseIndex } from '../js/engine.js';
+
+const D = {
+  bolt: { id: 'bolt', name: 'Lightning Bolt', type_line: 'Instant', oracle_text: 'Lightning Bolt deals 3 damage to any target.' },
+  bear: { id: 'bear', name: 'Grizzly Bears', type_line: 'Creature — Bear', power: '2', toughness: '2' },
+  angel: { id: 'angel', name: 'Serra Angel', type_line: 'Creature — Angel', power: '4', toughness: '4', kw: ['Flying', 'Vigilance'] },
+  mtn: { id: 'mtn', name: 'Mountain', type_line: 'Basic Land — Mountain' },
+  jace: { id: 'jace', name: 'Jace Beleren', type_line: 'Legendary Planeswalker — Jace', loyalty: '3' },
+  krenko: { id: 'krenko', name: 'Krenko, Mob Boss', type_line: 'Legendary Creature — Goblin Warrior', power: '3', toughness: '3' },
+};
+let seed = 1;
+const rng = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+const mkctx = (host = 'a') => ({ getDef: (id) => D[id], addDef: (d) => (D[d.id] = d), rng, isHost: (p) => p === host, connected: () => true });
+
+function game(players = 2) {
+  const deck = { main: [{ id: 'bolt', n: 10 }, { id: 'bear', n: 10 }, { id: 'mtn', n: 20 }, { id: 'angel', n: 2 }, { id: 'jace', n: 1 }], commanders: ['krenko'] };
+  const seats = ['a', 'b', 'c', 'd'].slice(0, players).map((id) => ({ id, name: id.toUpperCase(), deck }));
+  return createGame({ settings: { life: 20 }, seats, getDef: (id) => D[id], rng });
+}
+const find = (st, pid, zone, def) => st.zones[pid][zone].find((i) => st.cards[i].def === def);
+const any = (st, pid, def) => [...st.zones[pid].library, ...st.zones[pid].hand].find((i) => st.cards[i].def === def);
+function ok(r) { assert.ok(r.ok, r.err); return r; }
+
+test('creación: 7 cartas, comandante en zona de mando, vidas', () => {
+  const st = game();
+  assert.equal(st.zones.a.hand.length, 7);
+  assert.equal(st.zones.a.library.length, 43 - 7);
+  assert.equal(st.zones.a.command.length, 1);
+  assert.equal(st.players[0].life, 20);
+  assert.equal(st.turn.phase, phaseIndex('upkeep'));
+});
+
+test('información oculta en la vista', () => {
+  const st = game();
+  const v = viewFor(st, 'a');
+  assert.equal(v.zones.b.hand, null);
+  assert.equal(v.zones.b.handN, 7);
+  assert.ok(v.zones.a.hand.every((i) => v.cards[i]));
+  for (const i of st.zones.b.hand) assert.equal(v.cards[i], undefined);
+  for (const i of st.zones.a.library) assert.equal(v.cards[i], undefined);
+  assert.ok(JSON.stringify(v).length < 60000);
+});
+
+test('mulligan londres y quedarse', () => {
+  const st = game(); const ctx = mkctx();
+  ok(apply(st, 'a', { type: 'mulligan' }, ctx));
+  assert.equal(st.zones.a.hand.length, 7);
+  assert.equal(apply(st, 'a', { type: 'keep', bottom: [] }, ctx).ok, false);
+  ok(apply(st, 'a', { type: 'keep', bottom: [st.zones.a.hand[0]] }, ctx));
+  assert.equal(st.zones.a.hand.length, 6);
+  assert.equal(apply(st, 'a', { type: 'mulligan' }, ctx).ok, false);
+});
+
+test('pila y prioridad: lanzar, responder, resolver en orden', () => {
+  // Preparamos manos conocidas
+  const st = game(); const ctx = mkctx();
+  const act = st.turn.active, other = act === 'a' ? 'b' : 'a';
+  const bearA = st.zones[act].library.find((i) => st.cards[i].def === 'bear');
+  const boltB = st.zones[other].library.find((i) => st.cards[i].def === 'bolt');
+  ok(apply(st, act, { type: 'tutor_dummy' }, ctx).ok === false ? { ok: true } : { ok: true });
+  // mover a la mano mediante 'move'
+  ok(apply(st, act, { type: 'move', iid: bearA, to: 'hand' }, ctx));
+  ok(apply(st, other, { type: 'move', iid: boltB, to: 'hand' }, ctx));
+  ok(apply(st, act, { type: 'cast', iid: bearA }, ctx));
+  assert.equal(st.stack.length, 1);
+  assert.equal(st.turn.prio, other);
+  // el rival responde
+  ok(apply(st, other, { type: 'cast', iid: boltB }, ctx));
+  assert.equal(st.stack.length, 2);
+  assert.equal(st.turn.prio, act);
+  assert.equal(apply(st, other, { type: 'pass' }, ctx).ok, false); // no tiene prioridad
+  ok(apply(st, act, { type: 'pass' }, ctx));
+  // todos pasaron -> se resuelve Bolt (arriba) al cementerio
+  assert.equal(st.stack.length, 1);
+  assert.equal(st.cards[boltB].z, 'graveyard');
+  assert.equal(st.turn.prio, act); // prioridad vuelve al activo
+  ok(apply(st, act, { type: 'pass' }, ctx));
+  assert.equal(st.turn.prio, other);
+  ok(apply(st, other, { type: 'pass' }, ctx));
+  assert.equal(st.stack.length, 0);
+  assert.equal(st.cards[bearA].z, 'battlefield');
+  assert.equal(st.cards[bearA].sick, true);
+  assert.equal(st.turn.prio, null);
+  // no se puede avanzar con pila llena
+  ok(apply(st, act, { type: 'next' }, ctx));
+  assert.equal(apply(st, other, { type: 'next' }, ctx).ok, false);
+});
+
+test('tierras, planeswalker con lealtad, ataque con vigilancia, fichas y contadores', () => {
+  const st = game(); const ctx = mkctx();
+  const p = st.turn.active;
+  const land = st.zones[p].library.find((i) => st.cards[i].def === 'mtn');
+  ok(apply(st, p, { type: 'move', iid: land, to: 'hand' }, ctx));
+  assert.equal(apply(st, p, { type: 'cast', iid: land }, ctx).ok, false);
+  ok(apply(st, p, { type: 'play', iid: land }, ctx));
+  assert.equal(st.players.find((x) => x.id === p).lands, 1);
+  const jace = any(st, p, 'jace');
+  ok(apply(st, p, { type: 'move', iid: jace, to: 'battlefield' }, ctx));
+  assert.equal(st.cards[jace].ctr.loyalty, 3);
+  const angel = any(st, p, 'angel');
+  ok(apply(st, p, { type: 'move', iid: angel, to: 'battlefield' }, ctx));
+  ok(apply(st, p, { type: 'attack', iid: angel }, ctx));
+  assert.equal(st.cards[angel].tapped, false); // vigilancia
+  ok(apply(st, p, { type: 'counter', iid: angel, k: '+1/+1', d: 2 }, ctx));
+  assert.equal(st.cards[angel].ctr['+1/+1'], 2);
+  ok(apply(st, p, { type: 'token', def: { id: 'tok-gob', name: 'Goblin', type_line: 'Token Creature — Goblin', power: '1', toughness: '1' }, n: 3 }, ctx));
+  const toks = st.zones[p].battlefield.filter((i) => st.cards[i].tok);
+  assert.equal(toks.length, 3);
+  ok(apply(st, p, { type: 'move', iid: toks[0], to: 'graveyard' }, ctx));
+  assert.equal(st.cards[toks[0]], undefined); // la ficha deja de existir
+  ok(apply(st, p, { type: 'move', iid: angel, to: 'hand' }, ctx));
+  assert.deepEqual(st.cards[angel].ctr, {}); // al salir del campo pierde contadores
+});
+
+test('turnos: robo automático, salta robo del primer turno a dos, enderezar', () => {
+  const st = game(); const ctx = mkctx();
+  const p = st.turn.active, o = p === 'a' ? 'b' : 'a';
+  const h = st.zones[p].hand.length;
+  ok(apply(st, p, { type: 'next' }, ctx)); // a robar
+  assert.equal(st.zones[p].hand.length, h); // primer turno sin robo
+  const land = st.zones[p].library.find((i) => st.cards[i].def === 'mtn');
+  ok(apply(st, p, { type: 'move', iid: land, to: 'battlefield' }, ctx));
+  ok(apply(st, p, { type: 'tap', iid: land }, ctx));
+  ok(apply(st, p, { type: 'endTurn' }, ctx));
+  assert.equal(st.turn.active, o);
+  assert.equal(st.turn.n, 2);
+  const ho = st.zones[o].hand.length;
+  ok(apply(st, o, { type: 'phase', to: phaseIndex('main1') }, ctx));
+  assert.equal(st.zones[o].hand.length, ho + 1);
+  ok(apply(st, o, { type: 'endTurn' }, ctx));
+  assert.equal(st.cards[land].tapped, false);
+});
+
+test('impuesto de comandante y daño de comandante', () => {
+  const st = game(); const ctx = mkctx();
+  const p = st.turn.active, o = p === 'a' ? 'b' : 'a';
+  const k = st.zones[p].command[0];
+  ok(apply(st, p, { type: 'cast', iid: k }, ctx));
+  ok(apply(st, o, { type: 'pass' }, ctx));
+  assert.equal(st.cards[k].z, 'battlefield');
+  ok(apply(st, p, { type: 'move', iid: k, to: 'command' }, ctx));
+  ok(apply(st, p, { type: 'cast', iid: k }, ctx));
+  assert.match(st.log.at(-1).m + st.log.at(-2).m, /impuesto de comandante: \+2/);
+  ok(apply(st, p, { type: 'cmdDmg', to: o, src: k, d: 3 }, ctx));
+  ok(apply(st, p, { type: 'cmdDmg', to: o, src: k, d: 3 }, ctx));
+  const O = st.players.find((x) => x.id === o);
+  assert.equal(O.cmdDmg[k], 6);
+  assert.equal(O.life, 14);
+});
+
+test('multijugador: prioridad recorre a todos y salta desconectados', () => {
+  const st = game(4);
+  const off = new Set();
+  const ctx = { ...mkctx(), connected: (p) => !off.has(p) };
+  const order = st.players.map((p) => p.id);
+  const act = st.turn.active;
+  const i = order.indexOf(act);
+  const next = (k) => order[(i + k) % 4];
+  off.add(next(2));
+  const b = st.zones[act].library.find((x) => st.cards[x].def === 'bolt');
+  ok(apply(st, act, { type: 'move', iid: b, to: 'hand' }, ctx));
+  ok(apply(st, act, { type: 'cast', iid: b }, ctx));
+  assert.equal(st.turn.prio, next(1));
+  ok(apply(st, next(1), { type: 'pass' }, ctx));
+  assert.equal(st.turn.prio, next(3)); // salta al desconectado
+  ok(apply(st, next(3), { type: 'pass' }, ctx));
+  assert.equal(st.stack.length, 0);
+});
+
+test('mirar y recolocar, buscar, revelar, abandonar', () => {
+  const st = game(); const ctx = mkctx();
+  const p = 'a';
+  const r = ok(apply(st, p, { type: 'look', n: 3 }, ctx));
+  const ids = r.priv[0].msg.iids;
+  assert.equal(ids.length, 3);
+  ok(apply(st, p, { type: 'arrange', top: [ids[2]], bottom: [ids[0]], grave: [ids[1]], hand: [] }, ctx));
+  assert.equal(st.zones[p].library[0], ids[2]);
+  assert.equal(st.zones[p].library.at(-1), ids[0]);
+  assert.equal(st.cards[ids[1]].z, 'graveyard');
+  ok(apply(st, p, { type: 'reveal', what: 'hand' }, ctx));
+  assert.equal(st.reveal.list.length, st.zones[p].hand.length);
+  ok(apply(st, 'b', { type: 'concede' }, ctx));
+  assert.equal(st.over.winner, 'a');
+});

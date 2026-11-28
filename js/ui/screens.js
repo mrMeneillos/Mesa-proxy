@@ -1,0 +1,584 @@
+// Pantallas fuera de la partida: inicio, mazos, editor, buscador, ajustes, crear/unirse y sala de espera
+import { esc, norm } from '../util.js';
+import * as store from '../store.js';
+import { parseDecklist, exportDecklist } from '../parser.js';
+import { resolveEntries, searchCards } from '../scryfall.js';
+import { FORMATS, validateDeck, legalName } from '../formats.js';
+import { GROUPS, deckGroup, imgOf, nameOf, typeOf, face } from '../cardinfo.js';
+import { S, SCREENS, SHEETS, A, go, render, toast, openSheet, closeSheet, ask, confirmDlg, icon, symText, backBar } from './core.js';
+import { hostRoom, joinRoom, restoreHost, leaveRoom, deckPayload } from './room.js';
+
+const fmtOptions = (sel) =>
+  Object.entries(FORMATS)
+    .map(([k, f]) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${esc(f.name)}</option>`)
+    .join('');
+
+const deckOptions = (sel) => {
+  const decks = store.listDecks();
+  if (!decks.length) return '<option value="">— No tienes mazos —</option>';
+  return decks.map((d) => `<option value="${esc(d.id)}" ${d.id === sel ? 'selected' : ''}>${esc(d.name)} (${count(d)})</option>`).join('');
+};
+const count = (d) => d.main.reduce((s, e) => s + e.n, 0) + d.commanders.length;
+
+// ===================== INICIO =====================
+SCREENS.home = {
+  html() {
+    const saved = store.get('hostSave');
+    const decks = store.listDecks();
+    return `<main class="home">
+      <section class="hero">
+        <div class="hero-cards" aria-hidden="true"><i></i><i></i><i></i></div>
+        <h1>Mesa Proxy</h1>
+        <p>Juega a Magic con tus mazos de proxies desde el móvil. Un móvil hace de servidor y los demás se conectan con un código.</p>
+      </section>
+      ${saved ? `<button class="banner" data-a="restore">${icon('back')}<span><b>Recuperar partida</b><small>${saved.offline ? 'Partida en solitario' : 'Sala ' + esc(saved.code)} · ${new Date(saved.savedAt).toLocaleString('es-ES', { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' })}</small></span></button>` : ''}
+      <nav class="menu-grid">
+        <button class="tile primary" data-a="go" data-to="create"><b>Crear sala</b><small>Tu móvil hace de servidor</small></button>
+        <button class="tile" data-a="go" data-to="join"><b>Unirse</b><small>Con el código del anfitrión</small></button>
+        <button class="tile" data-a="go" data-to="solo"><b>Solitario</b><small>Prueba un mazo</small></button>
+        <button class="tile" data-a="go" data-to="decks"><b>Mis mazos</b><small>${decks.length} guardado${decks.length === 1 ? '' : 's'}</small></button>
+        <button class="tile" data-a="go" data-to="search"><b>Buscar cartas</b><small>Base de datos de Scryfall</small></button>
+        <button class="tile" data-a="go" data-to="settings"><b>Ajustes</b><small>Nombre y conexión</small></button>
+      </nav>
+      <footer class="legal">Mesa Proxy es contenido de fans no oficial permitido por la Fan Content Policy. No está aprobado ni respaldado por Wizards. Parte de los materiales usados son propiedad de Wizards of the Coast. ©Wizards of the Coast LLC. Datos e imágenes de cartas: Scryfall. Uso gratuito y sin ánimo de lucro.</footer>
+    </main>`;
+  },
+};
+A.restore = () => restoreHost();
+
+// ===================== MAZOS =====================
+SCREENS.decks = {
+  html() {
+    const decks = store.listDecks();
+    return `${backBar('Mis mazos')}
+    <main class="pad">
+      <button class="btn primary block" data-a="newDeck">${icon('plus')} Nuevo mazo</button>
+      ${
+        decks.length
+          ? `<ul class="list">${decks
+              .map((d) => {
+                const v = validateDeck(d, d.format, store.getCard);
+                const cmd = d.commanders.map(store.getCard).filter(Boolean)[0];
+                const art = imgOf(cmd || store.getCard(d.main[0]?.id), 0, 'small');
+                return `<li><button class="deck-row" data-a="openDeck" data-id="${esc(d.id)}">
+                ${art ? `<img src="${esc(art)}" alt="" loading="lazy">` : '<span class="ph"></span>'}
+                <span><b>${esc(d.name)}</b><small>${esc(FORMATS[d.format]?.name || 'Libre')} · ${count(d)} cartas</small></span>
+                <em class="${v.errors.length ? 'bad' : 'ok'}">${v.errors.length ? `${v.errors.length} aviso${v.errors.length > 1 ? 's' : ''}` : 'Válido'}</em></button></li>`;
+              })
+              .join('')}</ul>`
+          : `<p class="empty">Aún no tienes mazos. Crea uno y pega la lista exportada de Moxfield, Archidekt, MTG Arena o cualquier web.</p>`
+      }
+    </main>`;
+  },
+};
+A.newDeck = () => {
+  const d = store.newDeck();
+  store.saveDeck(d);
+  go('deck', { id: d.id, importOpen: true });
+};
+A.openDeck = (ds) => go('deck', { id: ds.id });
+
+// ===================== EDITOR DE MAZO =====================
+const curDeck = () => store.getDeck(S.p.id);
+
+function deckRows(list, section) {
+  const groups = {};
+  for (const e of list) {
+    const d = store.getCard(e.id);
+    const g = d ? deckGroup(d) : 'other';
+    (groups[g] ||= []).push({ e, d });
+  }
+  return GROUPS.filter(([g]) => groups[g])
+    .map(([g, label]) => {
+      const items = groups[g].sort((a, b) => (a.d?.cmc || 0) - (b.d?.cmc || 0) || (a.d?.name || '').localeCompare(b.d?.name || ''));
+      const n = items.reduce((s, x) => s + x.e.n, 0);
+      return `<h4 class="grp">${label} <span>${n}</span></h4><ul class="cards">${items
+        .map(
+          ({ e, d }) => `<li>
+        <button class="qty" data-a="qty" data-id="${esc(e.id)}" data-sec="${section}" data-d="-1" aria-label="Quitar una">${icon('minus')}</button>
+        <b class="n">${e.n}</b>
+        <button class="qty" data-a="qty" data-id="${esc(e.id)}" data-sec="${section}" data-d="1" aria-label="Añadir una">${icon('plus')}</button>
+        <button class="cname" data-a="cardInfo" data-id="${esc(e.id)}" data-sec="${section}">${esc(d?.name || 'Carta sin datos')}<span class="mana">${symText(d?.mana_cost || '')}</span></button>
+      </li>`
+        )
+        .join('')}</ul>`;
+    })
+    .join('');
+}
+
+SCREENS.deck = {
+  html() {
+    const d = curDeck();
+    if (!d) return `${backBar('Mazo', 'decks')}<main class="pad"><p class="empty">Este mazo ya no existe.</p></main>`;
+    const v = validateDeck(d, d.format, store.getCard);
+    const f = FORMATS[d.format] || FORMATS.casual;
+    const missing = S.p.missing || [];
+    const curve = manaCurve(d);
+    return `${backBar(d.name, 'decks', `<button class="icon-btn" data-a="deckMenu" aria-label="Opciones">${icon('menu')}</button>`)}
+    <main class="pad deck-ed">
+      <div class="row2">
+        <label class="field"><span>Nombre</span><input value="${esc(d.name)}" data-ch="deckName" maxlength="60"></label>
+        <label class="field"><span>Formato</span><select data-ch="deckFormat">${fmtOptions(d.format)}</select></label>
+      </div>
+      <div class="check ${v.errors.length ? 'bad' : 'ok'}">
+        <b>${v.errors.length ? `No es válido para ${esc(f.name)}` : `Válido para ${esc(f.name)}`}</b> · ${v.counts.total} cartas${v.counts.side ? ` + ${v.counts.side} en banquillo` : ''}
+        ${v.errors.length || v.warnings.length ? `<ul>${[...v.errors, ...v.warnings].slice(0, 8).map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+      </div>
+      <details class="import" ${S.p.importOpen || !d.main.length ? 'open' : ''}>
+        <summary>Importar lista de texto</summary>
+        <textarea id="importText" rows="8" placeholder="4 Lightning Bolt&#10;4 Goblin Guide (ZEN) 126&#10;20 Mountain&#10;&#10;Sideboard&#10;2 Smash to Smithereens"></textarea>
+        <div class="row"><button class="btn primary" data-a="doImport" data-mode="replace">Importar (sustituir)</button><button class="btn" data-a="doImport" data-mode="add">Añadir</button></div>
+        <p class="hint" id="importStatus">Copia la lista desde Moxfield, Archidekt, MTG Arena o MTGO. Los nombres en inglés funcionan mejor.</p>
+      </details>
+      ${missing.length ? `<div class="check bad"><b>No se encontraron ${missing.length} línea(s):</b><ul>${missing.map((m) => `<li>${esc(m.line || m.name)}</li>`).join('')}</ul><button class="btn small" data-a="clearMissing">Entendido</button></div>` : ''}
+      <div class="row"><button class="btn block" data-a="go" data-to="search" data-id="${esc(d.id)}">${icon('search')} Añadir cartas</button></div>
+      ${curve}
+      ${f.commander || d.commanders.length ? `<h3 class="sec">Comandante</h3>${d.commanders.length ? `<ul class="cards">${d.commanders.map((id) => `<li><button class="cname" data-a="cardInfo" data-id="${esc(id)}" data-sec="commander">${icon('crown')} ${esc(store.getCard(id)?.name || id)}</button><button class="qty" data-a="unCommander" data-id="${esc(id)}" aria-label="Quitar comandante">${icon('x')}</button></li>`).join('')}</ul>` : '<p class="hint">Toca una carta legendaria del mazo y elige «Hacer comandante».</p>'}` : ''}
+      <h3 class="sec">Mazo principal <span>${v.counts.main}</span></h3>
+      ${d.main.length ? deckRows(d.main, 'main') : '<p class="hint">Vacío.</p>'}
+      ${d.side.length ? `<h3 class="sec">Banquillo <span>${v.counts.side}</span></h3>${deckRows(d.side, 'side')}` : ''}
+    </main>`;
+  },
+};
+
+function manaCurve(d) {
+  const bins = [0, 0, 0, 0, 0, 0, 0, 0];
+  for (const e of d.main) {
+    const c = store.getCard(e.id);
+    if (!c || /\bLand\b/.test(typeOf(c))) continue;
+    bins[Math.min(7, Math.floor(c.cmc))] += e.n;
+  }
+  const max = Math.max(1, ...bins);
+  if (!bins.some(Boolean)) return '';
+  return `<div class="curve" aria-label="Curva de maná">${bins.map((n, i) => `<div><span style="height:${(n / max) * 100}%"></span><b>${n || ''}</b><i>${i === 7 ? '7+' : i}</i></div>`).join('')}</div>`;
+}
+
+function mutateDeck(fn) {
+  const d = curDeck();
+  if (!d) return;
+  fn(d);
+  d.main = d.main.filter((e) => e.n > 0);
+  d.side = d.side.filter((e) => e.n > 0);
+  if (!store.saveDeck(d)) toast('No queda espacio en el móvil para guardar', 'err');
+  render();
+}
+
+A.deckName = (v) => mutateDeck((d) => (d.name = v.trim() || 'Mazo sin nombre'));
+A.deckFormat = (v) => mutateDeck((d) => (d.format = v));
+A.clearMissing = () => {
+  S.p.missing = [];
+  render();
+};
+A.qty = (ds) =>
+  mutateDeck((d) => {
+    const list = ds.sec === 'side' ? d.side : d.main;
+    const e = list.find((x) => x.id === ds.id);
+    if (e) e.n += parseInt(ds.d, 10);
+    else if (parseInt(ds.d, 10) > 0) list.push({ id: ds.id, n: 1 });
+  });
+A.unCommander = (ds) =>
+  mutateDeck((d) => {
+    d.commanders = d.commanders.filter((x) => x !== ds.id);
+  });
+
+A.doImport = async (ds) => {
+  const text = document.getElementById('importText').value;
+  const status = document.getElementById('importStatus');
+  const parsed = parseDecklist(text);
+  if (!parsed.entries.length) return toast('No he encontrado cartas en el texto', 'err');
+  const btns = document.querySelectorAll('[data-a="doImport"]');
+  btns.forEach((b) => (b.disabled = true));
+  try {
+    const { found, notFound } = await resolveEntries(parsed.entries, (m) => (status.textContent = m));
+    store.putCards(found.map((f) => f.def));
+    const d = curDeck();
+    if (ds.mode === 'replace') {
+      d.main = [];
+      d.side = [];
+      d.commanders = [];
+    }
+    for (const { entry, def } of found) {
+      if (entry.section === 'commander') {
+        if (!d.commanders.includes(def.id) && d.commanders.length < 2) d.commanders.push(def.id);
+        continue;
+      }
+      const list = entry.section === 'side' ? d.side : d.main;
+      const ex = list.find((x) => x.id === def.id);
+      if (ex) ex.n += entry.qty;
+      else list.push({ id: def.id, n: entry.qty });
+    }
+    if (d.commanders.length && d.format === 'casual') d.format = 'commander';
+    if (d.name === 'Mazo nuevo' && d.commanders.length) d.name = store.getCard(d.commanders[0])?.name.split(',')[0] || d.name;
+    store.saveDeck(d);
+    S.p.missing = notFound;
+    S.p.importOpen = false;
+    toast(`Importadas ${found.reduce((s, f) => s + f.entry.qty, 0)} cartas${notFound.length ? `; ${notFound.length} sin encontrar` : ''}`);
+    render();
+  } catch (e) {
+    toast(e.message, 'err');
+    status.textContent = e.message;
+  } finally {
+    btns.forEach((b) => (b.disabled = false));
+  }
+};
+
+A.deckMenu = () => openSheet('deckMenu');
+SHEETS.deckMenu = {
+  title: () => 'Opciones del mazo',
+  html: () => `<div class="actions">
+    <button class="btn" data-a="exportDeck">${icon('copy')} Exportar como texto</button>
+    <button class="btn" data-a="dupDeck">Duplicar mazo</button>
+    <button class="btn" data-a="soloDeck">Probar en solitario</button>
+    <button class="btn danger" data-a="delDeck">Eliminar mazo</button></div>`,
+};
+A.exportDeck = () => {
+  const d = curDeck();
+  closeSheet();
+  openSheet('exportDeck', { text: exportDecklist(d, store.getCard) });
+};
+SHEETS.exportDeck = {
+  title: () => 'Lista en texto',
+  form: true,
+  html: (sh) => `<textarea class="mono" rows="14" readonly>${esc(sh.text)}</textarea><button class="btn primary block" data-a="copyText">${icon('copy')} Copiar</button>`,
+};
+A.copyText = async () => {
+  const t = document.querySelector('#sheet textarea').value;
+  try {
+    await navigator.clipboard.writeText(t);
+    toast('Copiado');
+  } catch {
+    document.querySelector('#sheet textarea').select();
+    toast('Selecciona el texto y cópialo');
+  }
+};
+A.dupDeck = () => {
+  const d = curDeck();
+  const n = { ...structuredClone(d), id: store.newDeck().id, name: d.name + ' (copia)' };
+  store.saveDeck(n);
+  go('deck', { id: n.id });
+};
+A.soloDeck = () => go('solo', { deck: S.p.id });
+A.delDeck = async () => {
+  const d = curDeck();
+  if (!(await confirmDlg(`¿Eliminar «${d.name}»?`, 'No se puede deshacer.', 'Eliminar', true))) return;
+  store.deleteDeck(d.id);
+  go('decks');
+};
+
+// ---- ficha de carta (fuera de la partida) ----
+A.cardInfo = (ds) => openSheet('cardInfo', { id: ds.id, sec: ds.sec, deck: S.screen === 'deck' ? S.p.id : S.p.id && S.screen === 'search' ? S.p.id : null });
+SHEETS.cardInfo = {
+  title: (sh) => (S.cardCache?.[sh.id] || store.getCard(sh.id))?.name || 'Carta',
+  wide: true,
+  html(sh) {
+    const d = S.cardCache?.[sh.id] || store.getCard(sh.id);
+    if (!d) return '<p>Sin datos.</p>';
+    const faces = d.faces && d.dfc ? d.faces : null;
+    const deck = sh.deck && store.getDeck(sh.deck);
+    const isLeg = /\bLegendary\b/.test(d.type_line) || /can be your commander/i.test(d.oracle_text);
+    return `<div class="card-detail">
+      <div class="imgs">${(faces || [d]).map((f, i) => `<img class="card-img" src="${esc(imgOf(d, i, 'normal') || '')}" alt="${esc(f.name)}">`).join('')}</div>
+      <div class="txt">${(d.faces || [d])
+        .map((f) => `<p class="tl"><b>${esc(f.name)}</b><span class="mana">${symText(f.mana_cost || '')}</span></p><p class="ty">${esc(f.type_line || '')}</p><p class="ot">${symText(f.oracle_text || '')}</p>${f.power != null ? `<p class="ptx">${esc(f.power)}/${esc(f.toughness)}</p>` : ''}${f.loyalty != null ? `<p class="ptx">Lealtad ${esc(f.loyalty)}</p>` : ''}`)
+        .join('<hr>')}</div>
+      ${
+        deck
+          ? `<div class="actions inline">
+        <button class="btn primary" data-a="addTo" data-id="${esc(d.id)}" data-sec="main">+1 al mazo</button>
+        <button class="btn" data-a="addTo" data-id="${esc(d.id)}" data-sec="side">+1 al banquillo</button>
+        ${isLeg ? `<button class="btn" data-a="makeCommander" data-id="${esc(d.id)}">${icon('crown')} Hacer comandante</button>` : ''}
+        ${sh.sec === 'main' || sh.sec === 'side' ? `<button class="btn" data-a="moveSec" data-id="${esc(d.id)}" data-sec="${sh.sec}">${sh.sec === 'main' ? 'Pasar al banquillo' : 'Pasar al mazo'}</button>` : ''}
+        ${sh.sec === 'main' || sh.sec === 'side' ? `<button class="btn danger" data-a="removeAll" data-id="${esc(d.id)}" data-sec="${sh.sec}">Quitar todas</button>` : ''}
+      </div>`
+          : ''
+      }
+      <h4 class="grp">Legalidad</h4>
+      <table class="legal-t"><tbody>${Object.entries(FORMATS)
+        .filter(([, f]) => f.key)
+        .map(([, f]) => `<tr><td>${esc(f.name)}</td><td class="lg-${d.legal?.[f.key] || 'n'}">${legalName(d.legal?.[f.key])}</td></tr>`)
+        .join('')}</tbody></table>
+    </div>`;
+  },
+};
+
+function withDeck(id, fn) {
+  const d = store.getDeck(id);
+  if (!d) return;
+  fn(d);
+  d.main = d.main.filter((e) => e.n > 0);
+  d.side = d.side.filter((e) => e.n > 0);
+  store.saveDeck(d);
+}
+A.addTo = (ds) => {
+  const sh = S.sheets.at(-1);
+  const def = S.cardCache?.[ds.id] || store.getCard(ds.id);
+  if (def) store.putCards([def]);
+  withDeck(sh.deck, (d) => {
+    const list = ds.sec === 'side' ? d.side : d.main;
+    const e = list.find((x) => x.id === ds.id);
+    if (e) e.n++;
+    else list.push({ id: ds.id, n: 1 });
+    toast(`${def?.name || 'Carta'} añadida (${list.find((x) => x.id === ds.id).n})`);
+  });
+  if (S.screen === 'deck') render();
+};
+A.makeCommander = (ds) => {
+  const sh = S.sheets.at(-1);
+  const def = S.cardCache?.[ds.id] || store.getCard(ds.id);
+  if (def) store.putCards([def]);
+  withDeck(sh.deck, (d) => {
+    if (d.commanders.includes(ds.id)) return;
+    if (d.commanders.length >= 2) d.commanders.shift();
+    d.commanders.push(ds.id);
+    // Si estaba en el mazo principal, se quita una copia
+    const e = d.main.find((x) => x.id === ds.id);
+    if (e) e.n--;
+    if (d.format === 'casual') d.format = 'commander';
+  });
+  closeSheet();
+  toast('Comandante asignado');
+  if (S.screen === 'deck') render();
+};
+A.moveSec = (ds) => {
+  const sh = S.sheets.at(-1);
+  withDeck(sh.deck, (d) => {
+    const [from, to] = ds.sec === 'main' ? [d.main, d.side] : [d.side, d.main];
+    const e = from.find((x) => x.id === ds.id);
+    if (!e) return;
+    e.n--;
+    const t = to.find((x) => x.id === ds.id);
+    if (t) t.n++;
+    else to.push({ id: ds.id, n: 1 });
+  });
+  closeSheet();
+  render();
+};
+A.removeAll = (ds) => {
+  const sh = S.sheets.at(-1);
+  withDeck(sh.deck, (d) => {
+    const list = ds.sec === 'side' ? d.side : d.main;
+    const e = list.find((x) => x.id === ds.id);
+    if (e) e.n = 0;
+  });
+  closeSheet();
+  render();
+};
+
+// ===================== BUSCADOR =====================
+SCREENS.search = {
+  html() {
+    const deck = S.p.id && store.getDeck(S.p.id);
+    const r = S.search || { q: '', cards: [], total: 0 };
+    return `${backBar(deck ? `Añadir a ${deck.name}` : 'Buscar cartas', deck ? 'deck' : 'home')}
+    <main class="pad">
+      <form class="search-f" data-submit="doSearch"><input name="q" type="search" value="${esc(r.q)}" placeholder="Nombre o búsqueda de Scryfall" enterkeyhint="search" autocomplete="off"><button class="btn primary">${icon('search')}</button></form>
+      <p class="hint">Ejemplos: <code>lightning bolt</code>, <code>t:dragon c:r</code>, <code>o:"draw a card" cmc&lt;=2</code>, <code>lang:es rayo</code></p>
+      <div id="results">${resultsHtml(r)}</div>
+    </main>`;
+  },
+};
+// Volver desde el buscador al editor del mazo
+const _go = A.go;
+A.go = (ds) => (ds.to === 'deck' && S.p.id ? go('deck', { id: S.p.id }) : _go(ds));
+
+function resultsHtml(r) {
+  if (r.loading) return '<p class="hint">Buscando…</p>';
+  if (r.q && !r.cards.length) return '<p class="empty">Sin resultados.</p>';
+  return `${r.total ? `<p class="hint">${r.total} carta${r.total === 1 ? '' : 's'}</p>` : ''}<div class="grid">${r.cards
+    .map((c) => `<button class="gcard" data-a="cardInfo" data-id="${esc(c.id)}"><img src="${esc(imgOf(c, 0, 'small') || '')}" alt="${esc(c.name)}" loading="lazy"><span>${esc(c.name)}</span></button>`)
+    .join('')}</div>${r.next ? '<button class="btn block" data-a="moreResults">Más resultados</button>' : ''}`;
+}
+
+A.doSearch = async (form) => {
+  const q = form.elements.q.value.trim();
+  if (!q) return;
+  form.elements.q.blur();
+  S.search = { q, cards: [], total: 0, loading: true };
+  document.getElementById('results').innerHTML = resultsHtml(S.search);
+  try {
+    const r = await searchCards(q);
+    S.search = { q, ...r };
+    S.cardCache = Object.fromEntries(r.cards.map((c) => [c.id, c]));
+  } catch (e) {
+    S.search = { q, cards: [], total: 0 };
+    toast(e.message, 'err');
+  }
+  document.getElementById('results').innerHTML = resultsHtml(S.search);
+};
+A.moreResults = async () => {
+  const r0 = S.search;
+  try {
+    const r = await searchCards(null, r0.next);
+    S.search = { ...r0, cards: [...r0.cards, ...r.cards], next: r.next };
+    for (const c of r.cards) S.cardCache[c.id] = c;
+  } catch (e) {
+    toast(e.message, 'err');
+  }
+  document.getElementById('results').innerHTML = resultsHtml(S.search);
+};
+
+// ===================== AJUSTES =====================
+SCREENS.settings = {
+  html() {
+    const s = store.settings();
+    return `${backBar('Ajustes')}
+    <main class="pad">
+      <form class="stack-f" data-submit="saveSettings">
+        <label class="field"><span>Tu nombre en las partidas</span><input name="name" value="${esc(s.name)}" maxlength="24" placeholder="Por ejemplo, Toni"></label>
+        <details><summary>Conexión avanzada</summary>
+          <p class="hint">Por defecto se usa el servidor gratuito de PeerJS solo para presentar a los jugadores; la partida va directa entre móviles. Si alguna vez no conectáis por internet (algunas redes móviles lo impiden), añade un servidor TURN.</p>
+          <label class="field"><span>Servidor PeerJS propio (host)</span><input name="peerHost" value="${esc(s.peerHost)}" placeholder="vacío = servidor público"></label>
+          <div class="row2"><label class="field"><span>Puerto</span><input name="peerPort" value="${esc(s.peerPort)}" inputmode="numeric" placeholder="443"></label>
+          <label class="field"><span>Ruta</span><input name="peerPath" value="${esc(s.peerPath)}" placeholder="/"></label></div>
+          <label class="check-l"><input type="checkbox" name="peerSecure" ${s.peerSecure !== false ? 'checked' : ''}> Conexión segura (https)</label>
+          <label class="field"><span>Servidor TURN (turn:host:puerto)</span><input name="turnUrl" value="${esc(s.turnUrl)}" placeholder="turn:mi-servidor.com:3478"></label>
+          <div class="row2"><label class="field"><span>Usuario TURN</span><input name="turnUser" value="${esc(s.turnUser)}"></label>
+          <label class="field"><span>Clave TURN</span><input name="turnPass" type="password" value="${esc(s.turnPass)}"></label></div>
+        </details>
+        <button class="btn primary block">Guardar</button>
+      </form>
+      <h3 class="sec">Datos</h3>
+      <button class="btn block" data-a="pruneCache">Limpiar cartas que no usa ningún mazo</button>
+      <p class="hint">Los mazos y las cartas se guardan solo en este móvil.</p>
+    </main>`;
+  },
+};
+A.saveSettings = (f) => {
+  const e = f.elements;
+  store.saveSettings({
+    name: e.name.value.trim().slice(0, 24),
+    peerHost: e.peerHost.value.trim(),
+    peerPort: e.peerPort.value.trim(),
+    peerPath: e.peerPath.value.trim() || '/',
+    peerSecure: e.peerSecure.checked,
+    turnUrl: e.turnUrl.value.trim(),
+    turnUser: e.turnUser.value.trim(),
+    turnPass: e.turnPass.value,
+  });
+  toast('Ajustes guardados');
+  go('home');
+};
+A.pruneCache = () => {
+  store.pruneCards();
+  toast('Caché limpiada');
+};
+
+// ===================== CREAR / SOLITARIO / UNIRSE =====================
+function roomForm(mode) {
+  const s = store.settings();
+  const deckSel = S.p.deck || store.get('lastDeck') || store.listDecks()[0]?.id;
+  const d = store.getDeck(deckSel);
+  const fmt = S.p.format || (d?.format && d.format) || 'casual';
+  const life = FORMATS[fmt]?.life || 20;
+  const title = { create: 'Crear sala', solo: 'Partida en solitario', join: 'Unirse a una sala' }[mode];
+  return `${backBar(title)}
+  <main class="pad">
+    <form class="stack-f" data-submit="roomSubmit" data-mode="${mode}">
+      ${S.p.error ? `<div class="check bad">${esc(S.p.error)}</div>` : ''}
+      ${mode === 'join' ? `<label class="field big"><span>Código de la sala</span><input name="code" value="${esc(S.p.code || '')}" maxlength="6" autocapitalize="characters" autocomplete="off" placeholder="ABC123" required></label>` : ''}
+      ${mode !== 'solo' ? `<label class="field"><span>Tu nombre</span><input name="name" value="${esc(s.name)}" maxlength="24" placeholder="Tu nombre" required></label>` : ''}
+      <label class="field"><span>Tu mazo</span><select name="deck">${deckOptions(deckSel)}</select></label>
+      ${
+        mode !== 'join'
+          ? `<div class="row2"><label class="field"><span>Formato</span><select name="format" data-ch="fmtLife">${fmtOptions(fmt)}</select></label>
+      <label class="field"><span>Vidas iniciales</span><input name="life" type="number" inputmode="numeric" value="${life}" min="1" max="999"></label></div>
+      <p class="hint">${mode === 'create' ? 'Al crear la sala, tu móvil hará de servidor: mantén la app abierta durante la partida.' : 'Juegas tú solo: ideal para probar manos y el mazo.'}</p>`
+          : '<p class="hint">Pide el código de 6 letras al anfitrión. Funciona en la misma WiFi y por internet.</p>'
+      }
+      <button class="btn primary block">${mode === 'join' ? 'Unirse' : mode === 'solo' ? 'Empezar' : 'Crear sala'}</button>
+      ${!store.listDecks().length ? '<p class="hint">Primero crea un mazo en «Mis mazos».</p>' : ''}
+    </form>
+  </main>`;
+}
+SCREENS.create = { html: () => roomForm('create') };
+SCREENS.solo = { html: () => roomForm('solo') };
+SCREENS.join = { html: () => roomForm('join') };
+A.fmtLife = (v, el) => {
+  const f = FORMATS[v];
+  if (f) el.form.elements.life.value = f.life;
+};
+A.roomSubmit = (f) => {
+  const e = f.elements;
+  const mode = f.dataset.mode;
+  const deckId = e.deck.value;
+  if (!deckId) return toast('Primero crea un mazo', 'err');
+  store.set('lastDeck', deckId);
+  const name = (e.name?.value || store.settings().name || 'Yo').trim().slice(0, 24);
+  if (e.name) store.saveSettings({ ...store.settings(), name });
+  if (mode === 'join') return joinRoom({ code: e.code.value, name, deckId });
+  hostRoom({ name, deckId, format: e.format.value, life: parseInt(e.life.value, 10) || 20, solo: mode === 'solo' });
+};
+
+// ===================== SALA DE ESPERA =====================
+SCREENS.lobby = {
+  html() {
+    const r = S.room;
+    if (!r) return `${backBar('Sala')}<main class="pad"><p class="empty">No estás en ninguna sala.</p></main>`;
+    const L = r.isHost ? r.lobbyView || r.publicLobby() : r.lobbyView;
+    const status =
+      r.status === 'ready' ? '' : r.status === 'error' || r.status === 'closed' ? `<div class="check bad">${esc(r.error || 'Error de conexión')}</div>` : `<p class="hint pulse">${r.isHost ? 'Abriendo la sala…' : 'Conectando con el anfitrión…'}</p>`;
+    if (!L) return `${backBar('Sala', 'home')}<main class="pad">${status}<p class="code-big">${esc(r.code)}</p></main>`;
+    const fmt = FORMATS[L.settings.format] || FORMATS.casual;
+    const link = `${location.origin}${location.pathname}?sala=${L.code}`;
+    const myDeck = store.get('lastDeck');
+    return `<header class="topbar"><button class="icon-btn" data-a="leave" aria-label="Salir">${icon('back')}</button><h1>Sala de espera</h1></header>
+    <main class="pad lobby">
+      ${status}
+      ${
+        r.offline
+          ? ''
+          : `<section class="code-box"><small>Código de la sala</small><p class="code-big">${esc(L.code)}</p>
+        <div class="row"><button class="btn" data-a="shareRoom" data-link="${esc(link)}" data-code="${esc(L.code)}">${icon('share')} Invitar</button><button class="btn" data-a="copyCode" data-code="${esc(L.code)}">${icon('copy')} Copiar código</button></div></section>`
+      }
+      <p class="meta">${esc(fmt.name)} · ${L.settings.life} vidas · ${L.seats.length}/${L.settings.max} jugadores</p>
+      <ul class="seats">${L.seats
+        .map(
+          (s) => `<li class="${s.connected ? '' : 'off'}">
+        <span class="dot ${s.connected ? 'on' : ''}"></span>
+        <span class="who"><b>${esc(s.name)}${s.host ? ' <em>anfitrión</em>' : ''}${s.id === r.me ? ' <em>tú</em>' : ''}</b>
+        <small>${s.deckName ? `${esc(s.deckName)} · ${s.check?.n ?? '?'} cartas` : 'Sin mazo'}${s.check?.nErr ? ` · <span class="warn-t">${s.check.nErr} aviso${s.check.nErr > 1 ? 's' : ''} para ${esc(fmt.name)}</span>` : s.check ? ' · válido' : ''}</small>
+        ${s.check?.nErr ? `<small class="warn-t">${esc(s.check.errors[0])}</small>` : ''}</span>
+        ${r.isHost && !s.host ? `<button class="icon-btn" data-a="kick" data-id="${esc(s.id)}" aria-label="Expulsar">${icon('x')}</button>` : ''}
+      </li>`
+        )
+        .join('')}</ul>
+      <label class="field"><span>Tu mazo</span><select data-ch="lobbyDeck">${deckOptions(myDeck)}</select></label>
+      ${r.isHost ? `<button class="btn primary block" data-a="startGame" ${r.status !== 'ready' ? 'disabled' : ''}>Empezar partida</button><p class="hint">Los mazos que no cumplen el formato muestran avisos, pero se puede jugar igualmente.</p>` : `<p class="hint pulse">Esperando a que el anfitrión empiece la partida…</p>`}
+    </main>`;
+  },
+};
+A.leave = async () => {
+  if (await leaveRoom()) go('home');
+};
+A.kick = (ds) => S.room?.kick(ds.id);
+A.startGame = () => {
+  const e = S.room?.startGame();
+  if (e) toast(e, 'err');
+};
+A.lobbyDeck = (v) => {
+  store.set('lastDeck', v);
+  const p = deckPayload(v);
+  S.room?.setMyDeck(p.deckName, p.deck, p.defs);
+};
+A.copyCode = async (ds) => {
+  try {
+    await navigator.clipboard.writeText(ds.code);
+    toast('Código copiado');
+  } catch {
+    toast(`Código: ${ds.code}`);
+  }
+};
+A.shareRoom = async (ds) => {
+  const text = `Únete a mi partida en Mesa Proxy. Código: ${ds.code}`;
+  try {
+    if (navigator.share) return await navigator.share({ title: 'Mesa Proxy', text, url: ds.link });
+  } catch (e) {
+    if (e.name === 'AbortError') return;
+  }
+  try {
+    await navigator.clipboard.writeText(`${text}\n${ds.link}`);
+    toast('Enlace copiado');
+  } catch {
+    toast(ds.link);
+  }
+};

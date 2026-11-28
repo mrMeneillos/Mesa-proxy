@@ -1,0 +1,154 @@
+"""Simulación de la API de Scryfall para las pruebas (el entorno de pruebas no tiene acceso a internet)."""
+import json, re, urllib.parse
+
+ALL_FORMATS = ['standard', 'pioneer', 'modern', 'legacy', 'vintage', 'pauper', 'premodern', 'commander', 'paupercommander', 'brawl', 'standardbrawl']
+
+
+def leg(**over):
+    d = {k: 'legal' for k in ALL_FORMATS}
+    d.update(over)
+    return d
+
+
+def img(cid):
+    return {'small': f'https://cards.scryfall.io/small/front/x/y/{cid}.jpg', 'normal': f'https://cards.scryfall.io/normal/front/x/y/{cid}.jpg'}
+
+
+def card(cid, name, cost, cmc, tl, text='', colors=(), ci=None, p=None, t=None, loyalty=None, kw=(), legal=None, setc='tst', cn='1', parts=None, **extra):
+    c = {
+        'object': 'card', 'id': cid, 'oracle_id': 'o-' + cid, 'name': name, 'lang': 'en', 'layout': extra.pop('layout', 'normal'),
+        'mana_cost': cost, 'cmc': cmc, 'type_line': tl, 'oracle_text': text, 'colors': list(colors),
+        'color_identity': list(ci if ci is not None else colors), 'keywords': list(kw), 'legalities': legal or leg(),
+        'set': setc, 'collector_number': cn, 'image_uris': img(cid),
+    }
+    if p is not None:
+        c['power'], c['toughness'] = p, t
+    if loyalty is not None:
+        c['loyalty'] = loyalty
+    if parts:
+        c['all_parts'] = parts
+    c.update(extra)
+    return c
+
+
+def part(cid, name, tl, comp='token'):
+    return {'object': 'related_card', 'id': cid, 'component': comp, 'name': name, 'type_line': tl, 'uri': f'https://api.scryfall.com/cards/{cid}'}
+
+
+CARDS = [
+    card('bolt', 'Lightning Bolt', '{R}', 1, 'Instant', 'Lightning Bolt deals 3 damage to any target.', 'R', legal=leg(standard='not_legal', pioneer='not_legal'), setc='m10', cn='146'),
+    card('mtn', 'Mountain', '', 0, 'Basic Land — Mountain', '({T}: Add {R}.)'),
+    card('isl', 'Island', '', 0, 'Basic Land — Island', '({T}: Add {U}.)'),
+    card('frst', 'Forest', '', 0, 'Basic Land — Forest', '({T}: Add {G}.)'),
+    card('guide', 'Goblin Guide', '{R}', 1, 'Creature — Goblin Scout', 'Haste\nWhenever Goblin Guide attacks, defending player reveals the top card of their library. If it\'s a land card, that player puts it into their hand.', 'R', p='2', t='2', kw=['Haste']),
+    card('bears', 'Grizzly Bears', '{1}{G}', 2, 'Creature — Bear', '', 'G', p='2', t='2'),
+    card('elves', 'Llanowar Elves', '{G}', 1, 'Creature — Elf Druid', '{T}: Add {G}.', 'G', p='1', t='1'),
+    card('angel', 'Serra Angel', '{3}{W}{W}', 5, 'Creature — Angel', 'Flying, vigilance', 'W', p='4', t='4', kw=['Flying', 'Vigilance']),
+    card('cspell', 'Counterspell', '{U}{U}', 2, 'Instant', 'Counter target spell.', 'U'),
+    card('alarm', 'Raise the Alarm', '{1}{W}', 2, 'Instant', 'Create two 1/1 white Soldier creature tokens.', 'W', parts=[part('tsold', 'Soldier', 'Token Creature — Soldier')]),
+    card('tsold', 'Soldier', '', 0, 'Token Creature — Soldier', '', 'W', p='1', t='1', layout='token', setc='tm10'),
+    card('ttreas', 'Treasure', '', 0, 'Token Artifact — Treasure', '{T}, Sacrifice this artifact: Add one mana of any color.', layout='token', setc='tsnc'),
+    card('jace', 'Jace Beleren', '{1}{U}{U}', 3, 'Legendary Planeswalker — Jace', '+2: Each player draws a card.\n−1: Target player draws a card.\n−10: Target player mills twenty cards.', 'U', loyalty='3'),
+    card('krenko', 'Krenko, Mob Boss', '{2}{R}{R}', 4, 'Legendary Creature — Goblin Warrior', '{T}: Create X 1/1 red Goblin creature tokens, where X is the number of Goblins you control.', 'R', p='3', t='3', parts=[part('tgob', 'Goblin', 'Token Creature — Goblin')]),
+    card('tgob', 'Goblin', '', 0, 'Token Creature — Goblin', '', 'R', p='1', t='1', layout='token', setc='tm13'),
+    card('ring', 'Sol Ring', '{1}', 1, 'Artifact', '{T}: Add {C}{C}.', legal=leg(modern='not_legal', pioneer='not_legal', standard='not_legal', legacy='banned', vintage='restricted', pauper='not_legal')),
+]
+# Carta de doble cara (transformar): las imágenes están en cada cara
+delver = card('delver', 'Delver of Secrets // Insectile Aberration', '{U}', 1, 'Creature — Human Wizard // Creature — Human Insect', colors='U', layout='transform')
+del delver['image_uris']
+delver.pop('oracle_text', None)
+delver['card_faces'] = [
+    {'name': 'Delver of Secrets', 'mana_cost': '{U}', 'type_line': 'Creature — Human Wizard', 'oracle_text': 'At the beginning of your upkeep, look at the top card of your library. You may reveal that card. If an instant or sorcery card is revealed this way, transform Delver of Secrets.', 'power': '1', 'toughness': '1', 'image_uris': img('delver-f')},
+    {'name': 'Insectile Aberration', 'mana_cost': '', 'type_line': 'Creature — Human Insect', 'oracle_text': 'Flying', 'power': '3', 'toughness': '2', 'image_uris': img('delver-b')},
+]
+CARDS.append(delver)
+# Impresión en español de Lightning Bolt (para probar nombres en otro idioma)
+rayo = dict(CARDS[0], id='bolt-es', lang='es', printed_name='Rayo', image_uris=img('bolt-es'))
+CARDS.append(rayo)
+
+BY_ID = {c['id']: c for c in CARDS}
+NAMES = {c['id']: c.get('printed_name') or c['name'] for c in CARDS}
+NAMES['delver-f'] = 'Delver of Secrets'
+NAMES['delver-b'] = 'Insectile Aberration'
+COLORS = {'R': '#a33b2b', 'U': '#2b5aa3', 'G': '#2f7a3a', 'W': '#c9bf9a', '': '#7a7a7a'}
+
+
+def find_name(name, multi=False):
+    n = name.lower()
+    for c in CARDS:
+        if c.get('lang', 'en') != 'en' and not multi:
+            continue
+        names = [c['name'].lower()] + [f['name'].lower() for f in c.get('card_faces', [])]
+        if multi and c.get('printed_name'):
+            names.append(c['printed_name'].lower())
+        if n in names:
+            return c
+    return None
+
+
+def handle(route, request):
+    url = urllib.parse.urlparse(request.url)
+    host = url.hostname
+    if host == 'cards.scryfall.io':
+        cid = url.path.rsplit('/', 1)[-1].split('.')[0]
+        name = NAMES.get(cid, cid)
+        base = BY_ID.get(cid.replace('-f', '').replace('-b', ''), {})
+        col = COLORS.get((base.get('colors') or [''])[0], '#7a7a7a')
+        svg = f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 488 680"><rect width="488" height="680" rx="26" fill="#111"/><rect x="18" y="18" width="452" height="644" rx="16" fill="{col}"/><rect x="34" y="34" width="420" height="52" rx="8" fill="#eee"/><text x="48" y="70" font-family="sans-serif" font-size="30" font-weight="bold">{name}</text><rect x="34" y="100" width="420" height="300" fill="#3a3a3a"/><rect x="34" y="420" width="420" height="44" rx="6" fill="#ddd"/><text x="46" y="450" font-family="sans-serif" font-size="22">{base.get('type_line', '')[:34]}</text><rect x="34" y="476" width="420" height="160" fill="#efe9dc"/></svg>'''
+        return route.fulfill(status=200, content_type='image/svg+xml', body=svg)
+    if host == 'svgs.scryfall.io':
+        sym = url.path.rsplit('/', 1)[-1].split('.')[0]
+        col = {'R': '#e49977', 'U': '#aae0fa', 'G': '#9bd3ae', 'W': '#fffbd5', 'B': '#cbc2bf'}.get(sym, '#ccc')
+        return route.fulfill(status=200, content_type='image/svg+xml', body=f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" fill="{col}"/><text x="50" y="66" text-anchor="middle" font-size="48" font-family="sans-serif">{sym}</text></svg>')
+    if host != 'api.scryfall.com':
+        return route.abort()
+    path = url.path
+    q = urllib.parse.parse_qs(url.query)
+    j = lambda obj, status=200: route.fulfill(status=status, content_type='application/json', body=json.dumps(obj), headers={'Access-Control-Allow-Origin': '*'})
+    if request.method == 'OPTIONS':
+        return route.fulfill(status=204, headers={'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': 'GET,POST'})
+    if path == '/cards/collection':
+        ids = json.loads(request.post_data)['identifiers']
+        data, nf = [], []
+        for i in ids:
+            c = None
+            if 'collector_number' in i:
+                c = next((x for x in CARDS if x['set'] == i['set'] and x['collector_number'] == i['collector_number'] and x.get('lang', 'en') == 'en'), None)
+            elif 'name' in i:
+                c = find_name(i['name'])
+                if c and 'set' in i and c['set'] != i['set']:
+                    c = None
+            (data.append(c) if c else nf.append(i))
+        return j({'object': 'list', 'data': data, 'not_found': nf})
+    if path == '/cards/named':
+        c = find_name(q.get('fuzzy', [''])[0])
+        return j(c) if c else j({'object': 'error', 'details': 'No card found'}, 404)
+    if path == '/cards/search':
+        term = q.get('q', [''])[0]
+        multi = q.get('include_multilingual', ['false'])[0] == 'true'
+        token = 't:token' in term
+        term = term.replace('t:token', '').strip()
+        m = re.match(r'^!"(.*)"$', term)
+        exact = m.group(1).lower() if m else None
+        words = [w for w in term.lower().split() if ':' not in w]
+        res = []
+        for c in CARDS:
+            is_tok = c['layout'] == 'token'
+            if token != is_tok:
+                continue
+            if c.get('lang', 'en') != 'en' and not multi:
+                continue
+            names = (c['name'] + ' ' + (c.get('printed_name') or '')).lower()
+            if exact is not None:
+                if exact not in [c['name'].lower(), (c.get('printed_name') or '').lower()]:
+                    continue
+            elif words and not all(w in names + ' ' + c['type_line'].lower() for w in words):
+                continue
+            res.append(c)
+        if not res:
+            return j({'object': 'error', 'details': 'No cards found'}, 404)
+        return j({'object': 'list', 'total_cards': len(res), 'has_more': False, 'data': res})
+    m = re.match(r'^/cards/([\w-]+)$', path)
+    if m and m.group(1) in BY_ID:
+        return j(BY_ID[m.group(1)])
+    return j({'object': 'error', 'details': 'not found'}, 404)

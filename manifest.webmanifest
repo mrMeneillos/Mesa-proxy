@@ -1,0 +1,17 @@
+{
+  "name": "Mesa Proxy",
+  "short_name": "Mesa Proxy",
+  "description": "Juega a Magic con tus mazos de proxies desde el móvil",
+  "lang": "es",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0c2a20",
+  "theme_color": "#0c2a20",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

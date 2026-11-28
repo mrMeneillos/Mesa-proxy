@@ -1,0 +1,569 @@
+// Salas de juego. El móvil que crea la sala es el anfitrión: ejecuta el motor y reparte
+// a cada jugador solo lo que puede ver. La conexión entre móviles es WebRTC (PeerJS):
+// el servidor de PeerJS solo sirve para presentar a los jugadores; la partida va directa.
+
+import { createGame, apply, viewFor, defIdsInView, onDisconnect, log } from './engine.js';
+import { sanitizeDef } from './scryfall.js';
+import { validateDeck, FORMATS } from './formats.js';
+import { rng, uid } from './util.js';
+import * as store from './store.js';
+
+const PREFIX = 'mesaproxy-';
+const MAX_DEFS = 4000;
+
+export function peerOptions() {
+  const s = store.settings();
+  const o = {
+    debug: 1,
+    config: { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }] },
+  };
+  if (s.turnUrl) o.config.iceServers.push({ urls: s.turnUrl, username: s.turnUser || undefined, credential: s.turnPass || undefined });
+  if (s.peerHost) {
+    o.host = s.peerHost;
+    o.port = parseInt(s.peerPort, 10) || (s.peerSecure === false ? 80 : 443);
+    o.path = s.peerPath || '/';
+    o.secure = s.peerSecure !== false;
+  }
+  return o;
+}
+
+const PEER_ERRORS = {
+  'unavailable-id': 'Ese código de sala ya está en uso.',
+  'peer-unavailable': 'No existe ninguna sala con ese código (o el anfitrión no está conectado).',
+  network: 'No se puede conectar con el servidor de emparejamiento. Revisa tu conexión.',
+  'server-error': 'El servidor de emparejamiento no responde.',
+  'browser-incompatible': 'Este navegador no permite conexiones entre móviles (WebRTC).',
+  'socket-error': 'Se perdió la conexión con el servidor de emparejamiento.',
+  'socket-closed': 'Se perdió la conexión con el servidor de emparejamiento.',
+};
+const peerErr = (e) => PEER_ERRORS[e?.type] || e?.message || 'Error de conexión';
+
+class Emitter {
+  constructor() {
+    this.h = {};
+  }
+  on(ev, fn) {
+    (this.h[ev] ||= []).push(fn);
+    return () => (this.h[ev] = this.h[ev].filter((f) => f !== fn));
+  }
+  emit(ev, ...a) {
+    for (const f of this.h[ev] || []) {
+      try {
+        f(...a);
+      } catch (e) {
+        console.error(e);
+      }
+    }
+  }
+}
+
+// ============================ ANFITRIÓN ============================
+
+export class HostRoom extends Emitter {
+  // me: {name, deckName, deck, defs}; settings: {format, life, max}
+  constructor({ code, me, settings, offline = false, restore = null }) {
+    super();
+    this.isHost = true;
+    this.offline = offline;
+    this.defs = new Map();
+    this.conns = new Map(); // pid -> conexión
+    this.sent = new Map(); // pid -> Set de defs ya enviadas
+    this.priv = new Map(); // pid -> último mensaje privado (para reenviar al reconectar)
+    this.status = offline ? 'ready' : 'connecting';
+    if (restore) {
+      this.code = restore.code;
+      this.lobby = restore.lobby;
+      this.game = restore.game;
+      for (const d of restore.defs || []) this.defs.set(d.id, d);
+      this.lobby.seats.forEach((s) => (s.connected = !!s.host));
+      this.pid = this.lobby.seats.find((s) => s.host).id;
+    } else {
+      this.code = code;
+      this.pid = 'p' + uid(8);
+      this.lobby = {
+        code,
+        settings: { format: 'casual', life: 20, max: 8, ...settings },
+        seats: [{ id: this.pid, name: me.name, token: null, host: true, connected: true, deckName: me.deckName, deck: me.deck }],
+      };
+      this.game = null;
+      this.addDefs(me.defs, true);
+    }
+    this.ctx = {
+      getDef: (id) => this.defs.get(id),
+      addDef: (d) => this.addDef(d),
+      rng,
+      isHost: (p) => p === this.pid,
+      connected: (p) => this.lobby.seats.find((s) => s.id === p)?.connected,
+    };
+  }
+
+  get me() {
+    return this.pid;
+  }
+  getDef(id) {
+    return this.defs.get(id);
+  }
+
+  addDef(d, trusted = false) {
+    const s = trusted ? d : sanitizeDef(d);
+    if (!s) return null;
+    if (!this.defs.has(s.id) && this.defs.size >= MAX_DEFS) return null;
+    this.defs.set(s.id, s);
+    return s;
+  }
+  addDefs(list, trusted) {
+    for (const d of list || []) this.addDef(d, trusted);
+  }
+
+  start() {
+    // Al recuperar una partida guardada, la vista se reconstruye antes de reconectar
+    if (!this.offline) this.openPeer(0);
+    this.broadcast();
+  }
+
+  openPeer(attempt) {
+    const peer = (this.peer = new window.Peer(PREFIX + this.code, peerOptions()));
+    peer.on('open', () => {
+      this.status = 'ready';
+      this.emit('update');
+    });
+    peer.on('connection', (conn) => this.onConn(conn));
+    peer.on('disconnected', () => {
+      // Se perdió el servidor de emparejamiento: las partidas en curso siguen; reintentamos
+      if (!peer.destroyed) setTimeout(() => !peer.destroyed && peer.reconnect(), 2000);
+    });
+    peer.on('error', (e) => {
+      if (e.type === 'unavailable-id' && attempt < 6) {
+        // Puede pasar al recuperar una partida: el servidor aún recuerda el código
+        peer.destroy();
+        setTimeout(() => this.openPeer(attempt + 1), 4000);
+        this.status = 'connecting';
+        this.emit('update');
+        return;
+      }
+      if (e.type === 'peer-unavailable') return;
+      this.status = 'error';
+      this.error = peerErr(e);
+      this.emit('error', this.error);
+      this.emit('update');
+    });
+  }
+
+  onConn(conn) {
+    conn.on('data', (m) => this.onMsg(conn, m));
+    conn.on('close', () => this.onClose(conn));
+    conn.on('error', () => this.onClose(conn));
+  }
+
+  onClose(conn) {
+    const pid = conn.pid;
+    if (!pid || this.conns.get(pid) !== conn) return;
+    this.conns.delete(pid);
+    const seat = this.lobby.seats.find((s) => s.id === pid);
+    if (seat) seat.connected = false;
+    if (this.game) {
+      log(this.game, `${seat?.name || 'Un jugador'} se ha desconectado.`, { k: 'warn' });
+      onDisconnect(this.game, pid, this.ctx);
+      this.game.v++;
+    } else if (seat) {
+      // En la sala de espera, quien se va libera su sitio
+      this.lobby.seats = this.lobby.seats.filter((s) => s !== seat);
+    }
+    this.changed();
+  }
+
+  send(conn, m) {
+    try {
+      if (conn?.open) conn.send(m);
+    } catch (e) {
+      console.warn('send', e);
+    }
+  }
+
+  onMsg(conn, m) {
+    if (!m || typeof m !== 'object') return;
+    if (m.t === 'hello') return this.onHello(conn, m);
+    const pid = conn.pid;
+    if (!pid || this.conns.get(pid) !== conn) return;
+    const seat = this.lobby.seats.find((s) => s.id === pid);
+    if (!seat) return;
+    switch (m.t) {
+      case 'defs':
+        if (Array.isArray(m.defs)) this.addDefs(m.defs.slice(0, 200));
+        break;
+      case 'deck':
+        if (this.game) return;
+        seat.deckName = String(m.deckName || '').slice(0, 60);
+        seat.deck = cleanDeck(m.deck);
+        this.changed();
+        break;
+      case 'act':
+        this.act(pid, m.a, conn);
+        break;
+      case 'ping':
+        this.send(conn, { t: 'pong' });
+        break;
+    }
+  }
+
+  onHello(conn, m) {
+    const token = String(m.token || '').slice(0, 40);
+    let seat = token && this.lobby.seats.find((s) => s.token === token);
+    if (seat) {
+      const old = this.conns.get(seat.id);
+      if (old && old !== conn) old.close();
+    } else {
+      if (this.game) return this.reject(conn, 'La partida ya ha empezado.');
+      if (this.lobby.seats.length >= this.lobby.settings.max) return this.reject(conn, 'La sala está llena.');
+      seat = { id: 'p' + uid(8), name: String(m.name || 'Jugador').slice(0, 24), token, host: false, connected: true, deckName: '', deck: null };
+      this.lobby.seats.push(seat);
+    }
+    seat.connected = true;
+    if (m.name) seat.name = String(m.name).slice(0, 24);
+    conn.pid = seat.id;
+    this.conns.set(seat.id, conn);
+    this.sent.set(seat.id, new Set());
+    this.send(conn, { t: 'welcome', pid: seat.id, code: this.code });
+    if (this.game) {
+      log(this.game, `${seat.name} se ha conectado.`);
+      this.game.v++;
+      const p = this.priv.get(seat.id);
+      if (p) setTimeout(() => this.sendPriv(seat.id, p), 300);
+    }
+    this.changed();
+  }
+
+  reject(conn, msg) {
+    this.send(conn, { t: 'reject', msg });
+    setTimeout(() => conn.close(), 500);
+  }
+
+  // Acción de un jugador (incluido el propio anfitrión)
+  act(pid, a, conn) {
+    if (!this.game) return;
+    if (!['look', 'search', 'move', 'shuffle'].includes(a?.type)) this.priv.delete(pid);
+    const r = apply(this.game, pid, a, this.ctx);
+    if (!r.ok) {
+      if (pid === this.pid) this.emit('toast', r.err);
+      else this.send(conn || this.conns.get(pid), { t: 'err', msg: r.err });
+      return;
+    }
+    for (const p of r.priv) this.sendPriv(p.to, p.msg);
+    this.changed();
+  }
+
+  sendPriv(pid, msg) {
+    const g = this.game;
+    const cards = {};
+    const defs = [];
+    for (const i of msg.iids || []) {
+      const c = g.cards[i];
+      if (c) {
+        cards[i] = c;
+        const d = this.defs.get(c.def);
+        if (d) defs.push(d);
+      }
+    }
+    const full = { ...msg, cards, defs };
+    this.priv.set(pid, full);
+    if (pid === this.pid) this.emit('priv', full);
+    else this.send(this.conns.get(pid), { t: 'priv', msg: full });
+  }
+
+  clearPriv(pid) {
+    this.priv.delete(pid);
+  }
+
+  // ---- sala de espera ----
+  setMyDeck(deckName, deck, defs) {
+    const seat = this.lobby.seats.find((s) => s.id === this.pid);
+    seat.deckName = deckName;
+    seat.deck = deck;
+    this.addDefs(defs, true);
+    this.changed();
+  }
+
+  kick(pid) {
+    if (pid === this.pid) return;
+    const conn = this.conns.get(pid);
+    if (conn) this.reject(conn, 'El anfitrión te ha sacado de la sala.');
+    this.lobby.seats = this.lobby.seats.filter((s) => s.id !== pid);
+    this.changed();
+  }
+
+  startGame() {
+    const seats = this.lobby.seats.filter((s) => s.deck && s.deck.main.length && (s.connected || s.host));
+    if (!seats.length) return 'Nadie tiene mazo';
+    const missing = this.lobby.seats.filter((s) => !s.deck || !s.deck.main.length);
+    if (missing.length) return `Falta el mazo de: ${missing.map((s) => s.name).join(', ')}`;
+    const f = FORMATS[this.lobby.settings.format] || FORMATS.casual;
+    this.game = createGame({
+      settings: { life: this.lobby.settings.life, format: this.lobby.settings.format, commander: !!f.commander, freeMull: f.freeMull, autoDraw: true },
+      seats: seats.map((s) => ({ id: s.id, name: s.name, deck: s.deck })),
+      getDef: (id) => this.defs.get(id),
+      rng,
+    });
+    this.priv.clear();
+    for (const k of this.sent.keys()) this.sent.set(k, new Set());
+    this.changed();
+    return null;
+  }
+
+  rematch() {
+    this.game = null;
+    return this.startGame();
+  }
+
+  publicLobby() {
+    const fmt = this.lobby.settings.format;
+    return {
+      code: this.code,
+      settings: this.lobby.settings,
+      started: !!this.game,
+      seats: this.lobby.seats.map((s) => {
+        if (s.deck && (s._ck?.deck !== s.deck || s._ck?.fmt !== fmt)) {
+          const v = validateDeck(s.deck, fmt, (id) => this.defs.get(id));
+          Object.defineProperty(s, '_ck', { value: { deck: s.deck, fmt, n: v.counts.total, errors: v.errors.slice(0, 4), nErr: v.errors.length }, writable: true, configurable: true, enumerable: false });
+        }
+        const check = s.deck && s._ck ? { n: s._ck.n, errors: s._ck.errors, nErr: s._ck.nErr } : null;
+        return { id: s.id, name: s.name, host: s.host, connected: s.connected, deckName: s.deckName, check };
+      }),
+    };
+  }
+
+  changed() {
+    this.broadcast();
+    this.save();
+  }
+
+  broadcast() {
+    const lobby = this.publicLobby();
+    this.lobbyView = lobby;
+    for (const s of this.lobby.seats) {
+      if (s.id === this.pid) continue;
+      const conn = this.conns.get(s.id);
+      if (!conn?.open) continue;
+      let view = null;
+      let defs = [];
+      if (this.game && this.game.players.some((p) => p.id === s.id)) {
+        view = viewFor(this.game, s.id);
+        const sent = this.sent.get(s.id) || new Set();
+        for (const id of defIdsInView(view)) {
+          if (!sent.has(id) && this.defs.has(id)) {
+            sent.add(id);
+            defs.push(this.defs.get(id));
+          }
+        }
+        this.sent.set(s.id, sent);
+      }
+      // Las definiciones van primero en mensajes pequeños para no superar el límite del canal
+      for (let i = 0; i < defs.length; i += 25) this.send(conn, { t: 'defs', defs: defs.slice(i, i + 25) });
+      this.send(conn, { t: 'state', lobby, view });
+    }
+    this.view = this.game ? viewFor(this.game, this.pid) : null;
+    this.emit('update');
+  }
+
+  save() {
+    if (this.offline && !this.game) return;
+    clearTimeout(this._saveT);
+    this._saveT = setTimeout(() => {
+      const used = new Set();
+      if (this.game) for (const c of Object.values(this.game.cards)) used.add(c.def);
+      for (const s of this.lobby.seats) if (s.deck) [...s.deck.main, ...(s.deck.side || [])].forEach((e) => used.add(e.id)), (s.deck.commanders || []).forEach((id) => used.add(id));
+      const defs = [...used].map((id) => this.defs.get(id)).filter(Boolean);
+      store.set('hostSave', { code: this.code, offline: this.offline, lobby: this.lobby, game: this.game, defs, savedAt: Date.now() });
+    }, 800);
+  }
+
+  close() {
+    clearTimeout(this._saveT);
+    for (const c of this.conns.values()) this.reject(c, 'El anfitrión ha cerrado la sala.');
+    setTimeout(() => this.peer?.destroy(), 600);
+    store.del('hostSave');
+  }
+}
+
+function cleanDeck(d) {
+  if (!d || typeof d !== 'object') return null;
+  const list = (l) =>
+    (Array.isArray(l) ? l : [])
+      .slice(0, 300)
+      .map((e) => ({ id: String(e?.id || '').slice(0, 64), n: Math.max(0, Math.min(250, parseInt(e?.n, 10) || 0)) }))
+      .filter((e) => e.id && e.n);
+  return { main: list(d.main), side: list(d.side), commanders: (Array.isArray(d.commanders) ? d.commanders : []).slice(0, 2).map((x) => String(x).slice(0, 64)) };
+}
+
+// ============================ INVITADO ============================
+
+export class ClientRoom extends Emitter {
+  constructor({ code, me }) {
+    super();
+    this.isHost = false;
+    this.code = code.toUpperCase();
+    this.meInfo = me; // {name, deckName, deck, defs}
+    this.defs = new Map();
+    for (const d of me.defs || []) this.defs.set(d.id, d);
+    this.token = store.get('tok.' + this.code) || uid(16);
+    store.set('tok.' + this.code, this.token);
+    this.status = 'connecting';
+    this.pid = null;
+    this.lobbyView = null;
+    this.view = null;
+    this.closed = false;
+    this.retries = 0;
+  }
+  get me() {
+    return this.pid;
+  }
+  getDef(id) {
+    return this.defs.get(id);
+  }
+
+  start() {
+    this.peer = new window.Peer(peerOptions());
+    this.peer.on('open', () => this.connect());
+    this.peer.on('error', (e) => {
+      if (this.closed) return;
+      if (e.type === 'peer-unavailable') {
+        this.status = this.view ? 'reconnecting' : 'error';
+        this.error = peerErr(e);
+        if (this.view || this.lobbyView) this.retry();
+        else this.emit('error', this.error);
+        this.emit('update');
+        return;
+      }
+      this.status = 'error';
+      this.error = peerErr(e);
+      this.emit('error', this.error);
+      this.emit('update');
+      this.retry();
+    });
+    this.peer.on('disconnected', () => {
+      if (!this.closed && !this.peer.destroyed) setTimeout(() => this.peer.reconnect(), 2000);
+    });
+  }
+
+  connect() {
+    if (this.closed) return;
+    const conn = (this.conn = this.peer.connect(PREFIX + this.code, { reliable: true, serialization: 'json' }));
+    const timer = setTimeout(() => {
+      if (!conn.open) {
+        conn.close();
+        this.retry();
+      }
+    }, 15000);
+    conn.on('open', () => {
+      clearTimeout(timer);
+      this.retries = 0;
+      const { name, deckName, deck, defs } = this.meInfo;
+      conn.send({ t: 'hello', name, token: this.token });
+      const lite = (defs || []).map(stripForNet);
+      for (let i = 0; i < lite.length; i += 20) conn.send({ t: 'defs', defs: lite.slice(i, i + 20) });
+      if (deck) conn.send({ t: 'deck', deckName, deck });
+    });
+    conn.on('data', (m) => this.onMsg(m));
+    conn.on('close', () => {
+      clearTimeout(timer);
+      if (this.closed || this.conn !== conn) return;
+      this.status = 'reconnecting';
+      this.emit('update');
+      this.retry();
+    });
+    conn.on('error', () => {});
+  }
+
+  retry() {
+    if (this.closed) return;
+    clearTimeout(this._retryT);
+    this.retries++;
+    const wait = Math.min(10000, 1500 * this.retries);
+    this._retryT = setTimeout(() => {
+      if (this.closed) return;
+      if (this.peer.destroyed || this.peer.disconnected) {
+        try {
+          this.peer.destroy();
+        } catch {}
+        this.start();
+      } else this.connect();
+    }, wait);
+  }
+
+  onMsg(m) {
+    if (!m || typeof m !== 'object') return;
+    switch (m.t) {
+      case 'welcome':
+        this.pid = m.pid;
+        this.status = 'ready';
+        this.emit('update');
+        break;
+      case 'defs':
+        for (const d of m.defs || []) {
+          const s = sanitizeDef(d);
+          if (s) this.defs.set(s.id, s);
+        }
+        break;
+      case 'state':
+        this.lobbyView = m.lobby;
+        this.view = m.view;
+        this.status = 'ready';
+        this.emit('update');
+        break;
+      case 'priv':
+        for (const d of m.msg?.defs || []) {
+          const s = sanitizeDef(d);
+          if (s) this.defs.set(s.id, s);
+        }
+        this.emit('priv', m.msg);
+        break;
+      case 'err':
+        this.emit('toast', m.msg);
+        break;
+      case 'reject':
+        this.closed = true;
+        this.status = 'closed';
+        this.error = m.msg;
+        this.emit('error', m.msg);
+        this.emit('update');
+        break;
+    }
+  }
+
+  act(a) {
+    if (this.conn?.open) this.conn.send({ t: 'act', a });
+    else this.emit('toast', 'Sin conexión con el anfitrión. Reintentando…');
+  }
+
+  setMyDeck(deckName, deck, defs) {
+    this.meInfo = { ...this.meInfo, deckName, deck, defs };
+    for (const d of defs) this.defs.set(d.id, d);
+    if (this.conn?.open) {
+      const lite = defs.map(stripForNet);
+      for (let i = 0; i < lite.length; i += 20) this.conn.send({ t: 'defs', defs: lite.slice(i, i + 20) });
+      this.conn.send({ t: 'deck', deckName, deck });
+    }
+  }
+
+  close() {
+    this.closed = true;
+    clearTimeout(this._retryT);
+    try {
+      this.conn?.close();
+      this.peer?.destroy();
+    } catch {}
+  }
+}
+
+// La legalidad sí se envía (el anfitrión valida los mazos); se recorta el resto de lo superfluo
+function stripForNet(d) {
+  const { printed, ...rest } = d;
+  return rest;
+}
+
+// Acciones locales del anfitrión con la misma interfaz que el invitado
+HostRoom.prototype.do = function (a) {
+  this.act(this.pid, a);
+};
+ClientRoom.prototype.do = function (a) {
+  this.act(a);
+};
