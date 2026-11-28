@@ -7,7 +7,7 @@ Esta versión incluye las **fases 1 a 4** del plan.
 | Fase | Qué incluye |
 |---|---|
 | 1. Mazos | Importar listas de texto (Moxfield, Archidekt, MTG Arena, MTGO), buscador de cartas de Scryfall, editor con curva de maná, validación por formato (Estándar, Pioneer, Modern, Legacy, Vintage, Pauper, Premodern, Commander, Pauper Commander, Brawl, Brawl Estándar) y exportación a texto |
-| 2. Mesa | Robar, barajar, mulligan de Londres, jugar tierras, girar y enderezar, mover cartas entre zonas, fichas (las de cada carta, buscadas o personalizadas), contadores, notas, transformar cartas de doble cara, boca abajo, copias, mirar y recolocar las primeras cartas, buscar en la biblioteca, revelar, dados y moneda, fases del turno con robo y enderezado automáticos |
+| 2. Mesa | Robar, barajar, mulligan de Londres con mano suavizada como en MTG Arena (activada por defecto, se puede quitar al crear la sala), jugar tierras, girar y enderezar, mover cartas entre zonas, fichas (las de cada carta, buscadas o personalizadas), contadores, notas, transformar cartas de doble cara, boca abajo, copias, mirar y recolocar las primeras cartas, buscar en la biblioteca, revelar, dados y moneda, fases del turno con robo y enderezado automáticos |
 | 3. Multijugador en la misma WiFi | Salas de hasta 8 jugadores con código de 6 letras, pila visible con prioridad (Pasar / Responder), Commander (zona de mando, impuesto de comandante, daño de comandante, 40 vidas), todos contra todos, registro de acciones y avisos |
 | 4. Multijugador por internet | La misma conexión WebRTC funciona por internet, con reconexión automática si alguien pierde la conexión y recuperación de la partida si el anfitrión cierra la app |
 

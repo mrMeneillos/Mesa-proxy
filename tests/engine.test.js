@@ -184,3 +184,51 @@ test('mirar y recolocar, buscar, revelar, abandonar', () => {
   ok(apply(st, 'b', { type: 'concede' }, ctx));
   assert.equal(st.over.winner, 'a');
 });
+
+// ---------- mano suavizada ----------
+
+function landsInHand(st, pid) {
+  return st.zones[pid].hand.filter((i) => st.cards[i].def === 'mtn').length;
+}
+function limitedGame(smooth) {
+  // 40 cartas con 17 tierras, como un mazo de Limitado
+  const deck = { main: [{ id: 'mtn', n: 17 }, { id: 'bear', n: 13 }, { id: 'bolt', n: 10 }] };
+  return createGame({ settings: { life: 20, smooth }, seats: [{ id: 'a', name: 'A', deck }], getDef: (id) => D[id], rng });
+}
+
+test('mano suavizada: activada por defecto y avisada en el registro', () => {
+  const st = game();
+  assert.equal(st.settings.smooth, true);
+  assert.ok(st.log.some((e) => /Mano suavizada/.test(e.m)));
+  const off = limitedGame(false);
+  assert.ok(!off.log.some((e) => /Mano suavizada/.test(e.m)));
+});
+
+test('mano suavizada: menos manos sin tierras o solo con tierras', () => {
+  const N = 3000;
+  const bad = { true: 0, false: 0 };
+  for (const smooth of [true, false]) {
+    for (let k = 0; k < N; k++) {
+      const n = landsInHand(limitedGame(smooth), 'a');
+      if (n <= 1 || n >= 6) bad[smooth]++;
+    }
+  }
+  // Al azar sale una mano de 0-1 o 6-7 tierras ~14 % de las veces; suavizada, mucho menos
+  assert.ok(bad.false / N > 0.08, `al azar: ${bad.false}`);
+  assert.ok(bad.true / N < 0.02, `suavizada: ${bad.true}`);
+});
+
+test('mano suavizada: también en el mulligan y sin perder cartas', () => {
+  let bad = 0;
+  for (let k = 0; k < 500; k++) {
+    const st = limitedGame(true);
+    ok(apply(st, 'a', { type: 'mulligan' }, mkctx()));
+    const z = st.zones.a;
+    assert.equal(z.hand.length, 7);
+    assert.equal(z.hand.length + z.library.length, 40);
+    assert.equal(new Set([...z.hand, ...z.library]).size, 40);
+    const n = landsInHand(st, 'a');
+    if (n <= 1 || n >= 6) bad++;
+  }
+  assert.ok(bad / 500 < 0.03, `mulligans malos: ${bad}`);
+});

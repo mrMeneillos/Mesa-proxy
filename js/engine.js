@@ -38,7 +38,7 @@ const MOVABLE = new Set(['library', 'hand', 'battlefield', 'graveyard', 'exile',
 export function createGame({ settings, seats, getDef, rng }) {
   const st = {
     v: 1,
-    settings: { life: 20, autoDraw: true, ...settings },
+    settings: { life: 20, autoDraw: true, smooth: true, ...settings },
     players: [],
     cards: {},
     zones: {},
@@ -75,14 +75,37 @@ export function createGame({ settings, seats, getDef, rng }) {
       if (!getDef(id)) continue;
       for (let i = 0; i < n; i++) z.library.push(mk(st, id, s.id, 'library').iid);
     }
-    shuf(z.library, rng);
+    shuffleForHand(st, s.id, getDef, rng);
   }
   const first = st.players[Math.floor(rng() * st.players.length)].id;
   st.turn = { n: 1, active: first, first, phase: 1, prio: null, passed: [] };
   for (const p of st.players) drawN(st, p.id, 7);
   log(st, `Empieza la partida. Empieza ${pname(st, first)}.`, { k: 'turn' });
+  if (st.settings.smooth) log(st, `Mano suavizada activada (como en MTG Arena): la mano inicial y cada mulligan se eligen entre ${SMOOTH_TRIES} barajados.`);
   log(st, 'Cada jugador roba 7 cartas. Haz mulligan o quédate la mano.');
   return st;
+}
+
+// Mano suavizada, como en las partidas al mejor de uno de MTG Arena: se baraja varias veces
+// y se queda el orden cuyas 7 primeras cartas tienen la proporción de tierras más parecida
+// a la del mazo. Así casi no salen manos sin tierras o solo con tierras.
+// Solo se ejecuta en el anfitrión y no cambia qué cartas hay en la biblioteca, solo su orden.
+export const SMOOTH_TRIES = 3;
+function shuffleForHand(st, pid, getDef, rng) {
+  const lib = st.zones[pid].library;
+  shuf(lib, rng);
+  if (!st.settings.smooth || lib.length <= 7) return;
+  const land = (iid) => isLand(getDef(st.cards[iid].def));
+  const want = (7 * lib.filter(land).length) / lib.length; // tierras esperadas en 7 cartas
+  const off = () => Math.abs(lib.slice(0, 7).filter(land).length - want);
+  let best = [...lib];
+  let bestOff = off();
+  for (let t = 1; t < SMOOTH_TRIES && bestOff >= 0.5; t++) {
+    shuf(lib, rng);
+    const o = off();
+    if (o < bestOff) [best, bestOff] = [[...lib], o];
+  }
+  lib.splice(0, lib.length, ...best);
 }
 
 function mk(st, def, owner, z) {
@@ -425,7 +448,7 @@ const ACTIONS = {
     if (P.kept) return err('Ya te has quedado la mano');
     const z = st.zones[P.id];
     for (const iid of [...z.hand]) moveTo(st, st.cards[iid], 'library', ctx);
-    shuf(z.library, ctx.rng);
+    shuffleForHand(st, P.id, ctx.getDef, ctx.rng);
     drawN(st, P.id, 7);
     P.mull++;
     log(st, `${P.name} hace mulligan (${P.mull}).`, { by: P.id });

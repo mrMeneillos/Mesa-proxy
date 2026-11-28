@@ -57,12 +57,12 @@ function newLogToasts(v) {
   if (fresh.some((e) => e.k === 'reveal' && !mine(e)) && v.reveal) openSheet('reveal', { n: v.reveal.n });
 }
 
-export function hostRoom({ name, format, life, deckId, solo }) {
+export function hostRoom({ name, format, life, smooth = true, deckId, solo }) {
   const me = { name, ...deckPayload(deckId) };
   if (!me.deck?.main?.length) return toast('Elige un mazo con cartas', 'err');
   if (!solo && !window.Peer) return toast('No se ha cargado la librería de conexión (PeerJS).', 'err');
   leaveRoom(true);
-  const room = new HostRoom({ code: solo ? 'SOLO' : roomCode(), me, settings: { format, life, max: 8 }, offline: !!solo });
+  const room = new HostRoom({ code: solo ? 'SOLO' : roomCode(), me, settings: { format, life, smooth, max: 8 }, offline: !!solo });
   attach(room);
   if (solo) {
     const e = room.startGame();

@@ -60,7 +60,7 @@ class Emitter {
 // ============================ ANFITRIÓN ============================
 
 export class HostRoom extends Emitter {
-  // me: {name, deckName, deck, defs}; settings: {format, life, max}
+  // me: {name, deckName, deck, defs}; settings: {format, life, smooth, max}
   constructor({ code, me, settings, offline = false, restore = null }) {
     super();
     this.isHost = true;
@@ -298,7 +298,7 @@ export class HostRoom extends Emitter {
     if (missing.length) return `Falta el mazo de: ${missing.map((s) => s.name).join(', ')}`;
     const f = FORMATS[this.lobby.settings.format] || FORMATS.casual;
     this.game = createGame({
-      settings: { life: this.lobby.settings.life, format: this.lobby.settings.format, commander: !!f.commander, freeMull: f.freeMull, autoDraw: true },
+      settings: { life: this.lobby.settings.life, format: this.lobby.settings.format, commander: !!f.commander, freeMull: f.freeMull, smooth: this.lobby.settings.smooth !== false, autoDraw: true },
       seats: seats.map((s) => ({ id: s.id, name: s.name, deck: s.deck })),
       getDef: (id) => this.defs.get(id),
       rng,
