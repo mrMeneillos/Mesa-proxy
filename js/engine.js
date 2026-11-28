@@ -5,6 +5,7 @@
 import { shuffle as shuf, clampInt } from './util.js';
 import { typeOf, nameOf, isPermanentType, hasKw, loyaltyOf, isLand, isCreature, ptOf } from './cardinfo.js';
 import { spellEffects, activatedAbilities, describe } from './effects.js';
+import { emptyPool, parseCost, manaCostOf, manaSources, planPayment, allocate, costText, manaOptions, MANA } from './mana.js';
 
 export const PHASES = [
   { k: 'untap', n: 'Enderezar', s: 'enderezar' },
@@ -39,7 +40,7 @@ const MOVABLE = new Set(['library', 'hand', 'battlefield', 'graveyard', 'exile',
 export function createGame({ settings, seats, getDef, rng }) {
   const st = {
     v: 1,
-    settings: { life: 20, autoDraw: true, smooth: true, ...settings },
+    settings: { life: 20, autoDraw: true, smooth: true, mana: true, ...settings },
     players: [],
     cards: {},
     zones: {},
@@ -65,6 +66,7 @@ export function createGame({ settings, seats, getDef, rng }) {
       kept: false,
       out: false,
       lands: 0,
+      pool: emptyPool(), // reserva de maná
     });
     const z = (st.zones[s.id] = { library: [], hand: [], battlefield: [], graveyard: [], exile: [], command: [] });
     let miss = 0; // cartas sin datos (no han llegado por la red o no están en la caché)
@@ -432,6 +434,44 @@ function stateChecks(st, ctx) {
     }
 }
 
+// ---------- maná ----------
+
+const manaOn = (st) => st.settings.mana !== false;
+
+// Paga un coste de maná con la reserva y, si no llega, girando fuentes (como MTG Arena).
+// skip: la carta que se gira como parte del coste (no puede pagarse a sí misma).
+function payMana(st, P, costStr, { x = 0, extra = 0, skip = null } = {}, ctx) {
+  P.pool ||= emptyPool();
+  const cost = parseCost(costStr, clampInt(x, 0, 0, 99), extra);
+  if (!cost.total) return { ok: true, txt: '' };
+  const field = st.zones[P.id].battlefield.map((i) => st.cards[i]);
+  const plan = planPayment(P.pool, manaSources(field, ctx.getDef, P.id, skip), cost);
+  if (!plan.ok) return { ok: false, missing: costText(plan.missing) };
+  const names = [];
+  for (const t of plan.taps) {
+    const c = st.cards[t.iid];
+    c.tapped = true;
+    for (const m of t.bundle) P.pool[m]++;
+    names.push(nameFor(st, c, ctx));
+  }
+  const r = allocate(P.pool, cost);
+  P.pool = r.pool;
+  const life = r.left.phy.length * 2;
+  if (life) P.life -= life;
+  const shown = costStr.replace(/\{X\}/g, `{${cost.xs ? clampInt(x, 0, 0, 99) : 'X'}}`) + (extra ? ` +{${extra}}` : '');
+  return { ok: true, txt: `paga ${shown}${names.length ? ` girando ${names.join(', ')}` : ' con su reserva'}${life ? ` y ${life} vidas` : ''}` };
+}
+
+// Añade maná a la reserva: opt elige entre «{R} or {G}», «cualquier color»...
+function addMana(st, P, manaText, opt) {
+  const opts = manaOptions(manaText);
+  if (!opts.length) return '';
+  const bundle = opts[clampInt(opt, 0, 0, opts.length - 1)];
+  P.pool ||= emptyPool();
+  for (const m of bundle) P.pool[m]++;
+  return bundle.map((m) => `{${m}}`).join('');
+}
+
 const INTERACTIVE = new Set(['scry', 'surveil', 'search']);
 
 function applyFx(st, it, ctx, from = 0) {
@@ -546,6 +586,11 @@ function applyFx(st, it, ctx, from = 0) {
         say(`${cs.length === 1 ? nameFor(st, cs[0], ctx) : cs.length + ' criaturas'} obtiene ${e.p.replace('x', e.x)}/${e.tt.replace('x', e.x)} hasta el final del turno`);
         break;
       }
+      case 'mana': {
+        const got = addMana(st, P, e.mana, 0);
+        if (got) say(`añade ${got} a la reserva de ${P.name}${manaOptions(e.mana).length > 1 ? ' (si querías otro color, cámbialo en tu reserva)' : ''}`);
+        break;
+      }
       case 'mill':
         for (const p of list) {
           const z = st.zones[p.id];
@@ -611,6 +656,8 @@ function newTurn(st, ctx) {
 }
 
 function advance(st, ctx) {
+  // El maná que no se ha usado se pierde al cambiar de paso o de fase
+  for (const p of st.players) p.pool = emptyPool();
   if (st.turn.phase >= PHASES.length - 1) return newTurn(st, ctx);
   st.turn.phase++;
   const k = PHASES[st.turn.phase].k;
@@ -789,6 +836,15 @@ const ACTIONS = {
       return err('Las tierras no se lanzan: usa «Jugar tierra»');
     const from = c.z;
     const owner = player(st, c.owner);
+    const nm0 = nameFor(st, c, ctx);
+    // Coste de maná (más el impuesto de comandante): se paga antes de nada; si no llega, no se lanza
+    let payTxt = '';
+    if (manaOn(st) && !a.free) {
+      const tax = from === 'command' && c.cmd && owner ? (owner.cmdTax[c.iid] || 0) * 2 : 0;
+      const pay = payMana(st, P, manaCostOf(d, c.face), { x: a.x, extra: tax }, ctx);
+      if (!pay.ok) return err(`No tienes maná suficiente para ${nm0}: te falta ${pay.missing}`);
+      payTxt = pay.txt;
+    } else if (manaOn(st)) log(st, `Aviso: ${P.name} lanza ${nm0} sin pagar su coste de maná.`, { k: 'warn', by: P.id });
     // Efectos del hechizo con los objetivos elegidos (antes de ponerlo en la pila: no puede apuntarse a sí mismo)
     const parsed = a.auto === false ? null : spellEffects(d, c.face);
     const bound = parsed && (parsed.fx.length || parsed.rest.length) ? bindFx(st, parsed, a, ctx) : null;
@@ -803,7 +859,7 @@ const ACTIONS = {
       const tax = (owner.cmdTax[c.iid] - 1) * 2;
       extra = tax ? ` desde la zona de mando (impuesto de comandante: +${tax})` : ' desde la zona de mando';
     } else if (from !== 'hand') extra = ` desde ${from === 'library' ? 'la biblioteca' : 'el ' + ZONE_NAMES[from]}`;
-    log(st, `${P.name} lanza ${nameFor(st, c, ctx)}${extra}${it.fxText ? `: ${it.fxText}` : ''}.`, { k: 'stack', by: P.id });
+    log(st, `${P.name} lanza ${nameFor(st, c, ctx)}${extra}${payTxt ? ` (${payTxt})` : ''}${it.fxText ? `: ${it.fxText}` : ''}.`, { k: 'stack', by: P.id });
     afterStackAdd(st, P.id, ctx);
   },
 
@@ -820,6 +876,15 @@ const ACTIONS = {
     const nm = nameFor(st, c, ctx);
     const warns = [];
     const paid = [];
+    // El maná del coste se paga primero: si no llega, no se activa (la propia carta no paga si se gira)
+    if (ab.cost.mana && manaOn(st) && !a.free) {
+      const pay = payMana(st, P, ab.cost.mana, { x: a.x, skip: ab.cost.tap ? c.iid : null }, ctx);
+      if (!pay.ok) return err(`No tienes maná suficiente para activar ${nm}: te falta ${pay.missing}`);
+      paid.push(pay.txt);
+    } else if (ab.cost.mana) {
+      paid.push(`${ab.cost.mana} sin pagar`);
+      if (manaOn(st)) warns.push(`${P.name} activa ${nm} sin pagar su coste de maná`);
+    }
     if (c.ctrl !== P.id) warns.push(`no controlas ${nm}`);
     if (ab.cost.tap) {
       if (c.tapped) warns.push(`${nm} ya estaba girada`);
@@ -851,13 +916,18 @@ const ACTIONS = {
       else delete c.ctr[ab.cost.ctr.k];
       paid.push(`quita ${ab.cost.ctr.n} contador${ab.cost.ctr.n === 1 ? '' : 'es'} ${ab.cost.ctr.k}`);
     }
-    if (ab.cost.mana) paid.push(`paga ${ab.cost.mana}`);
     for (const o of ab.cost.other) paid.push(`(a mano: ${o})`);
     if (ab.sorcery && (st.turn.active !== P.id || st.stack.length)) warns.push('esta habilidad solo se activa como un conjuro');
     for (const w of warns) log(st, `Aviso: ${w}.`, { k: 'warn', by: P.id });
     const costTxt = paid.length ? ` (${paid.join(', ')})` : '';
     if (ab.mana) {
-      log(st, `${P.name} activa ${nm}${costTxt}: ${ab.fx.map((x) => describe(x)).join(', ')}.`, { by: P.id });
+      // Habilidad de maná: no usa la pila; el maná va a la reserva
+      const got = manaOn(st) ? addMana(st, P, ab.fx.find((x) => x.t === 'mana').mana, a.opt) : '';
+      log(st, `${P.name} activa ${nm}${costTxt}: ${got ? `añade ${got}` : ab.fx.filter((x) => x.t === 'mana').map((x) => describe(x)).join(', ')}.`, { by: P.id });
+      if (ab.side) {
+        const sideFx = bindFx(st, { fx: ab.fx.filter((x) => x.t !== 'mana'), rest: ab.rest }, {}, ctx);
+        applyFx(st, { ctrl: P.id, src: c.iid, srcName: nm, fx: sideFx.fx, rest: sideFx.rest }, ctx);
+      }
       if (ab.cost.sacSelf) moveTo(st, c, 'graveyard', ctx);
       return;
     }
@@ -881,6 +951,14 @@ const ACTIONS = {
     st.stack.push({ sid: 's' + st.nid++, kind, src: a.iid || null, srcName: srcName || 'efecto', ctrl: P.id, text });
     log(st, `${P.name} pone en la pila ${kind === 'trigger' ? 'un disparo' : 'una habilidad'} de ${srcName || 'un efecto'}: ${short(text)}`, { k: 'stack', by: P.id });
     afterStackAdd(st, P.id, ctx);
+  },
+
+  // Corregir la reserva de maná a mano (+1 / -1 de un color)
+  pool(st, P, a) {
+    if (!MANA.includes(a.c)) return err('Color no válido');
+    P.pool ||= emptyPool();
+    P.pool[a.c] = Math.max(0, P.pool[a.c] + clampInt(a.d, 0, -20, 20));
+    log(st, `${P.name} ajusta su reserva: {${a.c}} = ${P.pool[a.c]}.`, { by: P.id, merge: `pool:${P.id}:${a.c}`, d: 0, fmt: () => `${P.name} ajusta su reserva: {${a.c}} = ${P.pool[a.c]}.` });
   },
 
   pass(st, P, a, ctx) {

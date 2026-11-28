@@ -208,7 +208,7 @@ const PATTERNS = [
   },
   { re: /\bsearch your library for [^.]*\.?/g, make: () => ({ t: 'search' }) },
   {
-    re: /\badd ((?:\{[^}]+\})+|one mana of any color|two mana of any one color|three mana of any one color|x mana of any one color|one mana of any type [^.]*)/g,
+    re: /\badd ((?:\{[^}]+\})+(?:(?:,| or|, or) (?:\{[^}]+\})+)*|one mana of any color(?: in your commander's color identity)?|two mana of any one color|three mana of any one color|x mana of any one color|one mana of any type [^.]*)/g,
     make: (m, orig) => ({ t: 'mana', mana: orig.slice(m.index + 4, m.index + m[0].length) }),
   },
 ];
@@ -290,14 +290,22 @@ export function spellEffects(d, i = 0) {
 // Habilidades activadas («coste: efecto») de una cara, en el mismo orden siempre (el índice las identifica)
 export function activatedAbilities(d, i = 0) {
   const out = [];
+  // Las tierras con tipos básicos (Mountain, Forest...) dan maná aunque su texto solo lo recuerde entre paréntesis
+  const basics = basicLandMana(d, i);
+  if (basics.length) {
+    const mana = basics.map((c) => `{${c}}`).join(' or ');
+    out.push({ text: `{T}: Add ${mana}.`, costText: '{T}', effText: `Add ${mana}.`, cost: parseCost('{T}'), mana: true, side: false, sorcery: false, fx: [{ t: 'mana', mana }], rest: [], modal: false, intrinsic: true });
+  }
   for (const line of normText(d, i).split('\n')) {
     const m = line.match(/^([^:"]{1,90}):\s+(.+)$/);
     if (!m) continue;
     const cost = parseCost(m[1]);
     if (!cost) continue;
     const eff = parseEffects(m[2]);
-    const mana = eff.fx.length > 0 && eff.fx.every((e) => e.t === 'mana');
-    out.push({ text: line, costText: m[1], effText: m[2], cost, mana, sorcery: /activate only as a sorcery/i.test(m[2]), ...eff });
+    // Habilidad de maná: añade maná y no tiene objetivos (no usa la pila). side: además hace otra cosa
+    const mana = eff.fx.some((e) => e.t === 'mana') && !eff.fx.some((e) => e.tg);
+    const side = mana && (eff.fx.some((e) => e.t !== 'mana') || eff.rest.length > 0);
+    out.push({ text: line, costText: m[1], effText: m[2], cost, mana, side, sorcery: /activate only as a sorcery/i.test(m[2]), ...eff });
   }
   return out;
 }
@@ -330,6 +338,17 @@ function parseCost(raw) {
     else return null; // no parece un coste («Equip», texto entre comillas...)
   }
   return cost;
+}
+
+const BASIC_MANA = { Plains: 'W', Island: 'U', Swamp: 'B', Mountain: 'R', Forest: 'G' };
+// Maná que da una tierra por sus tipos básicos: «Land — Mountain Forest» → ['R', 'G']
+export function basicLandMana(d, i = 0) {
+  const t = typeOf(d, i);
+  if (!/\bLand\b/.test(t)) return [];
+  const sub = t.split('—')[1] || '';
+  return Object.entries(BASIC_MANA)
+    .filter(([k]) => new RegExp(`\\b${k}\\b`).test(sub))
+    .map(([, v]) => v);
 }
 
 // ¿Pide este efecto elegir un objetivo?

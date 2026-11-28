@@ -24,7 +24,8 @@ La **fase 5** (asistente de reglas) está empezada:
 - Al lanzar un hechizo o activar una habilidad se eligen los objetivos (y X) en una hoja que muestra qué va a pasar. Se puede lanzar sin efectos automáticos.
 - Cada permanente muestra botones con sus habilidades activadas, que pagan los costes que la app entiende: girar, lealtad, sacrificarlo, vidas y contadores.
 - Con la prioridad, el botón **Responder** muestra a qué respondes y lo que puedes lanzar o activar en ese momento.
-- Las reglas se avisan, no se bloquean: lo que la app no entiende se indica para hacerlo a mano. El maná todavía no se controla.
+- **Maná**: cada jugador tiene una reserva. Las tierras (por su tipo básico) y los permanentes que dicen «Add…» son fuentes de maná: tocar una tierra la gira y añade su maná. Al lanzar o activar, la app paga con la reserva y gira las fuentes que hagan falta (como MTG Arena). Si no llega, no deja lanzar, aunque siempre se puede «lanzar igualmente» avisando a todos. Las cartas que no puedes pagar salen apagadas en la mano y la reserva se vacía al cambiar de paso. Se puede desactivar al crear la sala («Comprobar el maná»).
+- Las reglas se avisan, no se bloquean: lo que la app no entiende se indica para hacerlo a mano.
 
 ## Cómo funciona la conexión
 
@@ -81,6 +82,7 @@ js/
   wire.js       troceado de los mensajes grandes (PeerJS no admite mensajes JSON de 16 KB o más)
   cardinfo.js   ayudas para leer cartas (tipo, fuerza/resistencia, habilidades)
   effects.js    lector de efectos: convierte el texto de reglas en efectos que aplica el motor
+  mana.js       maná: costes, fuentes de maná, reserva y cómo pagar un coste
   ui/           pantallas (inicio, mazos, buscador, sala, partida) y componentes
 data/precons.json                          listas de los mazos precon
 tools/precons.py                           genera data/precons.json

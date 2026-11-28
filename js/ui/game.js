@@ -7,6 +7,7 @@ import { imgOf, nameOf, face, boardRow, ptOf, isLand, isCreature, hasKw, ability
 import { S, SCREENS, SHEETS, A, go, render, renderSheet, toast, openSheet, closeSheet, topSheet, ask, confirmDlg, icon, symText } from './core.js';
 import { leaveRoom } from './room.js';
 import { spellEffects, activatedAbilities, describe, matchTarget, xHint } from '../effects.js';
+import { MANA, parseCost, manaCostOf, manaSources, planPayment, costText, manaOptions, potential, poolSize } from '../mana.js';
 
 const R = () => S.room;
 const V = () => S.room?.view;
@@ -158,13 +159,38 @@ function handHtml() {
   const v = V();
   const z = v.zones[v.me];
   if (!z.hand.length) return '<p class="hand-empty">Mano vacía</p>';
+  const srcs = manaOn() ? mySources() : null;
   return z.hand
     .map((i) => {
       const c = v.cards[i];
       if (!c) return '';
-      return `<button class="hcard" data-a="cardMenu" data-i="${esc(i)}">${cardFace(c)}</button>`;
+      const d = def(c.def);
+      // Apagada si no la puedes pagar ahora con tu reserva y tus fuentes sin girar
+      const cant = srcs && d && !isLand(d, c.face) && !canPay(manaCostOf(d, c.face), srcs).ok;
+      return `<button class="hcard ${cant ? 'cant' : ''}" data-a="cardMenu" data-i="${esc(i)}">${cardFace(c)}</button>`;
     })
     .join('');
+}
+
+// ---------- maná ----------
+const manaOn = () => V()?.settings.mana !== false;
+// Fuentes de maná sin girar del jugador (skip: carta que se gira como parte del coste)
+function mySources(skip = null) {
+  const v = V();
+  return manaSources(v.zones[v.me].battlefield.map((i) => v.cards[i]), def, v.me, skip);
+}
+function canPay(costStr, srcs = mySources(), x = 0, extra = 0) {
+  return planPayment(me()?.pool || {}, srcs, parseCost(costStr, x, extra));
+}
+function manaBarHtml() {
+  const v = V();
+  if (!manaOn() || S.viewPid !== v.me) return '';
+  const pool = me()?.pool || {};
+  const pot = potential(mySources());
+  const chips = MANA.filter((c) => pool[c])
+    .map((c) => `${symText(`{${c}}`)}${pool[c] > 1 ? `<b>×${pool[c]}</b>` : ''}`)
+    .join(' ');
+  return `<button class="manabar" data-a="manaSheet"><span>${chips ? `Reserva: ${chips}` : 'Reserva vacía'}</span><small>${pot ? `${pot} más sin girar` : 'sin fuentes de maná libres'}</small></button>`;
 }
 
 function zonesHtml(pid) {
@@ -212,6 +238,7 @@ SCREENS.game = {
         ${boardHtml(S.viewPid)}
       </section>
       <div class="zones">${zonesHtml(S.viewPid)}</div>
+      ${manaBarHtml()}
       <div class="hand" data-keep="hand">${handHtml()}</div>
       <footer class="g-bar">${barHtml()}</footer>
     </div>`;
@@ -271,13 +298,17 @@ A.gLeave = async () => {
   if (await leaveRoom()) go('home');
 };
 
-// Toque rápido en tus tierras: gira una (o endereza una si están todas giradas)
+// Toque rápido en tus tierras: gira una para añadir su maná (o endereza una si están todas giradas)
 A.landTap = (ds) => {
   const v = V();
   const ids = (ds.ids || ds.i).split(',');
   const cs = ids.map((i) => v.cards[i]).filter(Boolean);
   const target = cs.find((c) => !c.tapped) || cs[0];
-  if (target) act({ type: 'tap', iid: target.iid });
+  if (!target) return;
+  const d = def(target.def);
+  const n = !target.tapped && manaOn() && d && !target.down ? activatedAbilities(d, target.face).findIndex((ab) => ab.mana && ab.cost.tap && !ab.cost.mana && !ab.side) : -1;
+  if (n >= 0) return activateFlow(target.iid, n);
+  act({ type: 'tap', iid: target.iid });
 };
 
 // ---------- hoja de carta ----------
@@ -334,7 +365,8 @@ SHEETS.gcard = {
       mv('library', 'Arriba de la biblioteca', { pos: 'top' });
       mv('library', 'Fondo de la biblioteca', { pos: 'bottom' });
     } else if (z === 'battlefield') {
-      acts.push(B(c.tapped ? 'Enderezar' : 'Girar', 'gTap', {}, 'primary'));
+      const manaAb = abs.some((ab) => ab.mana);
+      acts.push(B(c.tapped ? 'Enderezar' : manaAb && manaOn() ? 'Girar (sin añadir maná)' : 'Girar', 'gTap', {}, manaAb && !c.tapped ? '' : 'primary'));
       if (mine && isCreature(d, c.face) && !c.down) {
         if (combat || c.att) acts.push(B(c.att ? 'Retirar del ataque' : 'Atacar', 'gAttack', {}, c.att ? '' : 'warn'));
         if (combat || c.blk) acts.push(B(c.blk ? 'No bloquear' : 'Bloquear', 'gBlock'));
@@ -400,17 +432,70 @@ const doClose = (a) => {
 };
 A.gTap = (ds) => doClose({ type: 'tap', iid: curIid(ds) });
 A.gPlay = (ds) => doClose({ type: 'play', iid: curIid(ds) });
-A.gCast = (ds) => {
+A.gCast = (ds) => castFlow(curIid(ds));
+
+// Lanzar: primero se comprueba el maná; después, si hay efectos, se eligen objetivos (y X)
+async function castFlow(iid, { free = false } = {}) {
   const v = V();
-  const iid = curIid(ds);
   const c = v.cards[iid];
   const d = c && def(c.def);
-  const parsed = d && !c.down ? spellEffects(d, c.face) : null;
+  if (!c || !d) return doClose({ type: 'cast', iid });
+  const cost = manaCostOf(d, c.face);
+  const tax = c.z === 'command' && c.cmd ? (pl(c.owner)?.cmdTax?.[iid] || 0) * 2 : 0;
+  const hasX = /\{X\}/.test(cost);
+  let payTxt = '';
+  if (manaOn() && !free) {
+    const plan = canPay(cost, mySources(), 0, tax);
+    if (!plan.ok) return openSheet('nomana', { kind: 'cast', iid, name: nameOf(d, c.face), cost: cost + (tax ? ` +{${tax}}` : ''), missing: costText(plan.missing) });
+    payTxt = payPreview(plan);
+  }
+  const parsed = !c.down ? spellEffects(d, c.face) : null;
   if (v.stack.length && v.turn.prio !== v.me) toast('No tienes la prioridad, pero se añade a la pila igualmente', 'warn');
-  // Si la app entiende algún efecto, se abre la hoja para elegir objetivos (y X)
-  if (parsed?.fx.length) return openFx({ mode: 'cast', iid, parsed, d, c });
-  doClose({ type: 'cast', iid });
+  if (parsed?.fx.length) return openFx({ mode: 'cast', iid, parsed, d, c, free, costX: hasX, cost: cost + (tax ? ` +{${tax}}` : ''), payTxt });
+  let x;
+  if (hasX) {
+    const r = await ask({ title: `Valor de X para ${nameOf(d, c.face)}`, fields: [{ k: 'x', label: 'X', type: 'number', value: 0 }] });
+    if (!r) return;
+    x = parseInt(r.x, 10) || 0;
+  }
+  doClose({ type: 'cast', iid, free, x });
+}
+
+// «Se paga girando Mountain, Taiga» / «Se paga con tu reserva»
+function payPreview(plan) {
+  if (!plan.taps.length) return 'Se paga con tu reserva.';
+  const v = V();
+  const names = plan.taps.map((t) => nameOf(def(v.cards[t.iid]?.def), 0));
+  return `Se paga girando ${names.join(', ')}${plan.life ? ` y ${plan.life} vidas` : ''}.`;
+}
+
+// No llega el maná: se explica qué falta y se deja lanzar igualmente (avisando a todos)
+SHEETS.nomana = {
+  title: () => 'No tienes maná suficiente',
+  html: (sh) => `<div class="nomana"><p>${esc(sh.kind === 'cast' ? 'Lanzar' : 'Activar')} <b>${esc(sh.name)}</b> cuesta ${symText(sh.cost)}.</p>
+    <p>Te falta: ${symText(sh.missing)}</p>
+    <p class="hint">Cuenta tu reserva y las tierras y fuentes de maná sin girar. Las criaturas con mareo de invocación no pueden girarse para dar maná.</p>
+    <div class="actions"><button class="btn primary block" data-a="sheetClose">Entendido</button>
+    <button class="btn block" data-a="nmGo">${sh.kind === 'cast' ? 'Lanzar' : 'Activar'} igualmente (se avisa a todos)</button></div></div>`,
 };
+A.nmGo = () => {
+  const sh = topSheet();
+  closeSheet(true);
+  if (sh.kind === 'cast') castFlow(sh.iid, { free: true });
+  else activateFlow(sh.iid, sh.n, { free: true });
+};
+
+// Reserva de maná: ver y corregir a mano
+A.manaSheet = () => openSheet('pool');
+SHEETS.pool = {
+  title: () => 'Tu reserva de maná',
+  html() {
+    const pool = me()?.pool || {};
+    return `<p class="hint">El maná se añade al girar tus tierras y fuentes, y se gasta al pagar. Lo que no uses se pierde al cambiar de paso o de fase. Aquí puedes corregirlo a mano.</p>
+      <ul class="poolrows">${MANA.map((c) => `<li>${symText(`{${c}}`)}<b>${pool[c] || 0}</b><button class="btn small" data-a="poolAdj" data-c="${c}" data-d="-1" aria-label="Quitar">−</button><button class="btn small" data-a="poolAdj" data-c="${c}" data-d="1" aria-label="Añadir">+</button></li>`).join('')}</ul>`;
+  },
+};
+A.poolAdj = (ds) => act({ type: 'pool', c: ds.c, d: parseInt(ds.d, 10) });
 A.gAttack = (ds) => doClose({ type: 'attack', iid: curIid(ds) });
 A.gBlock = (ds) => doClose({ type: 'block', iid: curIid(ds) });
 A.gFlip = (ds) => {
@@ -557,7 +642,7 @@ function tokenDefs(d, fx) {
   return out;
 }
 
-function openFx({ mode, iid, idx, parsed, d, c }) {
+function openFx({ mode, iid, idx, parsed, d, c, free = false, costX = false, cost = '', payTxt = '', opt }) {
   closeSheet(true);
   const fx = parsed.fx;
   const type = xHint(face(d, c.face)?.oracle_text || d.oracle_text);
@@ -575,10 +660,12 @@ function openFx({ mode, iid, idx, parsed, d, c }) {
     fx,
     rest: parsed.rest,
     modal: parsed.modal,
-    costText: parsed.costText ? parsed.costText.replace(/~/g, nameOf(d, c.face)) : '',
+    costText: cost || (parsed.costText ? parsed.costText.replace(/~/g, nameOf(d, c.face)) : ''),
+    payTxt,
+    free,
     on: fx.map(() => !parsed.modal),
     tg: fx.map((e) => (e.tg ? defaultTarget(e.tg) : null)),
-    needX: needsX(parsed),
+    needX: needsX(parsed) || costX,
     x,
     xType: type,
     tokDefs: tokenDefs(d, fx),
@@ -613,7 +700,7 @@ SHEETS.fx = {
       })
       .join('');
     const prio = v.stack.length && v.turn.prio !== v.me ? '<p class="hint warn-t">No tienes la prioridad: se añadirá a la pila igualmente.</p>' : '';
-    return `${sh.costText ? `<p class="hint">Coste: ${symText(sh.costText)}</p>` : ''}${prio}
+    return `${sh.costText ? `<p class="hint">Coste: ${symText(sh.costText)}${sh.payTxt ? ` · ${esc(sh.payTxt)}` : ''}${sh.free ? ' · <span class="warn-t">sin pagar el maná</span>' : ''}</p>` : ''}${prio}
       ${sh.modal ? '<p class="hint">Elige el modo: marca solo lo que vayas a usar.</p>' : ''}
       <ul class="fxl">${items}</ul>
       ${sh.needX ? `<label class="field"><span>Valor de X${sh.xType ? ` (controlas ${sh.x} ${esc(sh.xType)})` : ''}</span><input type="number" inputmode="numeric" min="0" max="99" value="${esc(sh.x)}" data-in="fxX"></label>` : ''}
@@ -638,8 +725,10 @@ A.fxX = (val) => {
 A.fxGo = (ds) => {
   const sh = topSheet();
   const a = sh.mode === 'cast' ? { type: 'cast', iid: sh.iid } : { type: 'activate', iid: sh.iid, idx: sh.idx };
+  if (sh.free) a.free = true;
   if (ds.manual) {
     a.auto = false;
+    if (sh.needX) a.x = parseInt(sh.x, 10) || 0;
     return doClose(a);
   }
   if (sh.modal && !sh.on.some(Boolean)) return toast('Marca el modo que vas a usar', 'err');
@@ -656,14 +745,33 @@ A.fxGo = (ds) => {
 };
 
 // Activar una habilidad: directa si no hay nada que elegir; si no, con la hoja de objetivos
-function activateFlow(iid, n) {
+function activateFlow(iid, n, { free = false } = {}) {
   const c = V()?.cards[iid];
   const d = c && def(c.def);
   const ab = d && activatedAbilities(d, c.face)[n];
   if (!ab) return toast('Esa habilidad ya no está', 'err');
-  if (ab.mana || !(ab.fx.some((e) => e.tg) || needsX(ab) || ab.modal)) return doClose({ type: 'activate', iid, idx: n, tokDefs: tokenDefs(d, ab.fx) });
-  openFx({ mode: 'act', iid, idx: n, parsed: ab, d, c });
+  // Coste de maná de la habilidad: si no llega, se avisa (la propia carta no cuenta si se gira)
+  if (ab.cost.mana && manaOn() && !free) {
+    const plan = canPay(ab.cost.mana, mySources(ab.cost.tap ? iid : null));
+    if (!plan.ok) return openSheet('nomana', { kind: 'act', iid, n, name: nameOf(d, c.face), cost: ab.cost.mana, missing: costText(plan.missing) });
+  }
+  if (ab.mana) {
+    // Si da a elegir (tierra doble, «cualquier color»), se pregunta el color
+    const opts = manaOptions(ab.fx.find((e) => e.t === 'mana').mana);
+    if (opts.length > 1 && manaOn()) return openSheet('manaPick', { iid, n, name: nameOf(d, c.face), opts, free });
+    return doClose({ type: 'activate', iid, idx: n, free });
+  }
+  if (!(ab.fx.some((e) => e.tg) || needsX(ab) || ab.modal)) return doClose({ type: 'activate', iid, idx: n, free, tokDefs: tokenDefs(d, ab.fx) });
+  openFx({ mode: 'act', iid, idx: n, parsed: ab, d, c, free });
 }
+SHEETS.manaPick = {
+  title: (sh) => `${sh.name}: ¿qué maná añades?`,
+  html: (sh) => `<div class="actions inline manapick">${sh.opts.map((b, i) => B(symText(b.map((m) => `{${m}}`).join('')), 'manaOpt', { o: i }, 'big')).join('')}</div>`,
+};
+A.manaOpt = (ds) => {
+  const sh = topSheet();
+  doClose({ type: 'activate', iid: sh.iid, idx: sh.n, opt: parseInt(ds.o, 10), free: sh.free });
+};
 A.gAct = (ds) => activateFlow(topSheet().iid, parseInt(ds.n, 10));
 
 // Responder: lo que puedes lanzar o activar ahora, con lo que hay arriba de la pila a la vista
@@ -691,10 +799,12 @@ SHEETS.respond = {
       if (!d || c.down) continue;
       activatedAbilities(d, c.face).forEach((ab, n) => !ab.mana && abil.push({ c, d, ab, n }));
     }
+    const srcs = manaOn() ? mySources() : null;
     const card = (c) => {
       const d = def(c.def);
       const src = imgOf(d, c.face, 'small');
-      return `<button class="gcard" data-a="respCast" data-i="${esc(c.iid)}">${src ? `<img src="${esc(src)}" alt="${esc(nameOf(d, c.face))}" loading="lazy">` : ''}<span>${esc(nameOf(d, c.face))}</span></button>`;
+      const cant = srcs && !canPay(manaCostOf(d, c.face), srcs).ok;
+      return `<button class="gcard ${cant ? 'cant' : ''}" data-a="respCast" data-i="${esc(c.iid)}">${src ? `<img src="${esc(src)}" alt="${esc(nameOf(d, c.face))}" loading="lazy">` : ''}<span>${esc(nameOf(d, c.face))}</span></button>`;
     };
     return `${topTxt}
       <h4 class="grp">Puedes lanzar ahora</h4>

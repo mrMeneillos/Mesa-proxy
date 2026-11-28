@@ -17,7 +17,7 @@ const mkctx = (host = 'a') => ({ getDef: (id) => D[id], addDef: (d) => (D[d.id] 
 function game(players = 2) {
   const deck = { main: [{ id: 'bolt', n: 10 }, { id: 'bear', n: 10 }, { id: 'mtn', n: 20 }, { id: 'angel', n: 2 }, { id: 'jace', n: 1 }], commanders: ['krenko'] };
   const seats = ['a', 'b', 'c', 'd'].slice(0, players).map((id) => ({ id, name: id.toUpperCase(), deck }));
-  return createGame({ settings: { life: 20 }, seats, getDef: (id) => D[id], rng });
+  return createGame({ settings: { life: 20, mana: false }, seats, getDef: (id) => D[id], rng });
 }
 const find = (st, pid, zone, def) => st.zones[pid][zone].find((i) => st.cards[i].def === def);
 const any = (st, pid, def) => [...st.zones[pid].library, ...st.zones[pid].hand].find((i) => st.cards[i].def === def);

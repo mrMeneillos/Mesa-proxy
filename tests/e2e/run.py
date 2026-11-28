@@ -81,11 +81,19 @@ def cast_something(p, is_ana):
         p.get_by_role('button', name='Mando').click()
         p.locator('#sheet .gcard').first.click()
         sheet_btn(p, 'Lanzar')
+        pay_or_skip(p)
         return
     p.locator('.hcard img:not([alt="Mountain"]):not([alt="Island"])').first.click()
     sheet_btn(p, 'Lanzar')
-    # si la app entiende sus efectos se abre la hoja de objetivos: se lanza sin efectos para no cambiar las vidas
+    pay_or_skip(p)
+
+
+def pay_or_skip(p):
+    """Tras pulsar «Lanzar»: si no hay maná, se lanza igualmente; si hay efectos, se lanza sin ellos (no cambia las vidas)."""
     time.sleep(0.3)
+    if p.locator('#sheet .nomana').count():
+        sheet_btn(p, 'Lanzar igualmente (se avisa a todos)')
+        time.sleep(0.3)
     if p.locator('#sheet .fxl').count():
         sheet_btn(p, 'Lanzar sin efectos automáticos')
 
@@ -213,7 +221,7 @@ with sync_playwright() as pw:
     a.locator('.zone.lib').click()
     sheet_btn(a, 'Buscar una carta')
     a.wait_for_selector('#libGrid')
-    for nm in ['Mountain', 'Llanowar Elves', 'Jace Beleren', 'Raise the Alarm', 'Krenko']:
+    for nm in ['Mountain', 'Llanowar Elves', 'Jace Beleren', 'Raise the Alarm', 'Krenko', 'Lightning Bolt']:
         loc = a.locator('#libGrid .gcard', has_text=nm)
         if loc.count():
             loc.first.click()
@@ -225,14 +233,32 @@ with sync_playwright() as pw:
     a.locator('.hcard img[alt="Mountain"]').first.click()
     sheet_btn(a, 'Jugar tierra')
     time.sleep(0.2)
-    # lanzar elfos -> en solitario se resuelve al momento
+    # maná: con una Montaña se puede lanzar Rayo (la app la gira para pagar), pero no los elfos ({G})
+    assert 'cant' in a.locator('.hcard:has(img[alt="Llanowar Elves"])').first.get_attribute('class')
+    assert 'cant' not in a.locator('.hcard:has(img[alt="Lightning Bolt"])').first.get_attribute('class')
+    assert '1 más sin girar' in a.inner_text('.manabar'), a.inner_text('.manabar')
+    a.locator('.hcard img[alt="Lightning Bolt"]').first.click()
+    sheet_btn(a, 'Lanzar')
+    a.wait_for_selector('#sheet .fxl')
+    assert 'girando Mountain' in a.inner_text('#sheet'), a.inner_text('#sheet')
+    a.locator('#sheet .tgc', has_text='Tú').click()
+    sheet_btn(a, 'Lanzar')
+    time.sleep(0.4)
+    assert a.locator('.board .slot.tapped img[alt="Mountain"]').count() == 1
+    assert '17' in a.inner_text('.players'), a.inner_text('.players')
+    # lanzar elfos sin maná: lo explica y deja lanzar igualmente (en solitario se resuelve al momento)
     a.locator('.hcard img[alt="Llanowar Elves"]').first.click()
     sheet_btn(a, 'Lanzar')
-    time.sleep(0.2)
+    a.wait_for_selector('#sheet .nomana')
+    assert 'Te falta' in a.inner_text('#sheet .nomana')
+    shot(a, '05a-nomana')
+    sheet_btn(a, 'Lanzar igualmente (se avisa a todos)')
+    time.sleep(0.3)
     assert a.locator('.board img[alt="Llanowar Elves"]').count() == 1
     # planeswalker con lealtad
     a.locator('.hcard img[alt="Jace Beleren"]').first.click()
     sheet_btn(a, 'Lanzar')
+    pay_or_skip(a)
     time.sleep(0.2)
     assert a.locator('.board .ctr.loy').inner_text() == '3'
     # habilidades de la carta: los elfos añaden maná (se giran) y Jace +2 hace robar a todos
@@ -242,6 +268,8 @@ with sync_playwright() as pw:
     a.locator('#sheet .btn', has_text='Añade').first.click()
     time.sleep(0.3)
     assert a.locator('.board .slot.tapped img[alt="Llanowar Elves"]').count() == 1
+    assert 'Reserva:' in a.inner_text('.manabar')  # el {G} de los elfos
+    shot(a, '05e-manabar')
     n_hand = a.locator('.hand .hcard').count()
     a.locator('.board img[alt="Jace Beleren"]').first.click()
     a.locator('#sheet .btn', has_text='Cada jugador roba').first.click()
@@ -251,6 +279,8 @@ with sync_playwright() as pw:
     # fichas de Raise the Alarm: la app lee el efecto y las crea al resolverse
     a.locator('.hcard img[alt="Raise the Alarm"]').first.click()
     sheet_btn(a, 'Lanzar')
+    a.wait_for_selector('#sheet .nomana')  # cuesta {1}{W} y no hay llanuras
+    sheet_btn(a, 'Lanzar igualmente (se avisa a todos)')
     a.wait_for_selector('#sheet .fxl')
     assert 'Crea 2 fichas de Soldier' in a.inner_text('#sheet .fxl'), a.inner_text('#sheet')
     shot(a, '05d-cast-fx')
@@ -299,10 +329,14 @@ with sync_playwright() as pw:
     a.locator('#sheet .sheet-h [data-a=sheetClose]').first.click()
     a.locator('#sheet .sheet-h [data-a=sheetClose]').first.click()
     assert a.locator('.board .pt').first.inner_text() == '3/3'
-    # girar tierra con toque rápido
+    # toque rápido en la tierra: está girada (pagó el Rayo) y se endereza; otro toque la gira y da su maná
+    a.locator('.brow.lands .cd').first.click()
+    time.sleep(0.2)
+    assert a.locator('.brow.lands .slot.tapped').count() == 0
     a.locator('.brow.lands .cd').first.click()
     time.sleep(0.2)
     assert a.locator('.brow.lands .slot.tapped').count() == 1
+    assert 'Reserva:' in a.inner_text('.manabar')
     shot(a, '07-solo-board')
     # fases y turno
     tap(a, 'Pasar turno')

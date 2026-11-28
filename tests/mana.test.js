@@ -1,0 +1,121 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { parseCost, planPayment, manaSources, manaOptions, emptyPool, costText } from '../js/mana.js';
+import { activatedAbilities } from '../js/effects.js';
+import { createGame, apply } from '../js/engine.js';
+
+const C = (id, name, type_line, oracle_text, mana_cost = '', extra = {}) => ({ id, name, type_line, oracle_text, mana_cost, kw: [], ...extra });
+const D = {
+  mtn: C('mtn', 'Mountain', 'Basic Land — Mountain', '({T}: Add {R}.)'),
+  frst: C('frst', 'Forest', 'Basic Land — Forest', '({T}: Add {G}.)'),
+  taiga: C('taiga', 'Taiga', 'Land — Mountain Forest', '({T}: Add {R} or {G}.)'),
+  ring: C('ring', 'Sol Ring', 'Artifact', '{T}: Add {C}{C}.', '{1}'),
+  pain: C('pain', 'Karplusan Forest', 'Land', '{T}: Add {C}.\n{T}: Add {R} or {G}. Karplusan Forest deals 1 damage to you.'),
+  elves: C('elves', 'Llanowar Elves', 'Creature — Elf Druid', '{T}: Add {G}.', '{G}', { power: '1', toughness: '1' }),
+  bolt: C('bolt', 'Lightning Bolt', 'Instant', 'Lightning Bolt deals 3 damage to any target.', '{R}'),
+  ogre: C('ogre', 'Hill Giant', 'Creature — Giant', '', '{3}{R}', { power: '3', toughness: '3' }),
+  ritual: C('ritual', 'Dark Ritual', 'Instant', 'Add {B}{B}{B}.', '{B}'),
+  stone: C('stone', 'Mind Stone', 'Artifact', '{T}: Add {C}.\n{1}, {T}, Sacrifice this artifact: Draw a card.', '{2}'),
+  fire: C('fire', 'Fireball', 'Sorcery', 'Fireball deals X damage to any target.', '{X}{R}'),
+};
+const get = (id) => D[id];
+
+test('costes: genérico, colores, híbrido, pirexiano, X e impuesto', () => {
+  const c = parseCost('{2}{R}{R}');
+  assert.deepEqual([c.generic, c.need.R, c.total], [2, 2, 4]);
+  assert.equal(parseCost('{X}{R}', 3).generic, 3);
+  assert.equal(parseCost('{2}{G}', 0, 4).generic, 6);
+  assert.deepEqual(parseCost('{R/G}{G/P}{2/W}').hyb, [['R', 'G']]);
+  assert.equal(costText(parseCost('{1}{R}')), '{1}{R}');
+  assert.deepEqual(manaOptions('{R}, {G}, or {W}'), [['R'], ['G'], ['W']]);
+  assert.deepEqual(manaOptions('{C}{C}'), [['C', 'C']]);
+});
+
+test('fuentes: tierras básicas, dobles, mareo y tierras que hacen daño', () => {
+  assert.equal(activatedAbilities(D.mtn)[0].fx[0].mana, '{R}');
+  const field = [
+    { iid: 'a', def: 'mtn', z: 'battlefield', ctrl: 'p' },
+    { iid: 'b', def: 'taiga', z: 'battlefield', ctrl: 'p' },
+    { iid: 'c', def: 'elves', z: 'battlefield', ctrl: 'p', sick: true },
+    { iid: 'd', def: 'pain', z: 'battlefield', ctrl: 'p' },
+    { iid: 'e', def: 'mtn', z: 'battlefield', ctrl: 'p', tapped: true },
+    { iid: 'f', def: 'mtn', z: 'battlefield', ctrl: 'q' },
+  ];
+  const s = manaSources(field, get, 'p');
+  assert.deepEqual(s.map((x) => x.iid), ['a', 'b', 'd']);
+  assert.deepEqual(s.find((x) => x.iid === 'd').opts.map((o) => o.bundle), [['C']]); // la opción que hace daño no se usa sola
+  assert.ok(planPayment(emptyPool(), s, parseCost('{R}{G}{1}')).ok);
+  assert.ok(!planPayment(emptyPool(), s, parseCost('{G}{G}')).ok);
+  assert.ok(planPayment({ ...emptyPool(), G: 1 }, s, parseCost('{G}{G}')).ok);
+  assert.equal(costText(planPayment(emptyPool(), s, parseCost('{5}')).missing), '{2}');
+});
+
+let seed = 3;
+const rng = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+const ctx = { getDef: get, addDef: (d) => (D[d.id] = d), rng, isHost: (p) => p === 'a', connected: () => true };
+const ok = (r) => (assert.ok(r.ok, r.err), r);
+function setup() {
+  const deck = { main: [{ id: 'mtn', n: 30 }] };
+  const st = createGame({ settings: { life: 20 }, seats: [{ id: 'a', name: 'Ana', deck }, { id: 'b', name: 'Luis', deck }], getDef: get, rng });
+  for (const p of ['a', 'b']) ok(apply(st, p, { type: 'keep', bottom: [] }, ctx));
+  return st;
+}
+function give(st, pid, def, zone, extra = {}) {
+  const iid = 'c' + st.nid++;
+  st.cards[iid] = { iid, def, owner: pid, ctrl: pid, z: zone, zp: pid, tapped: false, face: 0, down: false, ctr: {}, tok: false, sick: false, att: false, blk: false, note: '', ...extra };
+  st.zones[pid][zone].push(iid);
+  return iid;
+}
+
+test('motor: sin maná no se lanza; con tierras se gira solo lo necesario', () => {
+  const st = setup();
+  const bolt = give(st, 'a', 'bolt', 'hand');
+  const r = apply(st, 'a', { type: 'cast', iid: bolt, targets: [{ p: 'b' }] }, ctx);
+  assert.equal(r.ok, false);
+  assert.match(r.err, /te falta \{R\}/);
+  const m1 = give(st, 'a', 'mtn', 'battlefield');
+  const m2 = give(st, 'a', 'mtn', 'battlefield');
+  ok(apply(st, 'a', { type: 'cast', iid: bolt, targets: [{ p: 'b' }] }, ctx));
+  assert.equal([m1, m2].filter((i) => st.cards[i].tapped).length, 1);
+  assert.match(st.log.at(-1).m + st.log.at(-2).m, /girando Mountain/);
+});
+
+test('motor: Sol Ring deja maná en la reserva y la reserva se vacía al cambiar de fase', () => {
+  const st = setup();
+  const P = st.players[0];
+  const ring = give(st, 'a', 'ring', 'battlefield');
+  ok(apply(st, 'a', { type: 'activate', iid: ring, idx: 0 }, ctx));
+  assert.equal(P.pool.C, 2);
+  ok(apply(st, 'a', { type: 'cast', iid: give(st, 'a', 'ring', 'hand') }, ctx)); // cuesta {1}: sobra {C}
+  assert.equal(P.pool.C, 1);
+  const act = st.turn.active;
+  for (let k = 0; k < 4 && st.stack.length; k++) ok(apply(st, st.turn.prio, { type: 'pass' }, ctx));
+  ok(apply(st, act, { type: 'next' }, ctx));
+  assert.equal(P.pool.C, 0);
+});
+
+test('motor: elegir color, ritual, X, habilidad con coste y lanzar sin pagar', () => {
+  const st = setup();
+  const P = st.players[0];
+  const taiga = give(st, 'a', 'taiga', 'battlefield');
+  ok(apply(st, 'a', { type: 'activate', iid: taiga, idx: 0, opt: 1 }, ctx));
+  assert.equal(P.pool.G, 1);
+  P.pool.B = 1;
+  ok(apply(st, 'a', { type: 'cast', iid: give(st, 'a', 'ritual', 'hand') }, ctx));
+  for (let k = 0; k < 4 && st.stack.length; k++) ok(apply(st, st.turn.prio, { type: 'pass' }, ctx));
+  assert.equal(P.pool.B, 3);
+  // Bola de fuego con X = 2: {2}{R} → una montaña y dos de la reserva
+  give(st, 'a', 'mtn', 'battlefield');
+  ok(apply(st, 'a', { type: 'cast', iid: give(st, 'a', 'fire', 'hand'), x: 2, targets: [{ p: 'b' }] }, ctx));
+  for (let k = 0; k < 4 && st.stack.length; k++) ok(apply(st, st.turn.prio, { type: 'pass' }, ctx));
+  assert.equal(st.players[1].life, 18);
+  // Piedra mental: {1},{T}, sacrificar → no puede pagarse a sí misma
+  P.pool = emptyPool();
+  const stone = give(st, 'a', 'stone', 'battlefield');
+  assert.equal(apply(st, 'a', { type: 'activate', iid: stone, idx: 1 }, ctx).ok, false);
+  ok(apply(st, 'a', { type: 'activate', iid: stone, idx: 1, free: true }, ctx));
+  assert.ok(st.log.some((e) => e.k === 'warn' && /sin pagar/.test(e.m)));
+  // Lanzar igualmente: se avisa a todos
+  ok(apply(st, 'a', { type: 'cast', iid: give(st, 'a', 'ogre', 'hand'), free: true }, ctx));
+  assert.ok(st.log.some((e) => e.k === 'warn' && /Hill Giant sin pagar/.test(e.m)));
+});

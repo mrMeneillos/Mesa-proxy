@@ -414,3 +414,19 @@ body[data-screen='game'] { overflow: hidden; overscroll-behavior: none; }
 .resp-top { margin-bottom: 8px; }
 .resp-top small { color: var(--muted); }
 .cd .dmg { position: absolute; left: 3px; bottom: 4px; font-size: 11px; font-weight: 800; padding: 1px 5px; border-radius: 6px; background: var(--red); color: #fff; }
+
+/* ---------- maná ---------- */
+.manabar { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 44px; padding: 4px 12px; border: 0; border-top: 1px solid var(--line); background: rgba(6, 18, 14, 0.6); color: var(--ink); font: inherit; font-size: 14px; cursor: pointer; text-align: left; }
+.manabar span { display: flex; align-items: center; gap: 3px; flex-wrap: wrap; }
+.manabar b { font-size: 12px; margin-right: 4px; }
+.manabar small { color: var(--muted); white-space: nowrap; }
+.hcard.cant img, .hcard.cant .txtcard, .gcard.cant img { filter: grayscale(0.7) brightness(0.55); }
+.hcard.cant { opacity: 0.85; }
+.poolrows { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.poolrows li { display: grid; grid-template-columns: 28px 1fr 52px 52px; align-items: center; gap: 8px; font-size: 18px; }
+.poolrows .sym { width: 24px; height: 24px; }
+.poolrows .btn { min-height: 44px; }
+.manapick .btn { min-width: 64px; min-height: 52px; }
+.manapick .sym { width: 26px; height: 26px; }
+.nomana p { margin: 6px 0; }
+.nomana .sym { width: 1.15em; height: 1.15em; }

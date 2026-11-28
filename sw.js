@@ -1,9 +1,9 @@
 // Service worker: la app funciona sin conexión una vez abierta; las imágenes de cartas se guardan al verlas.
-const VERSION = 'mesa-proxy-v9';
+const VERSION = 'mesa-proxy-v10';
 const SHELL = [
   './', './index.html', './css/app.css', './manifest.webmanifest', './lib/peerjs.min.js',
   './js/main.js', './js/util.js', './js/cardinfo.js', './js/parser.js', './js/formats.js', './js/scryfall.js',
-  './js/store.js', './js/engine.js', './js/net.js', './js/wire.js', './js/effects.js', './js/ui/core.js', './js/ui/room.js', './js/ui/screens.js', './js/ui/game.js', './js/ui/precons.js', './js/ui/importer.js', './js/ui/sealed.js', './js/sealed.js', './data/booster-sets.json', './data/precons.json',
+  './js/store.js', './js/engine.js', './js/net.js', './js/wire.js', './js/effects.js', './js/mana.js', './js/ui/core.js', './js/ui/room.js', './js/ui/screens.js', './js/ui/game.js', './js/ui/precons.js', './js/ui/importer.js', './js/ui/sealed.js', './js/sealed.js', './data/booster-sets.json', './data/precons.json',
   './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png',
 ];
 const IMG = 'mesa-proxy-img-v1';
