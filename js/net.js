@@ -6,6 +6,7 @@ import { createGame, apply, viewFor, defIdsInView, onDisconnect, log } from './e
 import { sanitizeDef } from './scryfall.js';
 import { validateDeck, FORMATS } from './formats.js';
 import { rng, uid } from './util.js';
+import { pack, Joiner } from './wire.js';
 import * as store from './store.js';
 
 const PREFIX = 'mesaproxy-';
@@ -150,9 +151,17 @@ export class HostRoom extends Emitter {
   }
 
   onConn(conn) {
-    conn.on('data', (m) => this.onMsg(conn, m));
+    const joiner = new Joiner();
+    conn.on('data', (raw) => {
+      const m = joiner.push(raw);
+      if (m) this.onMsg(conn, m);
+    });
     conn.on('close', () => this.onClose(conn));
-    conn.on('error', () => this.onClose(conn));
+    // Un mensaje que no se ha podido enviar no es una desconexión: se avisa y la partida sigue
+    conn.on('error', (e) => {
+      if (e?.type === 'message-too-big' || e?.type === 'not-open-yet') return console.warn('conn', e);
+      this.onClose(conn);
+    });
   }
 
   onClose(conn) {
@@ -174,7 +183,7 @@ export class HostRoom extends Emitter {
 
   send(conn, m) {
     try {
-      if (conn?.open) conn.send(m);
+      if (conn?.open) for (const p of pack(m)) conn.send(p);
     } catch (e) {
       console.warn('send', e);
     }
@@ -255,16 +264,16 @@ export class HostRoom extends Emitter {
   sendPriv(pid, msg) {
     const g = this.game;
     const cards = {};
-    const defs = [];
+    const defs = new Map(); // cada carta distinta una sola vez
     for (const i of msg.iids || []) {
       const c = g.cards[i];
       if (c) {
         cards[i] = c;
         const d = this.defs.get(c.def);
-        if (d) defs.push(d);
+        if (d) defs.set(d.id, d);
       }
     }
-    const full = { ...msg, cards, defs };
+    const full = { ...msg, cards, defs: [...defs.values()] };
     this.priv.set(pid, full);
     if (pid === this.pid) this.emit('priv', full);
     else this.send(this.conns.get(pid), { t: 'priv', msg: full });
@@ -296,6 +305,19 @@ export class HostRoom extends Emitter {
     if (!seats.length) return 'Nadie tiene mazo';
     const missing = this.lobby.seats.filter((s) => !s.deck || !s.deck.main.length);
     if (missing.length) return `Falta el mazo de: ${missing.map((s) => s.name).join(', ')}`;
+    // Los datos de las cartas de cada invitado llegan por la red. Si falta alguno, se le piden otra vez
+    // y se espera; si al volver a pulsar siguen faltando los mismos, se empieza sin ellos (con aviso).
+    this._asked ||= {};
+    for (const s of seats) {
+      if (s.host) continue;
+      const ids = [...new Set([...s.deck.main.map((e) => e.id), ...(s.deck.commanders || [])])].filter((id) => !this.defs.has(id));
+      const key = ids.join(',');
+      if (ids.length && this._asked[s.id] !== key) {
+        this._asked[s.id] = key;
+        this.send(this.conns.get(s.id), { t: 'needDefs', ids });
+        return `Aún faltan los datos de ${ids.length} carta${ids.length > 1 ? 's' : ''} del mazo de ${s.name}. Espera unos segundos y vuelve a pulsar Empezar partida.`;
+      }
+    }
     const f = FORMATS[this.lobby.settings.format] || FORMATS.casual;
     this.game = createGame({
       settings: { life: this.lobby.settings.life, format: this.lobby.settings.format, commander: !!f.commander, freeMull: f.freeMull, smooth: this.lobby.settings.smooth !== false, autoDraw: true },
@@ -447,6 +469,7 @@ export class ClientRoom extends Emitter {
   connect() {
     if (this.closed) return;
     const conn = (this.conn = this.peer.connect(PREFIX + this.code, { reliable: true, serialization: 'json' }));
+    const joiner = new Joiner();
     const timer = setTimeout(() => {
       if (!conn.open) {
         conn.close();
@@ -457,12 +480,14 @@ export class ClientRoom extends Emitter {
       clearTimeout(timer);
       this.retries = 0;
       const { name, deckName, deck, defs } = this.meInfo;
-      conn.send({ t: 'hello', name, token: this.token });
-      const lite = (defs || []).map(stripForNet);
-      for (let i = 0; i < lite.length; i += 20) conn.send({ t: 'defs', defs: lite.slice(i, i + 20) });
-      if (deck) conn.send({ t: 'deck', deckName, deck });
+      this.tx({ t: 'hello', name, token: this.token }, conn);
+      this.sendDefs(defs || [], conn);
+      if (deck) this.tx({ t: 'deck', deckName, deck }, conn);
     });
-    conn.on('data', (m) => this.onMsg(m));
+    conn.on('data', (raw) => {
+      const m = joiner.push(raw);
+      if (m) this.onMsg(m);
+    });
     conn.on('close', () => {
       clearTimeout(timer);
       if (this.closed || this.conn !== conn) return;
@@ -471,6 +496,20 @@ export class ClientRoom extends Emitter {
       this.retry();
     });
     conn.on('error', () => {});
+  }
+
+  // Envía un mensaje al anfitrión, troceado si es grande
+  tx(m, conn = this.conn) {
+    try {
+      if (conn?.open) for (const p of pack(m)) conn.send(p);
+    } catch (e) {
+      console.warn('send', e);
+    }
+  }
+
+  sendDefs(defs, conn = this.conn) {
+    const lite = defs.map(stripForNet);
+    for (let i = 0; i < lite.length; i += 20) this.tx({ t: 'defs', defs: lite.slice(i, i + 20) }, conn);
   }
 
   retry() {
@@ -516,6 +555,12 @@ export class ClientRoom extends Emitter {
         }
         this.emit('priv', m.msg);
         break;
+      case 'needDefs': {
+        // El anfitrión no ha recibido los datos de algunas cartas de nuestro mazo
+        const ids = Array.isArray(m.ids) ? m.ids.slice(0, 300) : [];
+        this.sendDefs(ids.map((id) => this.defs.get(String(id))).filter(Boolean));
+        break;
+      }
       case 'err':
         this.emit('toast', m.msg);
         break;
@@ -530,7 +575,7 @@ export class ClientRoom extends Emitter {
   }
 
   act(a) {
-    if (this.conn?.open) this.conn.send({ t: 'act', a });
+    if (this.conn?.open) this.tx({ t: 'act', a });
     else this.emit('toast', 'Sin conexión con el anfitrión. Reintentando…');
   }
 
@@ -538,9 +583,8 @@ export class ClientRoom extends Emitter {
     this.meInfo = { ...this.meInfo, deckName, deck, defs };
     for (const d of defs) this.defs.set(d.id, d);
     if (this.conn?.open) {
-      const lite = defs.map(stripForNet);
-      for (let i = 0; i < lite.length; i += 20) this.conn.send({ t: 'defs', defs: lite.slice(i, i + 20) });
-      this.conn.send({ t: 'deck', deckName, deck });
+      this.sendDefs(defs);
+      this.tx({ t: 'deck', deckName, deck });
     }
   }
 

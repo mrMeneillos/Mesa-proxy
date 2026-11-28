@@ -72,6 +72,7 @@ js/
   store.js      mazos, caché de cartas y ajustes en el móvil
   engine.js     motor de la mesa: zonas, turnos, pila, prioridad e información oculta
   net.js        sala del anfitrión y del invitado (PeerJS), reconexión y guardado
+  wire.js       troceado de los mensajes grandes (PeerJS no admite mensajes JSON de 16 KB o más)
   cardinfo.js   ayudas para leer cartas (tipo, fuerza/resistencia, habilidades)
   ui/           pantallas (inicio, mazos, buscador, sala, partida) y componentes
 data/precons.json                          listas de los mazos precon

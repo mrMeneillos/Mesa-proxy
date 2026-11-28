@@ -354,6 +354,20 @@ with sync_playwright() as pw:
     tap(a, 'Quedarme')
     tap(b, 'Quedarme')
     time.sleep(0.4)
+    # el invitado tiene su mazo entero (60 - 7) y puede buscar en su biblioteca: el anfitrión le
+    # envía la biblioteca completa en un mensaje grande, que debe llegar troceado
+    assert b.locator('.zone.lib b').first.inner_text() == '53'
+    b.locator('.zone.lib').click()
+    sheet_btn(b, 'Buscar una carta')
+    try:
+        b.wait_for_selector('#libGrid', timeout=8000)
+    except Exception:
+        shot(b, 'FAIL-guest-search'); print('ERR', errors); print('TOASTS B', b.evaluate('window.__toasts')); raise
+    assert b.locator('#libGrid .gcard').count() == 53
+    shot(b, '13b-guest-search')
+    sheet_btn(b, 'Barajar y cerrar')
+    time.sleep(0.3)
+    assert 'desconectado' not in a.inner_text('body')
     shot(a, '13-mp-host')
     shot(b, '13-mp-guest')
     active_is_a = 'Tu turno' in a.inner_text('.phase')

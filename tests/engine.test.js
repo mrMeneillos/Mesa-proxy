@@ -232,3 +232,11 @@ test('mano suavizada: también en el mulligan y sin perder cartas', () => {
   }
   assert.ok(bad / 500 < 0.03, `mulligans malos: ${bad}`);
 });
+
+test('cartas sin datos: se avisa en el registro', () => {
+  const deck = { main: [{ id: 'mtn', n: 30 }, { id: 'desconocida', n: 4 }] };
+  const st = createGame({ settings: { life: 20 }, seats: [{ id: 'a', name: 'Ana', deck }], getDef: (id) => D[id], rng });
+  assert.equal(st.zones.a.library.length + st.zones.a.hand.length, 30);
+  assert.ok(st.log.some((e) => e.k === 'warn' && /Ana \(4\)/.test(e.m)));
+  assert.ok(!game().log.some((e) => /Faltan los datos/.test(e.m)));
+});
