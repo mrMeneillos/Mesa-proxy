@@ -92,6 +92,7 @@ export function compact(c) {
     tokens: tokens.length ? tokens : undefined,
     set: c.set,
     cn: c.collector_number,
+    rarity: c.rarity,
     printed: c.printed_name || undefined,
   };
 }
@@ -230,4 +231,36 @@ export async function searchTokens(q) {
 
 export async function cardById(id) {
   return compact(await api(`/cards/${encodeURIComponent(id)}`));
+}
+
+// Ediciones que se pueden abrir en sobres (expansiones, básicas, masters y de draft), de la más nueva a la más antigua
+const SET_TYPES = ['expansion', 'core', 'masters', 'draft_innovation'];
+export async function listSets() {
+  const r = await api('/sets');
+  const today = new Date().toISOString().slice(0, 10);
+  return (r.data || [])
+    .filter((s) => SET_TYPES.includes(s.set_type) && !s.digital && s.released_at && s.released_at <= today && s.card_count >= 100 && !/jumpstart/i.test(s.name))
+    .sort((a, b) => b.released_at.localeCompare(a.released_at))
+    .map((s) => ({ code: s.code, name: s.name, released: s.released_at, type: s.set_type }));
+}
+
+// Todas las cartas de una edición que salen en sobres, más sus tierras básicas
+export async function setCards(code, onProgress = () => {}) {
+  let url = `/cards/search?q=${encodeURIComponent(`set:${code}`)}&unique=prints&order=set`;
+  const out = [];
+  let page = 1;
+  while (url) {
+    onProgress(`Descargando la edición… (página ${page})`);
+    const r = await api(url);
+    for (const c of r.data || []) {
+      const basic = /\bBasic\b/.test(c.type_line || '') && /\bLand\b/.test(c.type_line || '');
+      if (c.booster === false && !basic) continue;
+      if (!['common', 'uncommon', 'rare', 'mythic'].includes(c.rarity) && !basic) continue;
+      out.push(compact(c));
+    }
+    url = r.has_more ? r.next_page : null;
+    page++;
+    if (page > 12) break;
+  }
+  return out;
 }

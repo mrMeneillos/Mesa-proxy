@@ -16,6 +16,8 @@ Además incluye una biblioteca de **38 mazos precon de Commander**, listos para 
 - 14 de los más jugados, elegidos por la popularidad de su comandante en EDHREC.
 - Los cuatro mazos de cada edición de Universes Beyond: Final Fantasy, Marvel Super Heroes, Warhammer 40.000, El Señor de los Anillos, Doctor Who y Fallout.
 
+Y un modo **Sellado** («Abrir sobres»): eliges una edición, abres 6 sobres simulados (Play Booster de 14 cartas desde 2024 o Draft Booster de 15 en ediciones anteriores), construyes un mazo de al menos 40 cartas con lo que te toque más las tierras básicas que quieras, y lo juegas en solitario o en una sala con el formato «Limitado». Los sobres abiertos se guardan en el móvil hasta que abras otros. La composición de los sobres es aproximada.
+
 La app **no comprueba las reglas de Magic** todavía (eso es la fase 5): se juega como en una mesa real.
 
 ## Cómo funciona la conexión

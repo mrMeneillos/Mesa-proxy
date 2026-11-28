@@ -104,6 +104,38 @@ def generic(i):
     return c
 
 
+SETS = [
+    {'object': 'set', 'code': 'tst', 'name': 'Edición de Prueba', 'set_type': 'expansion', 'released_at': '2025-08-01', 'card_count': 280, 'digital': False},
+    {'object': 'set', 'code': 'old', 'name': 'Edición Antigua', 'set_type': 'core', 'released_at': '2019-07-12', 'card_count': 280, 'digital': False},
+    {'object': 'set', 'code': 'dig', 'name': 'Solo Arena', 'set_type': 'expansion', 'released_at': '2024-01-01', 'card_count': 200, 'digital': True},
+]
+
+
+def synthetic_set(code):
+    """Colección inventada para probar la apertura de sobres."""
+    out = []
+    cols = 'WUBRG'
+    for rar, n in (('common', 100), ('uncommon', 80), ('rare', 50), ('mythic', 15)):
+        for i in range(n):
+            col = cols[i % 5]
+            cid = f'{code}-{rar}-{i}'
+            tl = 'Creature — Test' if i % 3 else 'Instant'
+            c = card(cid, f'{rar.capitalize()} {col} {i}', f'{{{1 + i % 4}}}{{{col}}}', 2 + i % 4, tl, 'Texto.', col, p='2' if i % 3 else None, t='2' if i % 3 else None, setc=code, cn=str(len(out) + 1))
+            c['rarity'], c['booster'] = rar, True
+            out.append(c)
+    for name, col in (('Plains', 'W'), ('Island', 'U'), ('Swamp', 'B'), ('Mountain', 'R'), ('Forest', 'G')):
+        c = card(f'{code}-{name.lower()}', name, '', 0, f'Basic Land — {name}', setc=code, cn=str(len(out) + 1))
+        c['rarity'], c['booster'] = 'common', True
+        out.append(c)
+    promo = card(f'{code}-promo', 'Promo Only', '{W}', 1, 'Creature — Test', setc=code, cn='999')
+    promo['rarity'], promo['booster'] = 'rare', False
+    out.append(promo)
+    for c in out:
+        BY_ID[c['id']] = c
+        NAMES[c['id']] = c['name']
+    return out
+
+
 def handle(route, request):
     url = urllib.parse.urlparse(request.url)
     host = url.hostname
@@ -143,6 +175,15 @@ def handle(route, request):
     if path == '/cards/named':
         c = find_name(q.get('fuzzy', [''])[0])
         return j(c) if c else j({'object': 'error', 'details': 'No card found'}, 404)
+    if path == '/sets':
+        return j({'object': 'list', 'has_more': False, 'data': SETS})
+    if path == '/cards/search' and q.get('q', [''])[0].startswith('set:'):
+        data = synthetic_set(q['q'][0][4:])
+        page = int(q.get('page', ['1'])[0])
+        chunk = data[(page - 1) * 175: page * 175]
+        more = page * 175 < len(data)
+        nxt = f"https://api.scryfall.com/cards/search?q={urllib.parse.quote(q['q'][0])}&unique=prints&order=set&page={page + 1}"
+        return j({'object': 'list', 'total_cards': len(data), 'has_more': more, 'next_page': nxt if more else None, 'data': chunk})
     if path == '/cards/search':
         term = q.get('q', [''])[0]
         multi = q.get('include_multilingual', ['false'])[0] == 'true'

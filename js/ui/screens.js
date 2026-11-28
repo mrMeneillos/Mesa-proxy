@@ -80,6 +80,7 @@ SCREENS.home = {
     const decks = store.listDecks();
     return `<main class="home">
       <section class="hero">
+        <button class="icon-btn hero-gear" data-a="go" data-to="settings" aria-label="Ajustes">${icon('gear')}</button>
         <div class="hero-cards" aria-hidden="true"><i></i><i></i><i></i></div>
         <h1>Mesa Proxy</h1>
         <p>Juega a Magic con tus mazos de proxies desde el móvil. Un móvil hace de servidor y los demás se conectan con un código.</p>
@@ -89,9 +90,9 @@ SCREENS.home = {
         <button class="tile primary" data-a="go" data-to="create"><b>Crear sala</b><small>Tu móvil hace de servidor</small></button>
         <button class="tile" data-a="go" data-to="join"><b>Unirse</b><small>Con el código del anfitrión</small></button>
         <button class="tile" data-a="go" data-to="solo"><b>Solitario</b><small>Prueba un mazo</small></button>
-        <button class="tile" data-a="go" data-to="decks"><b>Mis mazos</b><small>${decks.length} guardado${decks.length === 1 ? '' : 's'}</small></button>
+        <button class="tile" data-a="go" data-to="sealed"><b>Abrir sobres</b><small>Sellado: juega con lo que te toque</small></button>
+        <button class="tile" data-a="go" data-to="decks"><b>Mis mazos</b><small>${decks.length} guardado${decks.length === 1 ? '' : 's'} · precon</small></button>
         <button class="tile" data-a="go" data-to="search"><b>Buscar cartas</b><small>Base de datos de Scryfall</small></button>
-        <button class="tile" data-a="go" data-to="settings"><b>Ajustes</b><small>Nombre y conexión</small></button>
       </nav>
       <footer class="legal">Mesa Proxy es contenido de fans no oficial permitido por la Fan Content Policy. No está aprobado ni respaldado por Wizards. Parte de los materiales usados son propiedad de Wizards of the Coast. ©Wizards of the Coast LLC. Datos e imágenes de cartas: Scryfall. Uso gratuito y sin ánimo de lucro.</footer>
     </main>`;

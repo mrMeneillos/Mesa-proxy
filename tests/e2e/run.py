@@ -144,6 +144,42 @@ with sync_playwright() as pw:
     a.get_by_role('button', name='Volver').click()
     a.get_by_role('button', name='Volver').click()
 
+    # Sellado: abrir 6 sobres y construir un mazo de 40
+    tap(a, 'Abrir sobres')
+    a.wait_for_selector('select[name=set]:not([disabled])', timeout=15000)
+    assert 'Solo Arena' not in a.inner_text('select[name=set]')  # las ediciones digitales no salen
+    a.select_option('select[name=set]', 'tst')
+    a.locator('form button.primary').click()
+    a.wait_for_selector('.grid.pack', timeout=20000)
+    assert a.locator('.grid.pack .gcard').count() == 14
+    assert a.locator('.grid.pack .gcard.foil').count() == 1
+    shot(a, '03a-pack')
+    tap(a, 'Abrir el siguiente ›')
+    assert 'Sobre 2 de 6' in a.inner_text('main')
+    tap(a, 'Abrir todos')
+    a.wait_for_selector('.build-bar')
+    assert a.locator('.grid .gcard').count() == 84
+    for _ in range(23):
+        a.locator('.grid .gcard:not(.sel)').first.click()
+    tap(a, 'Sugerir tierras hasta 40')
+    time.sleep(0.2)
+    assert a.inner_text('.build-bar b').strip() == '40', a.inner_text('.build-bar')
+    shot(a, '03b-build')
+    a.locator('.chip', has_text='En el mazo').click()
+    assert a.locator('.grid .gcard').count() == 23
+    a.reload()  # el sellado se guarda en el móvil: se puede continuar después
+    tap(a, 'Abrir sobres')
+    tap(a, 'Continuar')
+    a.wait_for_selector('.build-bar')
+    assert a.inner_text('.build-bar b').strip() == '40'
+    tap(a, 'Guardar mazo')
+    a.wait_for_selector('.deck-ed', timeout=10000)
+    txt = a.inner_text('main')
+    assert 'Válido para Limitado' in txt and '40 cartas' in txt and 'Banquillo' in txt, a.inner_text('.check')
+    shot(a, '03c-sealed-deck')
+    a.get_by_role('button', name='Volver').click()
+    a.get_by_role('button', name='Volver').click()
+
     # Buscador
     tap(a, 'Buscar cartas')
     a.fill('input[name=q]', 'goblin')

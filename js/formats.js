@@ -4,6 +4,7 @@
 
 export const FORMATS = {
   casual: { name: 'Libre (sin restricciones)', min: 0, copies: Infinity, life: 20 },
+  limited: { name: 'Limitado (sellado)', min: 40, copies: Infinity, life: 20 },
   standard: { name: 'Estándar', key: 'standard', min: 60, side: 15, copies: 4, life: 20 },
   pioneer: { name: 'Pioneer', key: 'pioneer', min: 60, side: 15, copies: 4, life: 20 },
   modern: { name: 'Modern', key: 'modern', min: 60, side: 15, copies: 4, life: 20 },

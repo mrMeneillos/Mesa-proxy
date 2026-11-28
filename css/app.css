@@ -175,6 +175,27 @@ em.bad { color: #ffb4a6; background: rgba(236, 90, 67, 0.15); }
 .have { position: absolute; top: 8px; right: 8px; font-style: normal; font-size: 12px; color: var(--ok); border: 1px solid rgba(111, 211, 154, 0.5); border-radius: 99px; padding: 0 7px; }
 .plist { columns: 2; column-gap: 16px; font-size: 14px; color: var(--muted); padding-left: 18px; margin: 6px 0 0; }
 
+/* ---------- sellado ---------- */
+.hero-gear { position: absolute; top: 6px; right: -6px; color: var(--muted); }
+.banner.static { cursor: default; display: grid; gap: 8px; }
+.pack-c { position: relative; }
+.pack-c .cimg { position: relative; display: block; border-radius: 6%; }
+.pack-c .cimg img { width: 100%; aspect-ratio: 488 / 680; border-radius: 6%; object-fit: cover; background: var(--panel2); box-shadow: 0 3px 8px rgba(0, 0, 0, 0.4); }
+.pack-c.foil .cimg::after { content: ''; position: absolute; inset: 0; border-radius: 6%; pointer-events: none; mix-blend-mode: screen; background: linear-gradient(125deg, rgba(255, 120, 200, 0.28), rgba(120, 220, 255, 0.22) 35%, rgba(255, 250, 160, 0.26) 65%, rgba(140, 255, 170, 0.22)); }
+.pack-c .rar { font-size: 12px; margin-top: -2px; }
+.r-uncommon .rar { color: #c9d6e2; }
+.r-rare .rar { color: #f0c05a; font-weight: 700; }
+.r-mythic .rar { color: #f38a45; font-weight: 700; }
+.pack-c.r-rare .cimg img { box-shadow: 0 0 0 2px rgba(240, 192, 90, 0.8), 0 6px 14px rgba(0, 0, 0, 0.5); }
+.pack-c.r-mythic .cimg img { box-shadow: 0 0 0 2px rgba(243, 138, 69, 0.9), 0 6px 14px rgba(0, 0, 0, 0.5); }
+.pack-c.sel .cimg img { filter: none; outline: 3px solid var(--brass); outline-offset: 2px; }
+.pack-c:not(.sel) .cimg img { filter: none; }
+.tick { position: absolute; top: 6px; right: 6px; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: var(--brass); color: #1d1405; font-size: 15px; }
+.build-bar { position: sticky; top: 57px; z-index: 4; display: flex; align-items: center; gap: 10px; justify-content: space-between; padding: 8px max(4vw, 14px); background: rgba(10, 30, 23, 0.95); border-bottom: 1px solid var(--line); font-size: 15px; }
+.build-bar b { font-size: 20px; color: #ffb4a6; }
+.build-bar.ok b { color: var(--ok); }
+.sticky-bar { position: sticky; bottom: 0; padding: 10px 0 calc(10px + var(--safe-b)); background: linear-gradient(transparent, var(--felt) 30%); }
+
 /* ---------- buscador ---------- */
 .search-f { display: flex; gap: 8px; }
 .search-f input { flex: 1; }
