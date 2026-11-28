@@ -6,6 +6,7 @@ import { cardById, searchTokens } from '../scryfall.js';
 import { imgOf, nameOf, face, boardRow, ptOf, isLand, isCreature, hasKw, abilityLines, typeOf } from '../cardinfo.js';
 import { S, SCREENS, SHEETS, A, go, render, renderSheet, toast, openSheet, closeSheet, topSheet, ask, confirmDlg, icon, symText } from './core.js';
 import { leaveRoom } from './room.js';
+import { spellEffects, activatedAbilities, describe, matchTarget, xHint } from '../effects.js';
 
 const R = () => S.room;
 const V = () => S.room?.view;
@@ -44,6 +45,7 @@ function badges(c) {
   if (c.tok) extra += '<b class="flag tok">Ficha</b>';
   if (c.cmd) extra += `<b class="flag cmd">${icon('crown')}</b>`;
   if (c.note) extra += `<b class="note">${esc(c.note)}</b>`;
+  if (c.dmg && c.z === 'battlefield') extra += `<b class="dmg">${c.dmg} daño</b>`;
   return `${out.length ? `<span class="ctrs">${out.join('')}</span>` : ''}${extra}`;
 }
 
@@ -133,7 +135,7 @@ function stackHtml() {
         const nm = it.kind === 'spell' ? (d ? nameOf(d, c.face) : 'Hechizo') : it.srcName;
         return `<li><button data-a="stackItem" data-sid="${esc(it.sid)}" class="${k === 0 ? 'top' : ''}">
         ${src ? `<img src="${esc(src)}" alt="">` : `<span class="abil">${it.kind === 'trigger' ? 'Disparo' : 'Habilidad'}</span>`}
-        <span><b>${esc(nm)}${it.copy ? ' (copia)' : ''}</b><small>${esc(pl(it.ctrl)?.name || '')}${k === 0 ? ' · se resuelve primero' : ''}</small>${it.text ? `<em>${esc(it.text)}</em>` : ''}</span></button></li>`;
+        <span><b>${esc(nm)}${it.copy ? ' (copia)' : ''}</b><small>${esc(pl(it.ctrl)?.name || '')}${k === 0 ? ' · se resuelve primero' : ''}</small>${it.fxText || it.text ? `<em>${esc(it.fxText || it.text)}</em>` : ''}</span></button></li>`;
       })
       .join('')}</ol>
   </section>`;
@@ -145,7 +147,7 @@ function barHtml() {
   const ph = PHASES[v.turn.phase];
   const next = PHASES[v.turn.phase + 1];
   if (v.stack.length && v.turn.prio === v.me)
-    return `<button class="btn" data-a="gDraw">Robar</button><button class="btn primary grow" data-a="passPrio">Pasar prioridad</button>`;
+    return `<button class="btn" data-a="respond">Responder</button><button class="btn primary grow" data-a="passPrio">Pasar prioridad</button>`;
   if (v.stack.length) return `<button class="btn" data-a="gDraw">Robar</button><span class="bar-msg">Esperando a ${esc(pl(v.turn.prio)?.name || '—')}…</span>`;
   if (myTurn)
     return `<button class="btn" data-a="gDraw">Robar</button><button class="btn primary grow" data-a="nextPhase">${next ? `Ir a ${esc(next.s)} ›` : 'Fin de turno ›'}</button><button class="btn" data-a="endTurn">Pasar turno</button>`;
@@ -314,6 +316,9 @@ SHEETS.gcard = {
     const owner = pl(c.owner);
     const acts = [];
     const moves = [];
+    // Habilidades activadas leídas del texto de la carta: un botón por habilidad
+    const abs = !hidden && d && z === 'battlefield' && !c.down ? activatedAbilities(d, c.face) : [];
+    const abBtns = abs.map((ab, n) => B(abilityLabel(ab, f.name), 'gAct', { n }, 'left'));
     const mv = (to, label, extra = {}) => moves.push(B(label, 'gMove', { to, ...extra }));
     if (z === 'hand') {
       if (isLand(d, c.face)) acts.push(B('Jugar tierra', 'gPlay', {}, 'primary'));
@@ -335,7 +340,7 @@ SHEETS.gcard = {
         if (combat || c.blk) acts.push(B(c.blk ? 'No bloquear' : 'Bloquear', 'gBlock'));
       }
       acts.push(B('Contadores', 'gCtr'));
-      if (!hidden && d) acts.push(B('Habilidad a la pila', 'gAbil'));
+      if (!hidden && d) acts.push(B(abs.length ? 'Otra habilidad o disparo' : 'Habilidad a la pila', 'gAbil'));
       if (!hidden && d?.faces && d.faces.length > 1) acts.push(B(d.dfc ? 'Transformar' : 'Cambiar cara', 'gFlip'));
       acts.push(B(c.down ? 'Poner boca arriba' : 'Poner boca abajo', 'gDown'));
       acts.push(B('Copiar (ficha)', 'gCopy'));
@@ -371,7 +376,9 @@ SHEETS.gcard = {
         ${ptNow ? `<p class="ptx">${esc(ptNow.p)}/${esc(ptNow.t)}${ptNow.changed ? ' (con contadores)' : ''}</p>` : ''}
         ${Object.keys(c.ctr || {}).length ? `<p class="hint">Contadores: ${Object.entries(c.ctr).map(([k, n]) => `${esc(k === 'loyalty' ? 'lealtad' : k)} ${n}`).join(', ')}</p>` : ''}
         ${c.note ? `<p class="hint">Nota: ${esc(c.note)}</p>` : ''}
+        ${c.dmg ? `<p class="hint">Daño recibido este turno: ${c.dmg}</p>` : ''}
       </div>
+      ${abBtns.length ? `<h4 class="grp">Habilidades</h4><div class="actions">${abBtns.join('')}</div>` : ''}
       <div class="actions grid2">${acts.join('')}</div>
       <h4 class="grp">Mover</h4>
       <div class="actions grid2">${moves.join('')}</div>
@@ -395,8 +402,14 @@ A.gTap = (ds) => doClose({ type: 'tap', iid: curIid(ds) });
 A.gPlay = (ds) => doClose({ type: 'play', iid: curIid(ds) });
 A.gCast = (ds) => {
   const v = V();
+  const iid = curIid(ds);
+  const c = v.cards[iid];
+  const d = c && def(c.def);
+  const parsed = d && !c.down ? spellEffects(d, c.face) : null;
   if (v.stack.length && v.turn.prio !== v.me) toast('No tienes la prioridad, pero se añade a la pila igualmente', 'warn');
-  doClose({ type: 'cast', iid: curIid(ds) });
+  // Si la app entiende algún efecto, se abre la hoja para elegir objetivos (y X)
+  if (parsed?.fx.length) return openFx({ mode: 'cast', iid, parsed, d, c });
+  doClose({ type: 'cast', iid });
 };
 A.gAttack = (ds) => doClose({ type: 'attack', iid: curIid(ds) });
 A.gBlock = (ds) => doClose({ type: 'block', iid: curIid(ds) });
@@ -476,6 +489,226 @@ A.abilFree = (f) => {
   const t = f.elements.t.value.trim();
   if (!t) return toast('Escribe qué hace', 'err');
   doClose({ type: 'ability', iid: topSheet().iid, text: t, trigger: f.elements.trig.checked });
+};
+
+// ---------- efectos: objetivos, habilidades y responder ----------
+
+// Texto de un botón de habilidad: «{T}: Añade {C}{C}»
+function abilityLabel(ab, name) {
+  const what = ab.fx.length && !ab.rest.length ? ab.fx.map((e) => describe(e)).join('. ') : ab.effText.replace(/~/g, name);
+  return `${symText(ab.costText.replace(/~/g, name))}: ${symText(what)}`;
+}
+
+const refKey = (r) => (r ? (r.p ? 'p:' + r.p : r.c ? 'c:' + r.c : 's:' + r.s) : '');
+const keyRef = (k) => {
+  const [t, ...id] = String(k).split(':');
+  return { [t]: id.join(':') };
+};
+
+// Posibles objetivos: jugadores y permanentes del campo, u objetos de la pila
+function candidates(spec) {
+  const v = V();
+  const out = [];
+  if (spec.stack) {
+    for (const it of [...v.stack].reverse()) {
+      const c = it.iid ? v.cards[it.iid] : null;
+      const d = c && def(c.def);
+      const cand = { item: { ability: it.kind !== 'spell', type_line: d ? typeOf(d, c.face) : '' } };
+      out.push({ ref: { s: it.sid }, label: it.kind === 'spell' ? (d ? nameOf(d, c.face) : 'Hechizo') : `Habilidad de ${it.srcName}`, sub: it.ctrl === v.me ? 'tuyo' : `de ${pl(it.ctrl)?.name || ''}`, ok: matchTarget(spec, cand), mine: it.ctrl === v.me });
+    }
+    return out;
+  }
+  for (const p of v.players)
+    if (!p.out) out.push({ ref: { p: p.id }, label: p.id === v.me ? 'Tú' : p.name, sub: `${p.life} vidas`, ok: matchTarget(spec, { player: { isMe: p.id === v.me } }), mine: p.id === v.me });
+  for (const p of v.players)
+    for (const iid of v.zones[p.id].battlefield) {
+      const c = v.cards[iid];
+      const d = c && def(c.def);
+      const hidden = !d || (c.down && c.ctrl !== v.me);
+      out.push({ ref: { c: iid }, label: hidden ? 'Carta boca abajo' : nameOf(d, c.face), sub: c.ctrl === v.me ? 'tuya' : `de ${pl(c.ctrl)?.name || ''}`, ok: !hidden && matchTarget(spec, { card: { type_line: typeOf(d, c.face), mine: c.ctrl === v.me } }), mine: c.ctrl === v.me });
+    }
+  return out;
+}
+
+// Objetivo propuesto: el último hechizo de otro jugador (para contrarrestar) o el único oponente
+function defaultTarget(spec) {
+  const ok = candidates(spec).filter((x) => x.ok);
+  if (spec.stack) return (ok.find((x) => !x.mine) || ok[0])?.ref || null;
+  if (spec.players === 'opp' && !spec.types.length) return ok.length === 1 ? ok[0].ref : null;
+  return null;
+}
+
+const needsX = (p) => p.fx.some((e) => e.n === 'x' || /x/.test(`${e.p || ''}${e.tt || ''}`)) || p.cost?.loyalty === '-x' || p.cost?.loyalty === 'x';
+
+// Fichas: la definición real de Scryfall si está en la caché (y se descarga para la próxima vez)
+function tokenDefs(d, fx) {
+  const out = {};
+  fx.forEach((e, i) => {
+    if (e.t !== 'token') return;
+    const t = (d.tokens || []).find((x) => x.name?.toLowerCase() === e.name.toLowerCase());
+    if (!t) return;
+    const cached = store.getCard(t.id);
+    if (cached) out[i] = cached;
+    else
+      cardById(t.id)
+        .then((x) => store.putCards([x]))
+        .catch(() => {});
+  });
+  return out;
+}
+
+function openFx({ mode, iid, idx, parsed, d, c }) {
+  closeSheet(true);
+  const fx = parsed.fx;
+  const type = xHint(face(d, c.face)?.oracle_text || d.oracle_text);
+  let x = '';
+  if (type) {
+    // «where X is the number of Goblins you control»: se cuenta lo que controlas de ese tipo
+    const v = V();
+    x = v.zones[v.me].battlefield.filter((i) => new RegExp(`\\b${type}\\b`).test(typeOf(def(v.cards[i]?.def), v.cards[i]?.face || 0))).length;
+  }
+  openSheet('fx', {
+    mode,
+    iid,
+    idx,
+    name: nameOf(d, c.face),
+    fx,
+    rest: parsed.rest,
+    modal: parsed.modal,
+    costText: parsed.costText ? parsed.costText.replace(/~/g, nameOf(d, c.face)) : '',
+    on: fx.map(() => !parsed.modal),
+    tg: fx.map((e) => (e.tg ? defaultTarget(e.tg) : null)),
+    needX: needsX(parsed),
+    x,
+    xType: type,
+    tokDefs: tokenDefs(d, fx),
+  });
+}
+
+SHEETS.fx = {
+  form: true,
+  title: (sh) => (sh.mode === 'cast' ? `Lanzar ${sh.name}` : `Activar ${sh.name}`),
+  html(sh) {
+    const v = V();
+    const nameOfRef = (r) => {
+      if (!r) return null;
+      const all = sh.fx.flatMap((e) => (e.tg ? candidates(e.tg) : []));
+      return all.find((x) => refKey(x.ref) === refKey(r))?.label || null;
+    };
+    const items = sh.fx
+      .map((e, i) => {
+        const on = sh.on[i];
+        let tgs = '';
+        if (e.tg && on) {
+          const all = candidates(e.tg);
+          const good = all.filter((x) => x.ok);
+          const list = good.length ? good : all;
+          tgs = `${good.length ? '' : `<p class="hint warn-t">No hay ${esc(e.tg.label)} que encaje: puedes elegir otra cosa.</p>`}<div class="tgs">${
+            list.length
+              ? list.map((x) => `<button class="tgc ${refKey(sh.tg[i]) === refKey(x.ref) ? 'on' : ''}" data-a="fxTg" data-e="${i}" data-r="${esc(refKey(x.ref))}">${esc(x.label)}<small>${esc(x.sub)}</small></button>`).join('')
+              : '<p class="hint">No hay nada a lo que apuntar.</p>'
+          }</div>`;
+        }
+        return `<li class="${on ? '' : 'off'}"><label class="check-l"><input type="checkbox" data-ch="fxOn" data-e="${i}" ${on ? 'checked' : ''}><span>${symText(describe(e, nameOfRef(sh.tg[i])))}${e.may ? ' <small>(opcional)</small>' : ''}</span></label>${tgs}</li>`;
+      })
+      .join('');
+    const prio = v.stack.length && v.turn.prio !== v.me ? '<p class="hint warn-t">No tienes la prioridad: se añadirá a la pila igualmente.</p>' : '';
+    return `${sh.costText ? `<p class="hint">Coste: ${symText(sh.costText)}</p>` : ''}${prio}
+      ${sh.modal ? '<p class="hint">Elige el modo: marca solo lo que vayas a usar.</p>' : ''}
+      <ul class="fxl">${items}</ul>
+      ${sh.needX ? `<label class="field"><span>Valor de X${sh.xType ? ` (controlas ${sh.x} ${esc(sh.xType)})` : ''}</span><input type="number" inputmode="numeric" min="0" max="99" value="${esc(sh.x)}" data-in="fxX"></label>` : ''}
+      ${sh.rest.length ? `<div class="check bad"><b>Esto lo tienes que hacer a mano:</b><ul>${sh.rest.map((r) => `<li>${esc(r.replace(/~/g, sh.name))}</li>`).join('')}</ul></div>` : ''}
+      <div class="actions"><button class="btn primary block" data-a="fxGo">${sh.mode === 'cast' ? 'Lanzar' : 'Activar'}</button>
+      <button class="btn block" data-a="fxGo" data-manual="1">${sh.mode === 'cast' ? 'Lanzar' : 'Activar'} sin efectos automáticos</button></div>`;
+  },
+};
+A.fxOn = (val, el) => {
+  topSheet().on[parseInt(el.dataset.e, 10)] = val;
+  renderSheet();
+};
+A.fxTg = (ds) => {
+  const sh = topSheet();
+  const i = parseInt(ds.e, 10);
+  sh.tg[i] = refKey(sh.tg[i]) === ds.r ? null : keyRef(ds.r); // tocar otra vez lo quita
+  renderSheet();
+};
+A.fxX = (val) => {
+  topSheet().x = val;
+};
+A.fxGo = (ds) => {
+  const sh = topSheet();
+  const a = sh.mode === 'cast' ? { type: 'cast', iid: sh.iid } : { type: 'activate', iid: sh.iid, idx: sh.idx };
+  if (ds.manual) {
+    a.auto = false;
+    return doClose(a);
+  }
+  if (sh.modal && !sh.on.some(Boolean)) return toast('Marca el modo que vas a usar', 'err');
+  const miss = sh.fx.findIndex((e, i) => sh.on[i] && e.tg && !e.opt && !sh.tg[i]);
+  if (miss >= 0) return toast(`Elige el objetivo: ${sh.fx[miss].tg.label}`, 'err');
+  if (sh.needX && String(sh.x).trim() === '') return toast('Pon el valor de X', 'err');
+  Object.assign(a, {
+    targets: sh.tg,
+    off: sh.on.map((on, i) => (on ? -1 : i)).filter((i) => i >= 0),
+    x: parseInt(sh.x, 10) || 0,
+    tokDefs: sh.tokDefs,
+  });
+  doClose(a);
+};
+
+// Activar una habilidad: directa si no hay nada que elegir; si no, con la hoja de objetivos
+function activateFlow(iid, n) {
+  const c = V()?.cards[iid];
+  const d = c && def(c.def);
+  const ab = d && activatedAbilities(d, c.face)[n];
+  if (!ab) return toast('Esa habilidad ya no está', 'err');
+  if (ab.mana || !(ab.fx.some((e) => e.tg) || needsX(ab) || ab.modal)) return doClose({ type: 'activate', iid, idx: n, tokDefs: tokenDefs(d, ab.fx) });
+  openFx({ mode: 'act', iid, idx: n, parsed: ab, d, c });
+}
+A.gAct = (ds) => activateFlow(topSheet().iid, parseInt(ds.n, 10));
+
+// Responder: lo que puedes lanzar o activar ahora, con lo que hay arriba de la pila a la vista
+A.respond = () => openSheet('respond');
+SHEETS.respond = {
+  title: () => 'Responder',
+  wide: true,
+  html() {
+    const v = V();
+    const top = v.stack[v.stack.length - 1];
+    let topTxt = '';
+    if (top) {
+      const c = top.iid ? v.cards[top.iid] : null;
+      const d = c && def(c.def);
+      const nm = top.kind === 'spell' ? (d ? nameOf(d, c.face) : 'Hechizo') : `Habilidad de ${top.srcName}`;
+      topTxt = `<div class="check resp-top">Respondes a <b>${esc(nm)}</b> de ${esc(top.ctrl === v.me ? 'ti' : pl(top.ctrl)?.name || '')}${top.fxText || top.text ? `<br><small>${esc(top.fxText || top.text)}</small>` : ''}</div>`;
+    }
+    const hand = (v.zones[v.me].hand || []).map((i) => v.cards[i]).filter((c) => c && def(c.def));
+    const fast = hand.filter((c) => /\bInstant\b/.test(typeOf(def(c.def), c.face)) || hasKw(def(c.def), 'Flash'));
+    const slow = hand.filter((c) => !fast.includes(c) && !isLand(def(c.def), c.face));
+    const abil = [];
+    for (const iid of v.zones[v.me].battlefield) {
+      const c = v.cards[iid];
+      const d = c && def(c.def);
+      if (!d || c.down) continue;
+      activatedAbilities(d, c.face).forEach((ab, n) => !ab.mana && abil.push({ c, d, ab, n }));
+    }
+    const card = (c) => {
+      const d = def(c.def);
+      const src = imgOf(d, c.face, 'small');
+      return `<button class="gcard" data-a="respCast" data-i="${esc(c.iid)}">${src ? `<img src="${esc(src)}" alt="${esc(nameOf(d, c.face))}" loading="lazy">` : ''}<span>${esc(nameOf(d, c.face))}</span></button>`;
+    };
+    return `${topTxt}
+      <h4 class="grp">Puedes lanzar ahora</h4>
+      ${fast.length ? `<div class="grid small">${fast.map(card).join('')}</div>` : '<p class="hint">No tienes instantáneos ni cartas con destello en la mano.</p>'}
+      ${abil.length ? `<h4 class="grp">Habilidades de tus permanentes</h4><div class="actions">${abil.map((x) => B(`<b>${esc(nameOf(x.d, x.c.face))}</b> ${abilityLabel(x.ab, nameOf(x.d, x.c.face))}`, 'respAb', { i: x.c.iid, n: x.n }, 'left')).join('')}</div>` : ''}
+      ${slow.length ? `<details><summary>Otras cartas de tu mano (${slow.length})</summary><p class="hint">Normalmente no se pueden lanzar en respuesta. Úsalas solo si alguna carta lo permite.</p><div class="grid small">${slow.map(card).join('')}</div></details>` : ''}
+      <button class="btn block" data-a="respPass">No respondo: pasar prioridad</button>`;
+  },
+};
+A.respCast = (ds) => A.gCast({ i: ds.i });
+A.respAb = (ds) => activateFlow(ds.i, parseInt(ds.n, 10));
+A.respPass = () => {
+  closeSheet(true);
+  act({ type: 'pass' });
 };
 
 // ---------- fichas ----------
@@ -664,7 +897,7 @@ A.libAsk = async (ds) => {
 
 // Mirar las primeras cartas (adivinar, vigilar...) y recolocarlas
 SHEETS.look = {
-  title: () => 'Coloca las cartas',
+  title: (sh) => (sh.msg?.why ? `${sh.msg.why}: coloca las cartas` : 'Coloca las cartas'),
   wide: true,
   html(sh) {
     const ids = sh.msg.iids;
@@ -827,6 +1060,8 @@ SHEETS.gmenu = {
       <li>Toca una carta para ver su texto y sus acciones. Mantén pulsada cualquier carta para abrir su menú.</li>
       <li>Toca tus tierras para girarlas rápido (si hay varias iguales, gira una cada vez).</li>
       <li>Al lanzar un hechizo va a la pila y los demás reciben la prioridad para responder. Cuando todos pasan, se resuelve lo de arriba.</li>
+      <li>Cuando tengas la prioridad, pulsa «Responder» para ver qué puedes lanzar o activar y elegir a qué responder.</li>
+      <li>La app lee el texto de las cartas y aplica sola lo que entiende (daño, robar, destruir, contrarrestar, fichas…) al resolverse. Lo que no entiende te lo avisa para que lo hagas a mano.</li>
       <li>Toca las vidas de cualquier jugador para cambiarlas, añadir veneno o daño de comandante.</li>
       <li>Toca a un jugador para ver su campo de batalla.</li>
       <li>La app no comprueba las reglas todavía: jugad como en una mesa real.</li></ul></details>`;

@@ -84,6 +84,10 @@ def cast_something(p, is_ana):
         return
     p.locator('.hcard img:not([alt="Mountain"]):not([alt="Island"])').first.click()
     sheet_btn(p, 'Lanzar')
+    # si la app entiende sus efectos se abre la hoja de objetivos: se lanza sin efectos para no cambiar las vidas
+    time.sleep(0.3)
+    if p.locator('#sheet .fxl').count():
+        sheet_btn(p, 'Lanzar sin efectos automáticos')
 
 
 with sync_playwright() as pw:
@@ -231,10 +235,29 @@ with sync_playwright() as pw:
     sheet_btn(a, 'Lanzar')
     time.sleep(0.2)
     assert a.locator('.board .ctr.loy').inner_text() == '3'
-    # fichas de Raise the Alarm (desde la propia carta en el cementerio tras resolver)
+    # habilidades de la carta: los elfos añaden maná (se giran) y Jace +2 hace robar a todos
+    a.locator('.board img[alt="Llanowar Elves"]').first.click()
+    a.wait_for_selector('#sheet h4.grp:has-text("Habilidades")')
+    shot(a, '05c-abilities')
+    a.locator('#sheet .btn', has_text='Añade').first.click()
+    time.sleep(0.3)
+    assert a.locator('.board .slot.tapped img[alt="Llanowar Elves"]').count() == 1
+    n_hand = a.locator('.hand .hcard').count()
+    a.locator('.board img[alt="Jace Beleren"]').first.click()
+    a.locator('#sheet .btn', has_text='Cada jugador roba').first.click()
+    time.sleep(0.4)
+    assert a.locator('.board .ctr.loy').inner_text() == '5'
+    assert a.locator('.hand .hcard').count() == n_hand + 1
+    # fichas de Raise the Alarm: la app lee el efecto y las crea al resolverse
     a.locator('.hcard img[alt="Raise the Alarm"]').first.click()
     sheet_btn(a, 'Lanzar')
-    time.sleep(0.2)
+    a.wait_for_selector('#sheet .fxl')
+    assert 'Crea 2 fichas de Soldier' in a.inner_text('#sheet .fxl'), a.inner_text('#sheet')
+    shot(a, '05d-cast-fx')
+    sheet_btn(a, 'Lanzar')
+    time.sleep(0.4)
+    assert a.locator('.board .flag.tok').count() == 2
+    # y también a mano, desde la propia carta en el cementerio
     a.get_by_role('button', name='Cementerio').click()
     a.locator('#sheet .gcard').first.click()
     shot(a, '06-grave-card')
@@ -244,7 +267,7 @@ with sync_playwright() as pw:
     a.fill('#dialog input', '2')
     a.locator('#dialog button', has_text='Aceptar').click()
     time.sleep(0.3)
-    assert a.locator('.board .flag.tok').count() == 2
+    assert a.locator('.board .flag.tok').count() == 4
     # mirar las 3 primeras y mandar una al fondo
     a.locator('.zone.lib').click()
     sheet_btn(a, 'Mirar las primeras…')
@@ -266,7 +289,7 @@ with sync_playwright() as pw:
     a.fill('#dialog input', '2')
     a.locator('#dialog button', has_text='Aceptar').click()
     time.sleep(0.3)
-    assert a.locator('.board .flag.tok').count() == 4, a.locator('.board .flag.tok').count()
+    assert a.locator('.board .flag.tok').count() == 6, a.locator('.board .flag.tok').count()
     # contadores en los elfos
     a.locator('.board img[alt="Llanowar Elves"]').click()
     sheet_btn(a, 'Contadores')
@@ -380,8 +403,12 @@ with sync_playwright() as pw:
         shot(a, 'FAIL-a'); shot(b, 'FAIL-b'); print('ERR', errors); print('TOASTS A', a.evaluate('window.__toasts')); print('TOASTS B', b.evaluate('window.__toasts')); raise
     shot(other, '14-priority')
     shot(act, '14-waiting')
-    # el otro responde (Luis con un rayo si lo tiene; si no, pasa)
-    tap(other, 'Pasar prioridad')
+    # el otro abre «Responder», ve a qué responde y decide no responder
+    tap(other, 'Responder')
+    other.wait_for_selector('#sheet .resp-top')
+    assert 'Respondes a' in other.inner_text('#sheet')
+    shot(other, '14b-respond')
+    sheet_btn(other, 'No respondo: pasar prioridad')
     other.wait_for_selector('.stackp', state='detached', timeout=8000)
     act.wait_for_selector('.stackp', state='detached', timeout=8000)
     time.sleep(0.3)

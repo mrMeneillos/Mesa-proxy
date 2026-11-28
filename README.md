@@ -18,7 +18,13 @@ Además incluye una biblioteca de **38 mazos precon de Commander**, listos para 
 
 Y un modo **Sellado** («Abrir sobres»): eliges una edición (solo salen las que se vendían en sobres de draft o Play Booster), abres 6 sobres simulados (Play Booster de 14 cartas desde 2024 o Draft Booster de 15 en ediciones anteriores), construyes un mazo de al menos 40 cartas con lo que te toque más las tierras básicas que quieras, y lo juegas en solitario o en una sala con el formato «Limitado». Los sobres abiertos se guardan en el móvil hasta que abras otros. La composición de los sobres es aproximada.
 
-La app **no comprueba las reglas de Magic** todavía (eso es la fase 5): se juega como en una mesa real.
+La **fase 5** (asistente de reglas) está empezada:
+
+- La app lee el texto de reglas de las cartas y aplica sola lo que entiende al resolverse: daño (con muerte por daño letal), robar, ganar y perder vidas, destruir, exiliar, devolver a la mano, contrarrestar, fichas, contadores, girar y enderezar, +N/+N hasta el final del turno, adivinar, vigilar, moler y buscar en la biblioteca.
+- Al lanzar un hechizo o activar una habilidad se eligen los objetivos (y X) en una hoja que muestra qué va a pasar. Se puede lanzar sin efectos automáticos.
+- Cada permanente muestra botones con sus habilidades activadas, que pagan los costes que la app entiende: girar, lealtad, sacrificarlo, vidas y contadores.
+- Con la prioridad, el botón **Responder** muestra a qué respondes y lo que puedes lanzar o activar en ese momento.
+- Las reglas se avisan, no se bloquean: lo que la app no entiende se indica para hacerlo a mano. El maná todavía no se controla.
 
 ## Cómo funciona la conexión
 
@@ -74,6 +80,7 @@ js/
   net.js        sala del anfitrión y del invitado (PeerJS), reconexión y guardado
   wire.js       troceado de los mensajes grandes (PeerJS no admite mensajes JSON de 16 KB o más)
   cardinfo.js   ayudas para leer cartas (tipo, fuerza/resistencia, habilidades)
+  effects.js    lector de efectos: convierte el texto de reglas en efectos que aplica el motor
   ui/           pantallas (inicio, mazos, buscador, sala, partida) y componentes
 data/precons.json                          listas de los mazos precon
 tools/precons.py                           genera data/precons.json

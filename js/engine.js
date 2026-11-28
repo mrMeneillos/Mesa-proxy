@@ -3,7 +3,8 @@
 // y oculta la información secreta (manos y bibliotecas) a cada jugador.
 
 import { shuffle as shuf, clampInt } from './util.js';
-import { typeOf, nameOf, isPermanentType, hasKw, loyaltyOf, isLand } from './cardinfo.js';
+import { typeOf, nameOf, isPermanentType, hasKw, loyaltyOf, isLand, isCreature, ptOf } from './cardinfo.js';
+import { spellEffects, activatedAbilities, describe } from './effects.js';
 
 export const PHASES = [
   { k: 'untap', n: 'Enderezar', s: 'enderezar' },
@@ -177,6 +178,8 @@ function resetPerm(c) {
   c.face = 0;
   c.down = false;
   c.note = '';
+  c.dmg = 0;
+  delete c.pump;
 }
 
 // Mueve una carta a una zona. Devuelve la carta o null si era una ficha y deja de existir.
@@ -296,14 +299,17 @@ function resolveTop(st, ctx) {
       } else if (it.copy || c.tok) {
         delete st.cards[c.iid];
         log(st, `Se resuelve la copia de ${nm}.`, { k: 'stack' });
+        if (it.fx) applyFx(st, it, ctx);
       } else {
         c.z = 'stackgone';
         moveTo(st, c, 'graveyard', ctx);
         log(st, `Se resuelve ${nm}.`, { k: 'stack' });
+        if (it.fx) applyFx(st, it, ctx);
       }
     }
   } else {
-    log(st, `Se resuelve la habilidad de ${it.srcName || '—'}: ${short(it.text)}`, { k: 'stack' });
+    log(st, `Se resuelve la habilidad de ${it.srcName || '—'}: ${short(it.fxText || it.text)}`, { k: 'stack' });
+    if (it.fx) applyFx(st, it, ctx);
   }
   if (st.stack.length) givePrioTo(st, st.turn.active, ctx);
   else {
@@ -314,10 +320,281 @@ function resolveTop(st, ctx) {
 
 const short = (t) => (t.length > 90 ? t.slice(0, 87) + '…' : t);
 
+// ---------- efectos de las cartas ----------
+// El jugador elige objetivos y X al lanzar o activar; el motor vuelve a leer el texto de la carta
+// (no se fía de lo que mande el móvil) y aplica los efectos al resolverse. Lo que no entiende se avisa.
+
+// Referencia a un objetivo enviada por el móvil: {p: jugador} | {c: carta en el campo} | {s: objeto de la pila}
+function tgRef(st, t) {
+  if (!t || typeof t !== 'object') return null;
+  if (t.p && player(st, t.p)) return { p: t.p };
+  if (t.c && st.cards[t.c]?.z === 'battlefield') return { c: t.c };
+  if (t.s && st.stack.some((x) => x.sid === t.s)) return { s: t.s };
+  return null;
+}
+
+function refName(st, ref, ctx) {
+  if (ref.p) return pname(st, ref.p);
+  if (ref.c) return st.cards[ref.c] ? nameFor(st, st.cards[ref.c], ctx) : 'una carta';
+  const it = st.stack.find((x) => x.sid === ref.s);
+  if (!it) return 'algo de la pila';
+  return it.kind === 'spell' && st.cards[it.iid] ? nameFor(st, st.cards[it.iid], ctx) : `la habilidad de ${it.srcName}`;
+}
+
+const capWord = (w) => w.charAt(0).toUpperCase() + w.slice(1);
+
+// Ficha que crea un efecto: la que manda el móvil (real, de Scryfall) o una hecha a partir del texto
+function tokenDefId(e, given, ctx) {
+  if (given && typeof given === 'object' && ctx.addDef) {
+    const d = ctx.addDef(given);
+    if (d) return d.id;
+  }
+  const [p, t] = e.pt ? e.pt.split('/') : [];
+  const kw = e.kw.map(capWord);
+  const type = e.kind === 'creature' ? `Token Creature — ${e.name}` : e.kind === 'artifact' ? `Token Artifact — ${e.name}` : `Token — ${e.name}`;
+  const id = ('tok-' + e.name + '-' + (e.pt || '') + '-' + kw.join('-')).toLowerCase().replace(/[^a-z0-9]+/g, '-');
+  const d = ctx.addDef?.({ id, name: e.name, type_line: type, power: p, toughness: t, colors: e.colors, ci: e.colors, kw, oracle_text: kw.join(', '), custom: true });
+  return d?.id || null;
+}
+
+// Une lo leído de la carta con lo que ha elegido el jugador (objetivos, X, efectos desmarcados)
+function bindFx(st, parsed, a, ctx) {
+  const off = new Set(Array.isArray(a.off) ? a.off.slice(0, 50).map(Number) : []);
+  const tgs = Array.isArray(a.targets) ? a.targets.slice(0, 50) : [];
+  const tok = a.tokDefs && typeof a.tokDefs === 'object' ? a.tokDefs : {};
+  const x = clampInt(a.x, 0, 0, 99);
+  const fx = [];
+  parsed.fx.forEach((e, i) => {
+    if (off.has(i)) return;
+    const b = { ...e, n: e.n === 'x' ? x : e.n, x };
+    if (e.tg) b.ref = tgRef(st, tgs[i]);
+    if (e.t === 'token') b.defId = tokenDefId(e, tok[i], ctx);
+    fx.push(b);
+  });
+  const text = fx.map((e) => describe(e, e.ref ? refName(st, e.ref, ctx) : null)).join('. ');
+  return { fx, rest: parsed.rest.slice(0, 6), text };
+}
+
+const others = (st, pid) => st.players.filter((p) => !p.out && p.id !== pid);
+const playersFor = (st, who, P) => (who === 'you' ? [P] : who === 'opps' ? others(st, P.id) : st.players.filter((p) => !p.out));
+
+// Permanentes que encajan con «todas las criaturas que controlas»...
+function permsFor(st, all, P, src, ctx) {
+  const out = [];
+  for (const p of st.players)
+    for (const iid of st.zones[p.id].battlefield) {
+      const c = st.cards[iid];
+      if (all.other && src && c.iid === src.iid) continue;
+      if (all.ctrl === 'you' && c.ctrl !== P.id) continue;
+      if (all.ctrl === 'opp' && c.ctrl === P.id) continue;
+      const t = typeOf(ctx.getDef(c.def), c.face);
+      if (all.not?.some((n) => new RegExp(`\\b${n}\\b`, 'i').test(t))) continue;
+      if (all.types.some((ty) => ty === 'permanent' || new RegExp(`\\b${ty}\\b`, 'i').test(t))) out.push(c);
+    }
+  return out;
+}
+
+function damageCard(st, c, n, ctx) {
+  const d = ctx.getDef(c.def);
+  if (isCreature(d, c.face)) c.dmg = (c.dmg || 0) + n;
+  else if (/\bPlaneswalker\b/.test(typeOf(d, c.face))) c.ctr.loyalty = Math.max(0, (c.ctr.loyalty || 0) - n);
+}
+
+function destroyCard(st, c, ctx, how = 'destroy') {
+  const nm = nameFor(st, c, ctx);
+  if (how === 'destroy' && hasKw(ctx.getDef(c.def), 'Indestructible')) {
+    log(st, `${nm} es indestructible: no se destruye.`, { k: 'warn' });
+    return;
+  }
+  c.z === 'battlefield' && moveTo(st, c, how === 'exile' ? 'exile' : how === 'bounce' ? 'hand' : 'graveyard', ctx);
+  return nm;
+}
+
+// Acciones basadas en estado tras aplicar efectos: daño letal, resistencia 0, planeswalkers sin lealtad
+function stateChecks(st, ctx) {
+  for (const p of st.players)
+    for (const iid of [...st.zones[p.id].battlefield]) {
+      const c = st.cards[iid];
+      const d = ctx.getDef(c.def);
+      if (isCreature(d, c.face) && !c.down) {
+        const t = parseInt(ptOf(c, d)?.t, 10);
+        if (!Number.isFinite(t)) continue;
+        if (t <= 0 || (c.dmg && c.dmg >= t && !hasKw(d, 'Indestructible'))) {
+          const nm = nameFor(st, c, ctx);
+          moveTo(st, c, 'graveyard', ctx);
+          log(st, `${nm} muere (${t <= 0 ? 'resistencia 0' : 'daño letal'}).`, { k: 'stack' });
+        }
+      } else if (/\bPlaneswalker\b/.test(typeOf(d, c.face)) && c.ctr.loyalty === 0) {
+        const nm = nameFor(st, c, ctx);
+        moveTo(st, c, 'graveyard', ctx);
+        log(st, `${nm} se queda sin lealtad y va al cementerio.`, { k: 'stack' });
+      }
+    }
+}
+
+const INTERACTIVE = new Set(['scry', 'surveil', 'search']);
+
+function applyFx(st, it, ctx, from = 0) {
+  const P = player(st, it.ctrl);
+  if (!P) return;
+  const srcCard = st.cards[it.src || it.iid];
+  const srcName = it.srcName || (srcCard ? nameFor(st, srcCard, ctx) : 'el efecto');
+  const lines = [];
+  const say = (m) => lines.push(m);
+  const warn = (m) => log(st, `${srcName}: ${m}`, { k: 'warn' });
+  for (let i = from; i < it.fx.length; i++) {
+    const e = it.fx[i];
+    let tg = null;
+    if (e.tg) {
+      if (!e.ref) {
+        if (!e.opt) warn(`${describe(e)} — no se eligió objetivo; hazlo a mano.`);
+        continue;
+      }
+      tg = e.ref.p ? player(st, e.ref.p) : e.ref.c ? st.cards[e.ref.c] : st.stack.find((x) => x.sid === e.ref.s);
+      if (!tg || (e.ref.c && tg.z !== 'battlefield') || (e.ref.p && tg.out)) {
+        warn(`${describe(e)} — el objetivo ya no está.`);
+        continue;
+      }
+    }
+    const list = e.ref?.p ? [tg] : e.who ? playersFor(st, e.who, P) : [];
+    switch (e.t) {
+      case 'draw':
+        for (const p of list) say(`${p.name} roba ${drawN(st, p.id, e.n)}`);
+        break;
+      case 'damage':
+        if (e.ref?.c) {
+          damageCard(st, tg, e.n, ctx);
+          say(`${e.n} de daño a ${nameFor(st, tg, ctx)}`);
+        }
+        if (e.all) {
+          const cs = permsFor(st, e.all, P, srcCard, ctx);
+          for (const c of cs) damageCard(st, c, e.n, ctx);
+          say(`${e.n} de daño a ${cs.length} criatura${cs.length === 1 ? '' : 's'}`);
+        }
+        for (const p of list) {
+          p.life -= e.n;
+          say(`${p.name} recibe ${e.n} de daño (vidas: ${p.life})`);
+        }
+        break;
+      case 'gain':
+      case 'lose':
+        for (const p of list) {
+          p.life += e.t === 'gain' ? e.n : -e.n;
+          say(`${p.name} ${e.t === 'gain' ? 'gana' : 'pierde'} ${e.n} vidas (vidas: ${p.life})`);
+        }
+        break;
+      case 'destroy':
+      case 'exile':
+      case 'bounce': {
+        const verb = { destroy: 'destruye', exile: 'exilia', bounce: 'devuelve a la mano' }[e.t];
+        const cs = e.all ? permsFor(st, e.all, P, srcCard, ctx) : [tg];
+        const names = cs.map((c) => destroyCard(st, c, ctx, e.t)).filter(Boolean);
+        say(names.length ? `${verb} ${names.length > 4 ? names.length + ' permanentes' : names.join(', ')}` : `no ${verb} nada`);
+        break;
+      }
+      case 'counter': {
+        const nm = refName(st, e.ref, ctx);
+        if (e.unless) {
+          warn(`si su controlador no paga ${e.unless}, retirad ${nm} de la pila (tócalo en la pila).`);
+          break;
+        }
+        st.stack = st.stack.filter((x) => x !== tg);
+        if (tg.kind === 'spell') {
+          const c = st.cards[tg.iid];
+          if (c) {
+            c.z = 'stackgone';
+            if (tg.copy || c.tok) delete st.cards[c.iid];
+            else moveTo(st, c, 'graveyard', ctx);
+          }
+        }
+        say(`contrarresta ${nm}`);
+        break;
+      }
+      case 'token': {
+        const d = e.defId && ctx.getDef(e.defId);
+        if (!d) {
+          warn('no se ha podido crear la ficha; créala a mano.');
+          break;
+        }
+        for (let k = 0; k < e.n; k++) {
+          const c = mk(st, d.id, P.id, 'battlefield');
+          c.tok = true;
+          c.z = 'stackgone';
+          moveTo(st, c, 'battlefield', ctx, { ctrl: P.id });
+          if (e.tapped) c.tapped = true;
+        }
+        say(`crea ${e.n === 1 ? 'una ficha' : e.n + ' fichas'} de ${d.name}`);
+        break;
+      }
+      case 'counters': {
+        const cs = e.self ? (srcCard?.z === 'battlefield' ? [srcCard] : []) : e.all ? permsFor(st, e.all, P, srcCard, ctx) : [tg];
+        for (const c of cs) c.ctr[e.k] = (c.ctr[e.k] || 0) + e.n;
+        say(`pone ${e.n} contador${e.n === 1 ? '' : 'es'} ${e.k} en ${cs.length === 1 ? nameFor(st, cs[0], ctx) : cs.length + ' permanentes'}`);
+        break;
+      }
+      case 'tap':
+      case 'untap': {
+        const cs = e.all ? permsFor(st, e.all, P, srcCard, ctx) : [tg];
+        for (const c of cs) c.tapped = e.t === 'tap';
+        say(`${e.t === 'tap' ? 'gira' : 'endereza'} ${cs.length === 1 ? nameFor(st, cs[0], ctx) : cs.length + ' permanentes'}`);
+        break;
+      }
+      case 'pump': {
+        const val = (v) => (v.endsWith('x') ? (v[0] === '-' ? -e.x : e.x) : parseInt(v, 10) || 0);
+        const cs = e.self ? (srcCard?.z === 'battlefield' ? [srcCard] : []) : e.all ? permsFor(st, e.all, P, srcCard, ctx) : [tg];
+        for (const c of cs) c.pump = { p: (c.pump?.p || 0) + val(e.p), t: (c.pump?.t || 0) + val(e.tt) };
+        say(`${cs.length === 1 ? nameFor(st, cs[0], ctx) : cs.length + ' criaturas'} obtiene ${e.p.replace('x', e.x)}/${e.tt.replace('x', e.x)} hasta el final del turno`);
+        break;
+      }
+      case 'mill':
+        for (const p of list) {
+          const z = st.zones[p.id];
+          let k = 0;
+          for (; k < e.n && z.library.length; k++) moveTo(st, st.cards[z.library[0]], 'graveyard', ctx);
+          say(`${p.name} muele ${k}`);
+        }
+        break;
+      case 'scry':
+      case 'surveil':
+      case 'search': {
+        const z = st.zones[P.id];
+        const msg = e.t === 'search' ? { kind: 'search', iids: [...z.library] } : { kind: 'look', iids: z.library.slice(0, e.n), why: describe(e) };
+        ctx.priv?.push({ to: P.id, msg });
+        say(e.t === 'search' ? `${P.name} busca en su biblioteca` : `${P.name} ${e.t === 'scry' ? 'adivina' : 'vigila'} ${e.n}`);
+        // Lo que venga después (p. ej. «roba una carta» tras adivinar) espera a que el jugador coloque las cartas
+        if (e.t !== 'search' && i < it.fx.length - 1) {
+          st.pendingFx = { pid: P.id, it: { ...it, srcName }, from: i + 1 };
+          if (lines.length) log(st, `${srcName}: ${lines.join('; ')}.`, { k: 'stack' });
+          return;
+        }
+        break;
+      }
+    }
+  }
+  if (lines.length) log(st, `${srcName}: ${lines.join('; ')}.`, { k: 'stack' });
+  if (from === 0 || !st.pendingFx) for (const r of it.rest || []) warn(`hazlo a mano: «${short(r)}»`);
+  stateChecks(st, ctx);
+}
+
+// Termina un efecto que esperaba al jugador (adivinar, vigilar...)
+function runPending(st, ctx) {
+  const pf = st.pendingFx;
+  if (!pf) return;
+  st.pendingFx = null;
+  applyFx(st, pf.it, ctx, pf.from);
+}
+
 // ---------- turnos ----------
 
 function newTurn(st, ctx) {
   clearCombat(st);
+  // El daño y los «hasta el final del turno» desaparecen
+  for (const p of st.players)
+    for (const iid of st.zones[p.id].battlefield) {
+      const c = st.cards[iid];
+      c.dmg = 0;
+      delete c.pump;
+    }
   const next = nextAlive(st, st.turn.active);
   st.turn.n++;
   st.turn.active = next;
@@ -512,9 +789,13 @@ const ACTIONS = {
       return err('Las tierras no se lanzan: usa «Jugar tierra»');
     const from = c.z;
     const owner = player(st, c.owner);
+    // Efectos del hechizo con los objetivos elegidos (antes de ponerlo en la pila: no puede apuntarse a sí mismo)
+    const parsed = a.auto === false ? null : spellEffects(d, c.face);
+    const bound = parsed && (parsed.fx.length || parsed.rest.length) ? bindFx(st, parsed, a, ctx) : null;
     moveTo(st, c, 'stack', ctx);
     c.ctrl = P.id;
     const it = { sid: 's' + st.nid++, kind: 'spell', iid: c.iid, ctrl: P.id, from };
+    if (bound) Object.assign(it, { fx: bound.fx, rest: bound.rest, fxText: bound.text });
     st.stack.push(it);
     let extra = '';
     if (from === 'command' && c.cmd && owner) {
@@ -522,7 +803,68 @@ const ACTIONS = {
       const tax = (owner.cmdTax[c.iid] - 1) * 2;
       extra = tax ? ` desde la zona de mando (impuesto de comandante: +${tax})` : ' desde la zona de mando';
     } else if (from !== 'hand') extra = ` desde ${from === 'library' ? 'la biblioteca' : 'el ' + ZONE_NAMES[from]}`;
-    log(st, `${P.name} lanza ${nameFor(st, c, ctx)}${extra}.`, { k: 'stack', by: P.id });
+    log(st, `${P.name} lanza ${nameFor(st, c, ctx)}${extra}${it.fxText ? `: ${it.fxText}` : ''}.`, { k: 'stack', by: P.id });
+    afterStackAdd(st, P.id, ctx);
+  },
+
+  // Activar una habilidad de un permanente: se pagan los costes que la app entiende ({T}, lealtad,
+  // sacrificarlo, vidas, quitar contadores) y, si no es de maná, va a la pila con sus efectos.
+  activate(st, P, a, ctx) {
+    const [c, e] = cardFor(st, P, a.iid);
+    if (!c) return err(e);
+    if (c.z !== 'battlefield') return err('Solo se activan habilidades de permanentes en el campo');
+    if (c.down) return err('Las cartas boca abajo no tienen habilidades');
+    const d = ctx.getDef(c.def);
+    const ab = activatedAbilities(d, c.face)[clampInt(a.idx, -1, 0, 50)];
+    if (!ab) return err('Esa habilidad no existe');
+    const nm = nameFor(st, c, ctx);
+    const warns = [];
+    const paid = [];
+    if (c.ctrl !== P.id) warns.push(`no controlas ${nm}`);
+    if (ab.cost.tap) {
+      if (c.tapped) warns.push(`${nm} ya estaba girada`);
+      else if (c.sick && isCreature(d, c.face) && !hasKw(d, 'Haste')) warns.push(`${nm} tiene mareo de invocación`);
+      c.tapped = true;
+      paid.push('la gira');
+    }
+    if (ab.cost.untap) {
+      c.tapped = false;
+      paid.push('la endereza');
+    }
+    if (ab.cost.loyalty != null) {
+      const v = ab.cost.loyalty === '-x' ? -clampInt(a.x, 0, 0, 99) : ab.cost.loyalty === 'x' ? clampInt(a.x, 0, 0, 99) : ab.cost.loyalty;
+      const now = (c.ctr.loyalty || 0) + v;
+      if (now < 0) warns.push(`${nm} no tiene lealtad suficiente`);
+      if (st.turn.active !== P.id || st.stack.length) warns.push('las habilidades de lealtad solo se activan en tu fase principal con la pila vacía');
+      c.ctr.loyalty = Math.max(0, now);
+      paid.push(`lealtad ${v > 0 ? '+' : ''}${v}`);
+    }
+    if (ab.cost.life) {
+      P.life -= ab.cost.life;
+      paid.push(`paga ${ab.cost.life} vidas`);
+    }
+    if (ab.cost.ctr) {
+      const have = c.ctr[ab.cost.ctr.k] || 0;
+      if (have < ab.cost.ctr.n) warns.push(`${nm} no tiene contadores ${ab.cost.ctr.k} suficientes`);
+      const left = Math.max(0, have - ab.cost.ctr.n);
+      if (left) c.ctr[ab.cost.ctr.k] = left;
+      else delete c.ctr[ab.cost.ctr.k];
+      paid.push(`quita ${ab.cost.ctr.n} contador${ab.cost.ctr.n === 1 ? '' : 'es'} ${ab.cost.ctr.k}`);
+    }
+    if (ab.cost.mana) paid.push(`paga ${ab.cost.mana}`);
+    for (const o of ab.cost.other) paid.push(`(a mano: ${o})`);
+    if (ab.sorcery && (st.turn.active !== P.id || st.stack.length)) warns.push('esta habilidad solo se activa como un conjuro');
+    for (const w of warns) log(st, `Aviso: ${w}.`, { k: 'warn', by: P.id });
+    const costTxt = paid.length ? ` (${paid.join(', ')})` : '';
+    if (ab.mana) {
+      log(st, `${P.name} activa ${nm}${costTxt}: ${ab.fx.map((x) => describe(x)).join(', ')}.`, { by: P.id });
+      if (ab.cost.sacSelf) moveTo(st, c, 'graveyard', ctx);
+      return;
+    }
+    const bound = bindFx(st, ab, a, ctx);
+    st.stack.push({ sid: 's' + st.nid++, kind: 'ability', src: c.iid, srcName: nm, ctrl: P.id, text: ab.text, fx: bound.fx, rest: bound.rest, fxText: bound.text });
+    log(st, `${P.name} activa ${nm}${costTxt}${bound.text ? `: ${bound.text}` : ''}.`, { k: 'stack', by: P.id });
+    if (ab.cost.sacSelf) moveTo(st, c, 'graveyard', ctx);
     afterStackAdd(st, P.id, ctx);
   },
 
@@ -792,6 +1134,7 @@ const ACTIONS = {
     if (lists.hand.length) parts.push(`${lists.hand.length} a la mano`);
     if (graveNames.length) parts.push(`al cementerio: ${graveNames.join(', ')}`);
     log(st, `${P.name} coloca las cartas: ${parts.join('; ') || 'sin cambios'}.`, { by: P.id });
+    if (st.pendingFx?.pid === P.id) runPending(st, ctx);
   },
 
   search(st, P) {
@@ -859,14 +1202,17 @@ export function apply(st, pid, a, ctx) {
   if (!P) return { ok: false, err: 'Jugador desconocido' };
   if (!a || typeof a.type !== 'string' || !Object.hasOwn(ACTIONS, a.type)) return { ok: false, err: 'Acción desconocida' };
   if (P.out && !['chat'].includes(a.type)) return { ok: false, err: 'Has abandonado la partida' };
+  ctx.priv = []; // mensajes privados que generan los efectos al resolverse (adivinar, buscar...)
+  // Si el jugador tenía un efecto a medias (p. ej. no colocó las cartas al adivinar), se termina antes
+  if (st.pendingFx?.pid === pid && a.type !== 'arrange') runPending(st, ctx);
   const res = ACTIONS[a.type](st, P, a, ctx) || {};
-  if (res.err) return { ok: false, err: res.err };
+  if (res.err) return { ok: false, err: res.err, priv: ctx.priv };
   if (!st.stack.length) {
     st.turn.prio = null;
     st.turn.passed = [];
   } else if (!st.turn.prio) givePrioTo(st, st.turn.active, ctx);
   st.v++;
-  return { ok: true, priv: res.priv || [] };
+  return { ok: true, priv: [...(res.priv || []), ...ctx.priv] };
 }
 
 // Cuando un jugador se desconecta con la prioridad, se pasa automáticamente

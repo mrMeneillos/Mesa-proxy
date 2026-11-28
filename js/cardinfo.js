@@ -75,13 +75,16 @@ export function imgOf(d, i = 0, size = 'small') {
 export function ptOf(c, d) {
   const f = face(d, c?.face || 0);
   if (!f || f.power == null || f.toughness == null) return null;
+  // Contadores +1/+1 y -1/-1, y modificadores hasta el final del turno (p. ej. +3/+3 de Crecimiento gigante)
   const delta = (c?.ctr?.['+1/+1'] || 0) - (c?.ctr?.['-1/-1'] || 0);
-  const add = (v) => {
+  const dp = delta + (c?.pump?.p || 0);
+  const dt = delta + (c?.pump?.t || 0);
+  const add = (v, dd) => {
     const n = parseInt(v, 10);
-    if (String(n) === String(v)) return String(n + delta);
-    return delta ? `${v}${delta > 0 ? '+' : ''}${delta}` : String(v);
+    if (String(n) === String(v)) return String(n + dd);
+    return dd ? `${v}${dd > 0 ? '+' : ''}${dd}` : String(v);
   };
-  return { p: add(f.power), t: add(f.toughness), changed: delta !== 0 };
+  return { p: add(f.power, dp), t: add(f.toughness, dt), changed: dp !== 0 || dt !== 0 };
 }
 
 export function loyaltyOf(d, i = 0) {
