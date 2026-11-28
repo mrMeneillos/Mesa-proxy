@@ -430,3 +430,9 @@ body[data-screen='game'] { overflow: hidden; overscroll-behavior: none; }
 .manapick .sym { width: 26px; height: 26px; }
 .nomana p { margin: 6px 0; }
 .nomana .sym { width: 1.15em; height: 1.15em; }
+
+/* ---------- combate ---------- */
+.att-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin: 4px 0 6px; }
+.att-h span { color: var(--muted); }
+.att-h small { width: 100%; color: var(--brass); font-size: 13px; }
+.tgc.dim { opacity: 0.5; }

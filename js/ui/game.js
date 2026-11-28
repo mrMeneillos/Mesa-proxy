@@ -150,6 +150,10 @@ function barHtml() {
   if (v.stack.length && v.turn.prio === v.me)
     return `<button class="btn" data-a="respond">Responder</button><button class="btn primary grow" data-a="passPrio">Pasar prioridad</button>`;
   if (v.stack.length) return `<button class="btn" data-a="gDraw">Robar</button><span class="bar-msg">Esperando a ${esc(pl(v.turn.prio)?.name || '—')}…</span>`;
+  // Bloqueos: el defensor decide; los demás esperan (el activo puede seguir sin esperar)
+  if (blocksPendingFor(v, v.me)) return `<button class="btn primary grow" data-a="openBlocks">Decidir bloqueos</button>`;
+  const waiting = v.combat && PHASES[v.turn.phase]?.k === 'block' ? v.combat.asked.filter((pid) => !v.combat.done.includes(pid)) : [];
+  if (waiting.length) return `<span class="bar-msg">Esperando los bloqueos de ${esc(waiting.map((pid) => pl(pid)?.name).join(', '))}…</span>${myTurn || R().isHost ? '<button class="btn" data-a="forceNext">Seguir</button>' : ''}`;
   if (myTurn)
     return `<button class="btn" data-a="gDraw">Robar</button><button class="btn primary grow" data-a="nextPhase">${next ? `Ir a ${esc(next.s)} ›` : 'Fin de turno ›'}</button><button class="btn" data-a="endTurn">Pasar turno</button>`;
   return `<button class="btn" data-a="gDraw">Robar</button><span class="bar-msg">Turno de ${esc(pl(v.turn.active)?.name || '—')} · ${esc(ph.n)}</span>`;
@@ -251,6 +255,11 @@ SCREENS.game = {
     }
     S.lastPrioState = `${v.stack.length}:${v.turn.prio}:${v.stack.at(-1)?.sid}`;
     S.lastPrio = v.v;
+    if (blocksPendingFor(v, v.me) && S.blockAsked !== `${v.turn.n}` && !S.sheets.length) {
+      S.blockAsked = `${v.turn.n}`;
+      navigator.vibrate?.([40, 60, 40]);
+      openSheet('blocks', {});
+    }
     keepAwake();
   },
 };
@@ -409,6 +418,8 @@ SHEETS.gcard = {
         ${Object.keys(c.ctr || {}).length ? `<p class="hint">Contadores: ${Object.entries(c.ctr).map(([k, n]) => `${esc(k === 'loyalty' ? 'lealtad' : k)} ${n}`).join(', ')}</p>` : ''}
         ${c.note ? `<p class="hint">Nota: ${esc(c.note)}</p>` : ''}
         ${c.dmg ? `<p class="hint">Daño recibido este turno: ${c.dmg}</p>` : ''}
+        ${c.att ? `<p class="hint">Ataca ${esc(attackLabel(c))}</p>` : ''}
+        ${c.blk && v.cards[c.blkOf] ? `<p class="hint">Bloquea a ${esc(nameOf(def(v.cards[c.blkOf].def), v.cards[c.blkOf].face))}</p>` : ''}
       </div>
       ${abBtns.length ? `<h4 class="grp">Habilidades</h4><div class="actions">${abBtns.join('')}</div>` : ''}
       <div class="actions grid2">${acts.join('')}</div>
@@ -496,8 +507,24 @@ SHEETS.pool = {
   },
 };
 A.poolAdj = (ds) => act({ type: 'pool', c: ds.c, d: parseInt(ds.d, 10) });
-A.gAttack = (ds) => doClose({ type: 'attack', iid: curIid(ds) });
-A.gBlock = (ds) => doClose({ type: 'block', iid: curIid(ds) });
+// Atacar: si hay varios rivales (o planeswalkers), se elige a quién
+A.gAttack = (ds) => {
+  const iid = curIid(ds);
+  if (V()?.cards[iid]?.att) return doClose({ type: 'attack', iid });
+  const opts = attackOptions();
+  if (opts.length <= 1) return doClose({ type: 'attack', iid, to: opts[0]?.ref });
+  closeSheet(true);
+  openSheet('attackTo', { iid });
+};
+// Bloquear desde la carta: si atacan varias criaturas, se elige a cuál
+A.gBlock = (ds) => {
+  const iid = curIid(ds);
+  if (V()?.cards[iid]?.blk) return doClose({ type: 'block', iid });
+  const atts = attackersOn(V().me);
+  if (atts.length <= 1) return doClose({ type: 'block', iid, of: atts[0]?.iid });
+  closeSheet(true);
+  openSheet('blockOf', { iid });
+};
 A.gFlip = (ds) => {
   act({ type: 'flip', iid: curIid(ds) });
 };
@@ -819,6 +846,104 @@ A.respAb = (ds) => activateFlow(ds.i, parseInt(ds.n, 10));
 A.respPass = () => {
   closeSheet(true);
   act({ type: 'pass' });
+};
+
+// ---------- combate ----------
+const KW_ES = { Flying: 'volar', Reach: 'alcance', Trample: 'arrollar', 'First strike': 'dañar primero', 'Double strike': 'dañar dos veces', Deathtouch: 'toque mortal', Lifelink: 'vínculo vital', Menace: 'amenaza', Vigilance: 'vigilancia', Indestructible: 'indestructible' };
+const kwText = (d) => Object.keys(KW_ES).filter((k) => hasKw(d, k)).map((k) => KW_ES[k]).join(', ');
+const ptText = (c) => {
+  const pt = ptOf(c, def(c.def));
+  return pt ? `${pt.p}/${pt.t}` : '';
+};
+
+// A quién se puede atacar: rivales y sus planeswalkers y batallas
+function attackOptions() {
+  const v = V();
+  const out = [];
+  for (const p of v.players) {
+    if (p.out || p.id === v.me) continue;
+    out.push({ ref: { p: p.id }, label: p.name, sub: `${p.life} vidas` });
+    for (const iid of v.zones[p.id].battlefield) {
+      const c = v.cards[iid];
+      const d = c && def(c.def);
+      if (d && !c.down && /\b(Planeswalker|Battle)\b/.test(typeOf(d, c.face))) out.push({ ref: { c: iid }, label: nameOf(d, c.face), sub: `de ${p.name}${c.ctr?.loyalty != null ? ` · lealtad ${c.ctr.loyalty}` : ''}` });
+    }
+  }
+  return out;
+}
+SHEETS.attackTo = {
+  title: () => 'Atacar a…',
+  html: () => `<p class="hint">En Magic se ataca a un jugador o a sus planeswalkers. Sus criaturas pueden bloquear.</p><div class="tgs">${attackOptions().map((o) => `<button class="tgc" data-a="attTo" data-r="${esc(refKey(o.ref))}">${esc(o.label)}<small>${esc(o.sub)}</small></button>`).join('')}</div>`,
+};
+A.attTo = (ds) => doClose({ type: 'attack', iid: topSheet().iid, to: keyRef(ds.r) });
+
+// Atacantes que van contra un jugador (o contra sus planeswalkers)
+function attackersOn(pid) {
+  const v = V();
+  return Object.values(v.cards).filter((c) => c.att && c.z === 'battlefield' && (c.attTo?.p === pid || (c.attTo?.c && v.cards[c.attTo.c]?.ctrl === pid)));
+}
+const attackLabel = (c) => {
+  const v = V();
+  if (c.attTo?.p) return c.attTo.p === v.me ? 'a ti' : `a ${pl(c.attTo.p)?.name || ''}`;
+  const t = v.cards[c.attTo?.c];
+  return t ? `a ${nameOf(def(t.def), t.face)}` : '';
+};
+SHEETS.blockOf = {
+  title: () => '¿A qué criatura bloqueas?',
+  html: () => `<div class="tgs">${attackersOn(V().me).map((c) => `<button class="tgc" data-a="blockOf" data-i="${esc(c.iid)}">${esc(nameOf(def(c.def), c.face))} ${esc(ptText(c))}<small>ataca ${esc(attackLabel(c))}</small></button>`).join('')}</div>`,
+};
+A.blockOf = (ds) => doClose({ type: 'block', iid: topSheet().iid, of: ds.i });
+
+// Hoja de bloqueos: se abre sola al defensor. Para cada atacante, eliges con qué criaturas lo bloqueas
+const blocksPendingFor = (v, pid) => v.combat && PHASES[v.turn.phase]?.k === 'block' && v.combat.asked.includes(pid) && !v.combat.done.includes(pid);
+A.openBlocks = () => openSheet('blocks', {});
+SHEETS.blocks = {
+  title: () => 'Te atacan: ¿bloqueas?',
+  wide: true,
+  html(sh) {
+    const v = V();
+    sh.assign ||= {};
+    const atts = attackersOn(v.me);
+    const mine = v.zones[v.me].battlefield.map((i) => v.cards[i]).filter((c) => c && !c.tapped && !c.down && isCreature(def(c.def), c.face));
+    let dmg = 0;
+    const rows = atts
+      .map((a) => {
+        const d = def(a.def);
+        const blockedBy = mine.filter((b) => sh.assign[b.iid] === a.iid);
+        if (!blockedBy.length && a.attTo?.p === v.me) dmg += parseInt(ptOf(a, d)?.p, 10) || 0;
+        const kws = kwText(d);
+        const chips = mine
+          .map((b) => {
+            const other = sh.assign[b.iid] && sh.assign[b.iid] !== a.iid;
+            const on = sh.assign[b.iid] === a.iid;
+            const bd = def(b.def);
+            const noFly = hasKw(d, 'Flying') && !hasKw(bd, 'Flying') && !hasKw(bd, 'Reach');
+            return `<button class="tgc ${on ? 'on' : ''} ${other || noFly ? 'dim' : ''}" data-a="blkPick" data-b="${esc(b.iid)}" data-at="${esc(a.iid)}">${esc(nameOf(bd, b.face))} ${esc(ptText(b))}<small>${on ? 'bloquea' : other ? 'ya bloquea a otra' : noFly ? 'no puede (vuela)' : 'tocar para bloquear'}</small></button>`;
+          })
+          .join('');
+        return `<li><div class="att-h"><b>${esc(nameOf(d, a.face))}</b> ${esc(ptText(a))} <span>ataca ${esc(attackLabel(a))}</span>${kws ? `<small>${esc(kws)}</small>` : ''}</div><div class="tgs">${chips || '<p class="hint">No tienes criaturas sin girar.</p>'}</div></li>`;
+      })
+      .join('');
+    const life = me()?.life ?? 0;
+    return `<ul class="fxl">${rows}</ul>
+      <p class="check ${dmg ? 'bad' : ''}">${dmg ? `Así recibes <b>${dmg}</b> de daño (te quedarías en ${life - dmg} vidas).` : 'Así no recibes daño de combate.'}</p>
+      <div class="actions"><button class="btn primary block" data-a="blkGo">Confirmar bloqueos</button>
+      <button class="btn block" data-a="blkNone">No bloquear: recibir el daño</button></div>`;
+  },
+};
+A.blkPick = (ds) => {
+  const sh = topSheet();
+  sh.assign[ds.b] = sh.assign[ds.b] === ds.at ? undefined : ds.at;
+  renderSheet();
+};
+A.blkGo = () => {
+  const sh = topSheet();
+  const assign = Object.fromEntries(Object.entries(sh.assign || {}).filter(([, a]) => a));
+  doClose({ type: 'blocks', assign });
+};
+A.blkNone = () => doClose({ type: 'blocks', assign: {} });
+A.forceNext = async () => {
+  if (await confirmDlg('¿Seguir sin esperar los bloqueos?', 'Úsalo si el otro jugador no responde. Sus criaturas no bloquearán.')) act({ type: 'next', force: true });
 };
 
 // ---------- fichas ----------

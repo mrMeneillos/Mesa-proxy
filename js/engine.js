@@ -182,6 +182,10 @@ function resetPerm(c) {
   c.note = '';
   c.dmg = 0;
   delete c.pump;
+  delete c.dtouch;
+  delete c.attTo;
+  delete c.blkOf;
+  delete c.blocked;
 }
 
 // Mueve una carta a una zona. Devuelve la carta o null si era una ficha y deja de existir.
@@ -247,6 +251,139 @@ function clearCombat(st) {
     c.att = false;
     c.blk = false;
     c.attT = false;
+    delete c.attTo;
+    delete c.blkOf;
+    delete c.blocked;
+  }
+  st.combat = null;
+}
+
+// ---------- combate ----------
+// Al atacar se elige a quién (jugador, planeswalker o batalla). Al pasar a «Declarar bloqueadores»
+// se pregunta a cada defensor con criaturas sin girar; cuando todos deciden, el daño se hace solo.
+
+const KW = (c, ctx, k) => hasKw(ctx.getDef(c.def), k);
+const attackers = (st) => Object.values(st.cards).filter((c) => c.att && c.z === 'battlefield');
+const blockersOf = (st, a) => Object.values(st.cards).filter((c) => c.blk && c.blkOf === a.iid && c.z === 'battlefield');
+const defenderOf = (st, c) => (c.attTo?.p ? c.attTo.p : c.attTo?.c ? st.cards[c.attTo.c]?.ctrl : null);
+const powerOf = (c, ctx) => Math.max(0, parseInt(ptOf(c, ctx.getDef(c.def))?.p, 10) || 0);
+const toughOf = (c, ctx) => parseInt(ptOf(c, ctx.getDef(c.def))?.t, 10) || 0;
+const untappedCreatures = (st, pid, ctx) =>
+  st.zones[pid].battlefield.map((i) => st.cards[i]).filter((c) => !c.tapped && !c.down && isCreature(ctx.getDef(c.def), c.face));
+
+// A quién ataca: el jugador o el planeswalker/batalla pedido, o el primer rival
+function attackTarget(st, P, to, ctx) {
+  if (to?.p && to.p !== P.id && player(st, to.p) && !player(st, to.p).out) return { p: to.p };
+  if (to?.c) {
+    const t = st.cards[to.c];
+    if (t && t.z === 'battlefield' && t.ctrl !== P.id && /\b(Planeswalker|Battle)\b/.test(typeOf(ctx.getDef(t.def), t.face))) return { c: to.c };
+  }
+  const o = others(st, P.id)[0];
+  return o ? { p: o.id } : null;
+}
+const targetName = (st, to, ctx) => (to?.p ? pname(st, to.p) : to?.c && st.cards[to.c] ? nameFor(st, st.cards[to.c], ctx) : '—');
+
+// ¿Falta algún defensor por decidir sus bloqueos?
+function blocksPending(st, ctx) {
+  if (PHASES[st.turn.phase]?.k !== 'block' || !st.combat) return false;
+  return st.combat.asked.some((pid) => !st.combat.done.includes(pid) && isConnected(ctx, pid) && !player(st, pid)?.out);
+}
+const pendingNames = (st, ctx) => st.combat.asked.filter((pid) => !st.combat.done.includes(pid) && isConnected(ctx, pid)).map((pid) => pname(st, pid)).join(', ');
+
+// Al entrar en «Declarar bloqueadores»: a quién hay que preguntar
+function startBlocks(st, ctx) {
+  const atts = attackers(st);
+  if (!atts.length) {
+    st.combat = null;
+    return;
+  }
+  const defenders = [...new Set(atts.map((c) => defenderOf(st, c)).filter(Boolean))];
+  const asked = defenders.filter((pid) => isConnected(ctx, pid) && untappedCreatures(st, pid, ctx).length);
+  st.combat = { asked, done: [] };
+  for (const pid of defenders) if (!asked.includes(pid)) log(st, `${pname(st, pid)} no tiene criaturas sin girar: no puede bloquear.`, { k: 'combat' });
+  if (asked.length) log(st, `${asked.map((pid) => pname(st, pid)).join(', ')}: ¿bloqueas o recibes el daño?`, { k: 'combat' });
+}
+
+// Bloquear un atacante con una criatura (con avisos, sin impedirlo)
+function doBlock(st, P, b, at, ctx, lines) {
+  const bn = nameFor(st, b, ctx);
+  const an = nameFor(st, at, ctx);
+  const bd = ctx.getDef(b.def);
+  if (!isCreature(bd, b.face)) log(st, `Aviso: ${bn} no es una criatura.`, { k: 'warn', by: P.id });
+  if (b.tapped) log(st, `Aviso: ${bn} está girada y no puede bloquear.`, { k: 'warn', by: P.id });
+  if (KW(at, ctx, 'Flying') && !hasKw(bd, 'Flying') && !hasKw(bd, 'Reach')) log(st, `Aviso: ${an} vuela; ${bn} no puede bloquearla (no tiene volar ni alcance).`, { k: 'warn', by: P.id });
+  b.blk = true;
+  b.blkOf = at.iid;
+  at.blocked = true;
+  lines.push(`${an} con ${bn}`);
+}
+
+// Un paso de daño de combate. who(c): qué criaturas hacen daño en este paso (dañar primero...)
+function dealStep(st, ctx, who, lines) {
+  const ev = [];
+  for (const a of attackers(st)) {
+    const bls = blockersOf(st, a);
+    if (who(a)) {
+      let left = powerOf(a, ctx);
+      const dt = KW(a, ctx, 'Deathtouch');
+      const trample = KW(a, ctx, 'Trample');
+      const tgt = a.attTo?.p ? { p: a.attTo.p } : a.attTo?.c && st.cards[a.attTo.c]?.z === 'battlefield' ? { c: st.cards[a.attTo.c] } : null;
+      if (!a.blocked) {
+        if (left && tgt) ev.push({ src: a, ...tgt, n: left });
+      } else {
+        // Daño letal a cada bloqueador en orden; lo que sobre, al último (o al defensor si arrolla)
+        bls.forEach((b, k) => {
+          if (left <= 0) return;
+          const lethal = dt ? 1 : Math.max(1, toughOf(b, ctx) - (b.dmg || 0));
+          const give = k === bls.length - 1 && !trample ? left : Math.min(left, lethal);
+          ev.push({ src: a, c: b, n: give });
+          left -= give;
+        });
+        if (left > 0 && trample && tgt) ev.push({ src: a, ...tgt, n: left });
+      }
+    }
+    for (const b of bls) if (who(b) && powerOf(b, ctx)) ev.push({ src: b, c: a, n: powerOf(b, ctx) });
+  }
+  for (const e of ev) {
+    if (e.n <= 0) continue;
+    const sn = nameFor(st, e.src, ctx);
+    if (e.c) {
+      if (e.c.z !== 'battlefield') continue;
+      damageCard(st, e.c, e.n, ctx);
+      if (KW(e.src, ctx, 'Deathtouch') && isCreature(ctx.getDef(e.c.def), e.c.face)) e.c.dtouch = true;
+      lines.push(`${sn} hace ${e.n} a ${nameFor(st, e.c, ctx)}`);
+    } else {
+      const T = player(st, e.p);
+      if (!T) continue;
+      T.life -= e.n;
+      if (e.src.cmd) T.cmdDmg[e.src.iid] = (T.cmdDmg[e.src.iid] || 0) + e.n;
+      lines.push(`${sn} hace ${e.n} a ${T.name} (${T.life} vidas${e.src.cmd ? `, ${T.cmdDmg[e.src.iid]} de comandante` : ''})`);
+    }
+    if (KW(e.src, ctx, 'Lifelink')) {
+      const C = player(st, e.src.ctrl);
+      if (C) C.life += e.n;
+    }
+  }
+}
+
+// Al entrar en «Daño de combate»: se hace todo el daño (primero quien daña primero)
+function combatDamage(st, ctx) {
+  const atts = attackers(st);
+  if (!atts.length) return;
+  const first = (c) => KW(c, ctx, 'First strike') || KW(c, ctx, 'Double strike');
+  const fighters = atts.flatMap((a) => [a, ...blockersOf(st, a)]);
+  const lines = [];
+  if (fighters.some(first)) {
+    dealStep(st, ctx, first, lines);
+    stateChecks(st, ctx);
+    dealStep(st, ctx, (c) => !first(c) || KW(c, ctx, 'Double strike'), lines);
+  } else dealStep(st, ctx, () => true, lines);
+  log(st, lines.length ? `Daño de combate: ${lines.join('; ')}.` : 'Daño de combate: nadie hace daño.', { k: 'combat' });
+  stateChecks(st, ctx);
+  for (const p of st.players) {
+    if (p.out) continue;
+    const cmd = Object.values(p.cmdDmg || {}).some((n) => n >= 21);
+    if (p.life <= 0 || cmd) log(st, `${p.name} ${cmd ? 'ha recibido 21 de daño de un comandante' : `se ha quedado en ${p.life} vidas`}: ha perdido (puede abandonar desde el menú).`, { k: 'warn' });
   }
 }
 
@@ -421,7 +558,7 @@ function stateChecks(st, ctx) {
       if (isCreature(d, c.face) && !c.down) {
         const t = parseInt(ptOf(c, d)?.t, 10);
         if (!Number.isFinite(t)) continue;
-        if (t <= 0 || (c.dmg && c.dmg >= t && !hasKw(d, 'Indestructible'))) {
+        if (t <= 0 || (c.dmg && (c.dmg >= t || c.dtouch) && !hasKw(d, 'Indestructible'))) {
           const nm = nameFor(st, c, ctx);
           moveTo(st, c, 'graveyard', ctx);
           log(st, `${nm} muere (${t <= 0 ? 'resistencia 0' : 'daño letal'}).`, { k: 'stack' });
@@ -639,6 +776,7 @@ function newTurn(st, ctx) {
       const c = st.cards[iid];
       c.dmg = 0;
       delete c.pump;
+      delete c.dtouch;
     }
   const next = nextAlive(st, st.turn.active);
   st.turn.n++;
@@ -670,6 +808,12 @@ function advance(st, ctx) {
       log(st, got ? `${pname(st, act)} roba por el turno.` : `${pname(st, act)} no puede robar: su biblioteca está vacía.`, { k: got ? '' : 'warn' });
     }
   }
+  if (k === 'block') {
+    startBlocks(st, ctx);
+    // Si nadie tiene que decidir, se pasa directamente al daño
+    if (st.combat && !blocksPending(st, ctx)) return advance(st, ctx);
+  }
+  if (k === 'damage') combatDamage(st, ctx);
   if (k === 'endcombat') clearCombat(st);
 }
 
@@ -713,6 +857,7 @@ export function viewFor(st, pid) {
     cards,
     stack: st.stack,
     turn: st.turn,
+    combat: st.combat || null,
     log: st.log.slice(-120),
     reveal: st.reveal,
     over: st.over,
@@ -1001,6 +1146,10 @@ const ACTIONS = {
   next(st, P, a, ctx) {
     const e = canDriveTurn(st, P, ctx);
     if (e) return err(e);
+    if (blocksPending(st, ctx)) {
+      if (!a.force) return err(`Esperando a que ${pendingNames(st, ctx)} decida los bloqueos`);
+      log(st, `${P.name} sigue sin esperar los bloqueos de ${pendingNames(st, ctx)}.`, { k: 'warn', by: P.id });
+    }
     advance(st, ctx);
   },
 
@@ -1011,14 +1160,17 @@ const ACTIONS = {
     const target = clampInt(a.to, -1, 0, PHASES.length - 1);
     if (target <= st.turn.phase) return err('Solo puedes avanzar a una fase posterior');
     const n = st.turn.n;
-    while (st.turn.phase < target && st.turn.n === n) advance(st, ctx);
+    if (blocksPending(st, ctx)) return err(`Esperando a que ${pendingNames(st, ctx)} decida los bloqueos`);
+    // Se para en los bloqueos si alguien tiene que decidir
+    while (st.turn.phase < target && st.turn.n === n && !blocksPending(st, ctx)) advance(st, ctx);
   },
 
   endTurn(st, P, a, ctx) {
     const e = canDriveTurn(st, P, ctx);
     if (e) return err(e);
     const n = st.turn.n;
-    while (st.turn.n === n) advance(st, ctx);
+    if (blocksPending(st, ctx)) return err(`Esperando a que ${pendingNames(st, ctx)} decida los bloqueos`);
+    while (st.turn.n === n && !blocksPending(st, ctx)) advance(st, ctx);
   },
 
   untapAll(st, P) {
@@ -1036,28 +1188,88 @@ const ACTIONS = {
     if (foreign.length) log(st, `${P.name} ${val ? 'gira' : 'endereza'} ${foreign.map((c) => nameFor(st, c, ctx)).join(', ')}.`, { by: P.id });
   },
 
+  // Atacar (o retirar del ataque). a.to: {p: jugador} | {c: planeswalker o batalla}
   attack(st, P, a, ctx) {
     const [c, e] = cardFor(st, P, a.iid);
     if (!c) return err(e);
     if (c.z !== 'battlefield' || c.ctrl !== P.id) return err('Solo puedes atacar con tus criaturas');
-    c.att = !c.att;
-    const vig = hasKw(ctx.getDef(c.def), 'Vigilance');
-    if (c.att && !vig && !c.tapped) {
-      c.tapped = true;
-      c.attT = true;
-    } else if (!c.att && c.attT) {
-      c.tapped = false;
-      c.attT = false;
+    const d = ctx.getDef(c.def);
+    const nm = nameFor(st, c, ctx);
+    if (!c.att) {
+      const to = attackTarget(st, P, a.to, ctx);
+      if (!to) return err('No hay nadie a quien atacar');
+      const warn = (m) => log(st, `Aviso: ${m}.`, { k: 'warn', by: P.id });
+      if (st.turn.active !== P.id) warn('solo se ataca en tu turno');
+      if (c.tapped) warn(`${nm} está girada`);
+      else if (c.sick && !hasKw(d, 'Haste')) warn(`${nm} tiene mareo de invocación`);
+      if (hasKw(d, 'Defender')) warn(`${nm} tiene defensor y no puede atacar`);
+      c.att = true;
+      c.attTo = to;
+      if (!hasKw(d, 'Vigilance') && !c.tapped) {
+        c.tapped = true;
+        c.attT = true;
+      }
+      log(st, `${P.name} ataca a ${targetName(st, to, ctx)} con ${nm}.`, { k: 'combat', by: P.id });
+    } else {
+      c.att = false;
+      delete c.attTo;
+      delete c.blocked;
+      if (c.attT) {
+        c.tapped = false;
+        c.attT = false;
+      }
+      for (const b of blockersOf(st, c)) {
+        b.blk = false;
+        delete b.blkOf;
+      }
+      log(st, `${P.name} retira del ataque a ${nm}.`, { k: 'combat', by: P.id });
     }
-    log(st, `${P.name} ${c.att ? 'ataca con' : 'retira del ataque a'} ${nameFor(st, c, ctx)}.`, { k: 'combat', by: P.id });
   },
 
+  // Bloquear con una criatura (o dejar de bloquear). a.of: el atacante
   block(st, P, a, ctx) {
     const [c, e] = cardFor(st, P, a.iid);
     if (!c) return err(e);
     if (c.z !== 'battlefield' || c.ctrl !== P.id) return err('Solo puedes bloquear con tus criaturas');
-    c.blk = !c.blk;
-    log(st, `${P.name} ${c.blk ? 'bloquea con' : 'deja de bloquear con'} ${nameFor(st, c, ctx)}.`, { k: 'combat', by: P.id });
+    if (c.blk) {
+      const at = st.cards[c.blkOf];
+      c.blk = false;
+      delete c.blkOf;
+      if (at && !blockersOf(st, at).length) delete at.blocked;
+      return log(st, `${P.name} deja de bloquear con ${nameFor(st, c, ctx)}.`, { k: 'combat', by: P.id });
+    }
+    const atts = attackers(st);
+    const at = (a.of && st.cards[a.of]?.att ? st.cards[a.of] : null) || atts.find((x) => defenderOf(st, x) === P.id) || atts[0];
+    if (!at) return err('No hay ninguna criatura atacando');
+    const lines = [];
+    doBlock(st, P, c, at, ctx, lines);
+    log(st, `${P.name} bloquea a ${lines[0]}.`, { k: 'combat', by: P.id });
+  },
+
+  // El defensor decide todos sus bloqueos a la vez. assign: { bloqueador: atacante } (vacío: recibe el daño)
+  blocks(st, P, a, ctx) {
+    const assign = a.assign && typeof a.assign === 'object' ? a.assign : {};
+    for (const iid of st.zones[P.id].battlefield) {
+      const c = st.cards[iid];
+      if (c.blk) {
+        c.blk = false;
+        delete c.blkOf;
+      }
+    }
+    for (const at of attackers(st)) if (defenderOf(st, at) === P.id) delete at.blocked;
+    const lines = [];
+    for (const [bi, ai] of Object.entries(assign).slice(0, 60)) {
+      const b = st.cards[bi];
+      const at = st.cards[ai];
+      if (!b || b.z !== 'battlefield' || b.ctrl !== P.id || !at?.att) continue;
+      doBlock(st, P, b, at, ctx, lines);
+    }
+    for (const at of attackers(st))
+      if (KW(at, ctx, 'Menace') && blockersOf(st, at).length === 1) log(st, `Aviso: ${nameFor(st, at, ctx)} tiene amenaza: hacen falta dos o más criaturas para bloquearla.`, { k: 'warn', by: P.id });
+    log(st, lines.length ? `${P.name} bloquea: ${lines.join('; ')}.` : `${P.name} no bloquea: recibe el daño.`, { k: 'combat', by: P.id });
+    if (st.combat && !st.combat.done.includes(P.id)) st.combat.done.push(P.id);
+    // Cuando han decidido todos, el daño se hace solo
+    if (PHASES[st.turn.phase].k === 'block' && !blocksPending(st, ctx) && !st.stack.length) advance(st, ctx);
   },
 
   counter(st, P, a, ctx) {
