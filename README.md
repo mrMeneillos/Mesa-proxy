@@ -27,7 +27,7 @@ Los archivos de la app están en la raíz del repositorio, así que basta con ac
 
 1. En el repositorio, ve a **Settings → Pages**.
 2. En *Build and deployment*, elige **Deploy from a branch**, rama `main` y carpeta `/ (root)`. Pulsa **Save**.
-3. En uno o dos minutos la app estará en `https://mrmeneillos.github.io/mesa-proxy/` (la dirección exacta aparece en esa misma página).
+3. En uno o dos minutos la app estará en `https://mrmeneillos.github.io/Mesa-proxy/` (la dirección exacta aparece en esa misma página).
 4. Ábrela en el móvil y, en el menú del navegador, elige **Añadir a pantalla de inicio**. Se abrirá como una app.
 
 Para invitar a alguien, crea una sala y pulsa **Invitar**: se comparte un enlace que abre directamente la pantalla para unirse.
