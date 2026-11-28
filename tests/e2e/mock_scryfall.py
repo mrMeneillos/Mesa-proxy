@@ -105,9 +105,12 @@ def generic(i):
 
 
 SETS = [
-    {'object': 'set', 'code': 'tst', 'name': 'Edición de Prueba', 'set_type': 'expansion', 'released_at': '2025-08-01', 'card_count': 280, 'digital': False},
-    {'object': 'set', 'code': 'old', 'name': 'Edición Antigua', 'set_type': 'core', 'released_at': '2019-07-12', 'card_count': 280, 'digital': False},
-    {'object': 'set', 'code': 'dig', 'name': 'Solo Arena', 'set_type': 'expansion', 'released_at': '2024-01-01', 'card_count': 200, 'digital': True},
+    {'object': 'set', 'code': 'fin', 'name': 'Final Fantasy', 'set_type': 'expansion', 'released_at': '2025-06-13', 'card_count': 580, 'digital': False},
+    {'object': 'set', 'code': 'acr', 'name': "Assassin's Creed", 'set_type': 'expansion', 'released_at': '2024-07-05', 'card_count': 280, 'digital': False},
+    {'object': 'set', 'code': 'fic', 'name': 'Final Fantasy Commander', 'set_type': 'commander', 'released_at': '2025-06-13', 'card_count': 480, 'digital': False},
+    {'object': 'set', 'code': 'm19', 'name': 'Core Set 2019', 'set_type': 'core', 'released_at': '2018-07-13', 'card_count': 314, 'digital': False},
+    {'object': 'set', 'code': 'jmp', 'name': 'Jumpstart', 'set_type': 'draft_innovation', 'released_at': '2020-07-17', 'card_count': 496, 'digital': False},
+    {'object': 'set', 'code': 'y24', 'name': 'Alchemy 2024', 'set_type': 'alchemy', 'released_at': '2024-01-01', 'card_count': 200, 'digital': True},
 ]
 
 

@@ -75,3 +75,12 @@ test('sugerir tierras según los símbolos de maná', () => {
   assert.ok(l.R > l.G && l.G > 0 && l.W === 0);
   assert.equal(Object.values(suggestLands([{ mana_cost: '{3}', colors: [] }], 17)).reduce((a, b) => a + b, 0), 17);
 });
+
+test('lista de ediciones con sobres para Sellado', async () => {
+  const { readFileSync } = await import('node:fs');
+  const wl = JSON.parse(readFileSync(new URL('../data/booster-sets.json', import.meta.url), 'utf8')).sets;
+  assert.equal(wl.fin, 'play');
+  assert.equal(wl.m19, 'draft');
+  assert.equal(wl.lea, 'classic');
+  for (const no of ['acr', 'jmp', 'who', 'pip', 'sld', 'clu', 'fic']) assert.equal(wl[no], undefined, no);
+});

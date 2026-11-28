@@ -12,13 +12,24 @@ const load = () => store.get('sealed', null);
 const save = (st) => store.set('sealed', st);
 const card = (id) => store.getCard(id);
 
+// Solo las ediciones que se vendían en sobres de draft o Play Booster (data/booster-sets.json).
+// Las ediciones posteriores a esa lista se admiten si son expansiones o colecciones básicas.
 let SETS = null;
 async function getSets() {
   if (SETS) return SETS;
-  const cached = store.get('sets', null);
+  const cached = store.get('sets2', null);
   if (cached && Date.now() - cached.at < 24 * 3600 * 1000) return (SETS = cached.list);
-  SETS = await listSets();
-  store.set('sets', { at: Date.now(), list: SETS });
+  const [wl, all] = await Promise.all([
+    fetch('data/booster-sets.json').then((r) => {
+      if (!r.ok) throw new Error('No se pudo cargar la lista de ediciones con sobres');
+      return r.json();
+    }),
+    listSets(),
+  ]);
+  SETS = all
+    .filter((s) => wl.sets[s.code] || (s.released > wl.updated && ['expansion', 'core'].includes(s.type)))
+    .map((s) => ({ ...s, kind: wl.sets[s.code] === 'play' ? 'play' : wl.sets[s.code] ? 'draft' : boosterKind(s.released) }));
+  store.set('sets2', { at: Date.now(), list: SETS });
   return SETS;
 }
 
@@ -27,7 +38,7 @@ SCREENS.sealed = {
   html() {
     const cur = load();
     if (!SETS) getSets().then(() => S.screen === 'sealed' && render()).catch((e) => toast(e.message, 'err'));
-    const opts = (SETS || []).map((s) => `<option value="${esc(s.code)}" ${S.p.set === s.code ? 'selected' : ''}>${esc(s.name)} (${s.released.slice(0, 4)})</option>`).join('');
+    const opts = (SETS || []).map((s) => `<option value="${esc(s.code)}" ${S.p.set === s.code ? 'selected' : ''}>${esc(s.name)} (${s.released.slice(0, 4)}${s.kind === 'play' ? ' · Play Booster' : ''})</option>`).join('');
     return `${backBar('Abrir sobres')}
     <main class="pad">
       ${cur ? `<div class="banner static"><span><b>Tienes un sellado de ${esc(cur.set.name)}</b><small>${cur.packs.length} sobres · abierto el ${new Date(cur.at).toLocaleDateString('es-ES')}</small></span>
@@ -37,7 +48,7 @@ SCREENS.sealed = {
         <label class="field"><span>Edición</span><select name="set" ${SETS ? '' : 'disabled'}>${SETS ? opts : '<option>Cargando ediciones…</option>'}</select></label>
         <label class="field"><span>Sobres</span><input name="n" type="number" inputmode="numeric" min="1" max="12" value="${SEALED_PACKS}"></label>
         <button class="btn primary block" ${SETS ? '' : 'disabled'}>Abrir sobres</button>
-        <p class="hint" id="sealedStatus">Lo normal en un Sellado son ${SEALED_PACKS} sobres por jugador. El contenido de los sobres es una simulación aproximada del real.</p>
+        <p class="hint" id="sealedStatus">Solo aparecen las ediciones que se vendían en sobres de draft o Play Booster. Lo normal en un Sellado son ${SEALED_PACKS} sobres por jugador. El contenido de los sobres es una simulación aproximada del real.</p>
       </form>
       <p class="hint">Para jugar con amigos, cada uno abre sus sobres en su móvil y después uno crea una sala con formato Limitado.</p>
     </main>`;
@@ -65,7 +76,7 @@ A.sealedOpen = async (f) => {
     const cards = await setCards(code, (m) => (status.textContent = m));
     const pool = makePool(cards);
     if (!pool.common.length || !(pool.rare.length || pool.mythic.length)) throw new Error('Esta edición no tiene sobres normales. Prueba con otra.');
-    const kind = boosterKind(set.released);
+    const kind = set.kind || boosterKind(set.released);
     const packs = openPacks(pool, kind, n, rng);
     // Solo se guardan en el móvil las cartas que han tocado y las básicas
     const byId = new Map(cards.map((c) => [c.id, c]));

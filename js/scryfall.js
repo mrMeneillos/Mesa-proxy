@@ -233,13 +233,12 @@ export async function cardById(id) {
   return compact(await api(`/cards/${encodeURIComponent(id)}`));
 }
 
-// Ediciones que se pueden abrir en sobres (expansiones, básicas, masters y de draft), de la más nueva a la más antigua
-const SET_TYPES = ['expansion', 'core', 'masters', 'draft_innovation'];
+// Ediciones en papel ya publicadas, de la más nueva a la más antigua
 export async function listSets() {
   const r = await api('/sets');
   const today = new Date().toISOString().slice(0, 10);
   return (r.data || [])
-    .filter((s) => SET_TYPES.includes(s.set_type) && !s.digital && s.released_at && s.released_at <= today && s.card_count >= 100 && !/jumpstart/i.test(s.name))
+    .filter((s) => !s.digital && s.released_at && s.released_at <= today)
     .sort((a, b) => b.released_at.localeCompare(a.released_at))
     .map((s) => ({ code: s.code, name: s.name, released: s.released_at, type: s.set_type }));
 }

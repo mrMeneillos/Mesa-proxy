@@ -147,8 +147,11 @@ with sync_playwright() as pw:
     # Sellado: abrir 6 sobres y construir un mazo de 40
     tap(a, 'Abrir sobres')
     a.wait_for_selector('select[name=set]:not([disabled])', timeout=15000)
-    assert 'Solo Arena' not in a.inner_text('select[name=set]')  # las ediciones digitales no salen
-    a.select_option('select[name=set]', 'tst')
+    sets_txt = a.inner_text('select[name=set]')
+    assert 'Final Fantasy (2025 · Play Booster)' in sets_txt and 'Core Set 2019 (2018)' in sets_txt, sets_txt
+    for nope in ("Assassin's Creed", 'Commander', 'Jumpstart', 'Alchemy'):  # sin sobres de draft/Play Booster o digitales
+        assert nope not in sets_txt, nope
+    a.select_option('select[name=set]', 'fin')
     a.locator('form button.primary').click()
     a.wait_for_selector('.grid.pack', timeout=20000)
     assert a.locator('.grid.pack .gcard').count() == 14
