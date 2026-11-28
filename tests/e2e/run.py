@@ -262,13 +262,34 @@ with sync_playwright() as pw:
     tap(b, 'Unirse')
     b.fill('input[name=code]', code)
     tap(b, 'Unirse')
-    b.wait_for_selector('.seats li:nth-child(2)', timeout=20000)
+    try:
+        b.wait_for_selector('.seats li:nth-child(2)', timeout=20000)
+    except Exception:
+        shot(b, 'FAIL-join'); print('TOASTS B', b.evaluate('window.__toasts')); print(errors); raise
     a.wait_for_selector('.seats li:nth-child(2)', timeout=20000)
     time.sleep(0.5)
     shot(b, '12-lobby-guest')
     shot(a, '12-lobby-host2')
     assert 'Luis' in a.inner_text('.seats')
     assert 'aviso' in a.inner_text('.seats')  # el mazo de Luis no es de Commander
+    # Marta entra por el enlace de invitación sin tener mazos y elige un precon en el selector
+    m = ctx_page(browser, 'Marta')
+    m.goto(BASE + '?sala=' + code)
+    m.wait_for_selector('input[name=code]')
+    assert m.input_value('input[name=code]') == code
+    m.wait_for_selector('select[name=deck] option[value^="precon:"]', state='attached', timeout=10000)
+    m.select_option('select[name=deck]', index=1)
+    m.wait_for_function("document.querySelector('.deck-status')?.textContent.includes('guardado en tus mazos')", timeout=30000)
+    assert m.input_value('input[name=code]') == code  # el código no se pierde
+    shot(m, '12b-join-precon')
+    m.get_by_role('button', name='Unirse').click()
+    a.wait_for_selector('.seats li:nth-child(3)', timeout=20000)
+    assert 'Marta' in a.inner_text('.seats')
+    m.wait_for_selector('.seats li:nth-child(3)', timeout=20000)
+    m.get_by_role('button', name='Salir').click()
+    m.locator('#dialog button', has_text='Sí').click()
+    a.wait_for_selector('.seats li:nth-child(3)', state='detached', timeout=20000)
+    m.context.close()
     tap(a, 'Empezar partida')
     a.wait_for_selector('.game', timeout=10000)
     b.wait_for_selector('.game', timeout=10000)

@@ -7,16 +7,65 @@ import { FORMATS, validateDeck, legalName } from '../formats.js';
 import { GROUPS, deckGroup, imgOf, nameOf, typeOf, face } from '../cardinfo.js';
 import { S, SCREENS, SHEETS, A, go, render, toast, openSheet, closeSheet, ask, confirmDlg, icon, symText, backBar } from './core.js';
 import { hostRoom, joinRoom, restoreHost, leaveRoom, deckPayload } from './room.js';
+import { importText } from './importer.js';
+import { preconList, ensurePrecons, addPrecon } from './precons.js';
 
 const fmtOptions = (sel) =>
   Object.entries(FORMATS)
     .map(([k, f]) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${esc(f.name)}</option>`)
     .join('');
 
+// Selector de mazo: tus mazos y, debajo, los precon (se descargan al elegirlos)
 const deckOptions = (sel) => {
   const decks = store.listDecks();
-  if (!decks.length) return '<option value="">— No tienes mazos —</option>';
-  return decks.map((d) => `<option value="${esc(d.id)}" ${d.id === sel ? 'selected' : ''}>${esc(d.name)} (${count(d)})</option>`).join('');
+  const mine = decks.length
+    ? decks.map((d) => `<option value="${esc(d.id)}" ${d.id === sel ? 'selected' : ''}>${esc(d.name)} (${count(d)})</option>`).join('')
+    : '<option value="">— Elige un mazo —</option>';
+  const list = preconList();
+  if (!list) {
+    ensurePrecons().then(() => refreshDeckSelects()).catch(() => {});
+    return mine;
+  }
+  const have = new Set(decks.map((d) => d.precon).filter(Boolean));
+  const pre = list.filter((p) => !have.has(p.id));
+  return pre.length ? `${decks.length ? `<optgroup label="Tus mazos">${mine}</optgroup>` : mine}<optgroup label="Mazos precon (se descargan al elegirlos)">${pre.map((p) => `<option value="precon:${esc(p.id)}">${esc(p.name)} · ${esc(p.commander)}</option>`).join('')}</optgroup>` : mine;
+};
+
+function refreshDeckSelects(sel) {
+  document.querySelectorAll('select[data-ch="deckPick"], select[data-ch="lobbyDeck"]').forEach((el) => {
+    const keep = sel || el.value;
+    el.innerHTML = deckOptions(keep);
+    if (keep) el.value = keep;
+  });
+}
+
+// Si se elige un precon, se descarga y se guarda como mazo propio antes de seguir
+async function pickDeck(v, el) {
+  if (!v.startsWith('precon:')) return v;
+  const form = el.closest('form, main');
+  const status = form.querySelector('.deck-status');
+  const btn = form.querySelector('button.primary');
+  el.disabled = true;
+  if (btn) btn.disabled = true;
+  try {
+    const { deck: d } = await addPrecon(v.slice(7), (m) => status && (status.textContent = m));
+    store.set('lastDeck', d.id);
+    refreshDeckSelects(d.id);
+    if (status) status.textContent = `«${d.name}» guardado en tus mazos.`;
+    return d.id;
+  } catch (e) {
+    toast(e.message, 'err');
+    if (status) status.textContent = '';
+    refreshDeckSelects(store.get('lastDeck') || '');
+    return null;
+  } finally {
+    el.disabled = false;
+    if (btn) btn.disabled = false;
+  }
+}
+A.deckPick = async (v, el) => {
+  const id = await pickDeck(v, el);
+  if (id) store.set('lastDeck', id);
 };
 const count = (d) => d.main.reduce((s, e) => s + e.n, 0) + d.commanders.length;
 
@@ -180,31 +229,6 @@ A.unCommander = (ds) =>
   mutateDeck((d) => {
     d.commanders = d.commanders.filter((x) => x !== ds.id);
   });
-
-// Resuelve una lista de texto con Scryfall y la mete en el mazo d (no lo guarda)
-export async function importText(d, text, mode, onProgress) {
-  const parsed = parseDecklist(text);
-  if (!parsed.entries.length) throw new Error('No he encontrado cartas en el texto');
-  const { found, notFound } = await resolveEntries(parsed.entries, onProgress);
-  store.putCards(found.map((f) => f.def));
-  if (mode === 'replace') {
-    d.main = [];
-    d.side = [];
-    d.commanders = [];
-  }
-  for (const { entry, def } of found) {
-    if (entry.section === 'commander') {
-      if (!d.commanders.includes(def.id) && d.commanders.length < 2) d.commanders.push(def.id);
-      continue;
-    }
-    const list = entry.section === 'side' ? d.side : d.main;
-    const ex = list.find((x) => x.id === def.id);
-    if (ex) ex.n += entry.qty;
-    else list.push({ id: def.id, n: entry.qty });
-  }
-  if (d.commanders.length && d.format === 'casual') d.format = 'commander';
-  return { found, notFound, n: found.reduce((s, f) => s + f.entry.qty, 0) };
-}
 
 A.doImport = async (ds) => {
   const text = document.getElementById('importText').value;
@@ -483,7 +507,7 @@ function roomForm(mode) {
       ${S.p.error ? `<div class="check bad">${esc(S.p.error)}</div>` : ''}
       ${mode === 'join' ? `<label class="field big"><span>Código de la sala</span><input name="code" value="${esc(S.p.code || '')}" maxlength="6" autocapitalize="characters" autocomplete="off" placeholder="ABC123" required></label>` : ''}
       ${mode !== 'solo' ? `<label class="field"><span>Tu nombre</span><input name="name" value="${esc(s.name)}" maxlength="24" placeholder="Tu nombre" required></label>` : ''}
-      <label class="field"><span>Tu mazo</span><select name="deck">${deckOptions(deckSel)}</select></label>
+      <label class="field"><span>Tu mazo</span><select name="deck" data-ch="deckPick">${deckOptions(deckSel)}</select><small class="hint deck-status"></small></label>
       ${
         mode !== 'join'
           ? `<div class="row2"><label class="field"><span>Formato</span><select name="format" data-ch="fmtLife">${fmtOptions(fmt)}</select></label>
@@ -492,7 +516,7 @@ function roomForm(mode) {
           : '<p class="hint">Pide el código de 6 letras al anfitrión. Funciona en la misma WiFi y por internet.</p>'
       }
       <button class="btn primary block">${mode === 'join' ? 'Unirse' : mode === 'solo' ? 'Empezar' : 'Crear sala'}</button>
-      ${!store.listDecks().length ? '<p class="hint">Primero crea un mazo en «Mis mazos».</p>' : ''}
+      ${!store.listDecks().length ? '<p class="hint">¿No tienes mazos? Elige uno de los precon en la lista: se descarga en un momento.</p>' : ''}
     </form>
   </main>`;
 }
@@ -507,7 +531,7 @@ A.roomSubmit = (f) => {
   const e = f.elements;
   const mode = f.dataset.mode;
   const deckId = e.deck.value;
-  if (!deckId) return toast('Primero crea un mazo', 'err');
+  if (!deckId || deckId.startsWith('precon:')) return toast('Elige un mazo', 'err');
   store.set('lastDeck', deckId);
   const name = (e.name?.value || store.settings().name || 'Yo').trim().slice(0, 24);
   if (e.name) store.saveSettings({ ...store.settings(), name });
@@ -548,7 +572,7 @@ SCREENS.lobby = {
       </li>`
         )
         .join('')}</ul>
-      <label class="field"><span>Tu mazo</span><select data-ch="lobbyDeck">${deckOptions(myDeck)}</select></label>
+      <label class="field"><span>Tu mazo</span><select data-ch="lobbyDeck">${deckOptions(myDeck)}</select><small class="hint deck-status"></small></label>
       ${r.isHost ? `<button class="btn primary block" data-a="startGame" ${r.status !== 'ready' ? 'disabled' : ''}>Empezar partida</button><p class="hint">Los mazos que no cumplen el formato muestran avisos, pero se puede jugar igualmente.</p>` : `<p class="hint pulse">Esperando a que el anfitrión empiece la partida…</p>`}
     </main>`;
   },
@@ -561,7 +585,9 @@ A.startGame = () => {
   const e = S.room?.startGame();
   if (e) toast(e, 'err');
 };
-A.lobbyDeck = (v) => {
+A.lobbyDeck = async (v, el) => {
+  v = await pickDeck(v, el);
+  if (!v) return;
   store.set('lastDeck', v);
   const p = deckPayload(v);
   S.room?.setMyDeck(p.deckName, p.deck, p.defs);

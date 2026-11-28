@@ -4,7 +4,7 @@ import * as store from '../store.js';
 import { api, compact } from '../scryfall.js';
 import { imgOf, symbolUrl } from '../cardinfo.js';
 import { S, SCREENS, SHEETS, A, go, render, renderSheet, toast, openSheet, closeSheet, icon, symText, backBar } from './core.js';
-import { importText } from './screens.js';
+import { importText } from './importer.js';
 
 let DATA = null; // { decks: [...] }
 let loading = null;
@@ -41,6 +41,22 @@ async function loadCommanders() {
   }
   store.putCards(defs);
   store.set('preconCmd', map);
+}
+
+export const preconList = () => DATA?.decks || null;
+export const ensurePrecons = () => loadData();
+
+// Descarga un precon y lo guarda como mazo propio. Devuelve { deck, result }.
+export async function addPrecon(id, onProgress = () => {}) {
+  await loadData();
+  const p = DATA.decks.find((d) => d.id === id);
+  if (!p) throw new Error('Ese precon no existe');
+  const d = store.newDeck(cleanName(p.name), 'commander');
+  d.precon = p.id;
+  onProgress('Descargando las cartas…');
+  const r = await importText(d, p.text, 'replace', onProgress);
+  if (!store.saveDeck(d)) throw new Error('No queda espacio en el móvil para guardar el mazo');
+  return { deck: d, result: r };
 }
 
 const pips = (ci) => (ci?.length ? ci : ['C']).map((c) => `<img class="sym" src="${symbolUrl(c)}" alt="${c}">`).join('');
@@ -110,17 +126,13 @@ SHEETS.precon = {
 A.preconAdd = async () => {
   const sh = S.sheets.at(-1);
   if (sh.busy) return;
-  const p = DATA.decks.find((d) => d.id === sh.id);
-  const d = store.newDeck(cleanName(p.name), 'commander');
-  d.precon = p.id;
   sh.busy = 'Descargando las cartas…';
   renderSheet();
   try {
-    const r = await importText(d, p.text, 'replace', (m) => {
+    const { deck: d, result: r } = await addPrecon(sh.id, (m) => {
       sh.busy = m;
       renderSheet();
     });
-    if (!store.saveDeck(d)) throw new Error('No queda espacio en el móvil para guardar el mazo');
     toast(`${d.name} añadido (${r.n} cartas${r.notFound.length ? `, ${r.notFound.length} sin encontrar` : ''})`);
     closeSheet(true);
     go('deck', { id: d.id, missing: r.notFound });
