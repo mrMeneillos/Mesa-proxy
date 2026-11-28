@@ -86,6 +86,24 @@ def find_name(name, multi=False):
     return None
 
 
+BASICS = {'plains', 'island', 'swamp', 'mountain', 'forest', 'wastes'}
+
+
+def generic(i):
+    """Carta inventada para cualquier nombre que no esté en la lista (sirve para importar precons)."""
+    name = i.get('name') or f"Gen {i.get('set', '')} {i.get('collector_number', '')}"
+    cid = 'gen-' + re.sub(r'[^a-z0-9]+', '-', name.lower()).strip('-')
+    if cid in BY_ID:
+        return BY_ID[cid]
+    base = name.lower().replace('snow-covered ', '')
+    tl = f'Basic Land — {name}' if base in BASICS else 'Legendary Creature — Test'
+    c = card(cid, name, '{2}', 2, tl, 'Texto de prueba.', p=None if base in BASICS else '2', t=None if base in BASICS else '2',
+             setc=i.get('set', 'gen'), cn=i.get('collector_number', '0'))
+    BY_ID[cid] = c
+    NAMES[cid] = name
+    return c
+
+
 def handle(route, request):
     url = urllib.parse.urlparse(request.url)
     host = url.hostname
@@ -118,6 +136,8 @@ def handle(route, request):
                 c = find_name(i['name'])
                 if c and 'set' in i and c['set'] != i['set']:
                     c = None
+            if not c and 'Inexistente' not in i.get('name', '') and not find_name(i.get('name', ''), multi=True):
+                c = generic(i)
             (data.append(c) if c else nf.append(i))
         return j({'object': 'list', 'data': data, 'not_found': nf})
     if path == '/cards/named':

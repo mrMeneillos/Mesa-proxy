@@ -52,7 +52,7 @@ SCREENS.decks = {
     const decks = store.listDecks();
     return `${backBar('Mis mazos')}
     <main class="pad">
-      <button class="btn primary block" data-a="newDeck">${icon('plus')} Nuevo mazo</button>
+      <div class="row2"><button class="btn primary" data-a="newDeck">${icon('plus')} Nuevo mazo</button><button class="btn" data-a="go" data-to="precons">${icon('crown')} Mazos precon</button></div>
       ${
         decks.length
           ? `<ul class="list">${decks
@@ -133,7 +133,7 @@ SCREENS.deck = {
       ${missing.length ? `<div class="check bad"><b>No se encontraron ${missing.length} línea(s):</b><ul>${missing.map((m) => `<li>${esc(m.line || m.name)}</li>`).join('')}</ul><button class="btn small" data-a="clearMissing">Entendido</button></div>` : ''}
       <div class="row"><button class="btn block" data-a="go" data-to="search" data-id="${esc(d.id)}">${icon('search')} Añadir cartas</button></div>
       ${curve}
-      ${f.commander || d.commanders.length ? `<h3 class="sec">Comandante</h3>${d.commanders.length ? `<ul class="cards">${d.commanders.map((id) => `<li><button class="cname" data-a="cardInfo" data-id="${esc(id)}" data-sec="commander">${icon('crown')} ${esc(store.getCard(id)?.name || id)}</button><button class="qty" data-a="unCommander" data-id="${esc(id)}" aria-label="Quitar comandante">${icon('x')}</button></li>`).join('')}</ul>` : '<p class="hint">Toca una carta legendaria del mazo y elige «Hacer comandante».</p>'}` : ''}
+      ${f.commander || d.commanders.length ? `<h3 class="sec">Comandante</h3>${d.commanders.length ? `<ul class="cards">${d.commanders.map((id) => `<li><button class="cname" data-a="cardInfo" data-id="${esc(id)}" data-sec="commander"><span>${icon('crown')} ${esc(store.getCard(id)?.name || id)}</span></button><button class="qty" data-a="unCommander" data-id="${esc(id)}" aria-label="Quitar comandante">${icon('x')}</button></li>`).join('')}</ul>` : '<p class="hint">Toca una carta legendaria del mazo y elige «Hacer comandante».</p>'}` : ''}
       <h3 class="sec">Mazo principal <span>${v.counts.main}</span></h3>
       ${d.main.length ? deckRows(d.main, 'main') : '<p class="hint">Vacío.</p>'}
       ${d.side.length ? `<h3 class="sec">Banquillo <span>${v.counts.side}</span></h3>${deckRows(d.side, 'side')}` : ''}
@@ -181,38 +181,44 @@ A.unCommander = (ds) =>
     d.commanders = d.commanders.filter((x) => x !== ds.id);
   });
 
+// Resuelve una lista de texto con Scryfall y la mete en el mazo d (no lo guarda)
+export async function importText(d, text, mode, onProgress) {
+  const parsed = parseDecklist(text);
+  if (!parsed.entries.length) throw new Error('No he encontrado cartas en el texto');
+  const { found, notFound } = await resolveEntries(parsed.entries, onProgress);
+  store.putCards(found.map((f) => f.def));
+  if (mode === 'replace') {
+    d.main = [];
+    d.side = [];
+    d.commanders = [];
+  }
+  for (const { entry, def } of found) {
+    if (entry.section === 'commander') {
+      if (!d.commanders.includes(def.id) && d.commanders.length < 2) d.commanders.push(def.id);
+      continue;
+    }
+    const list = entry.section === 'side' ? d.side : d.main;
+    const ex = list.find((x) => x.id === def.id);
+    if (ex) ex.n += entry.qty;
+    else list.push({ id: def.id, n: entry.qty });
+  }
+  if (d.commanders.length && d.format === 'casual') d.format = 'commander';
+  return { found, notFound, n: found.reduce((s, f) => s + f.entry.qty, 0) };
+}
+
 A.doImport = async (ds) => {
   const text = document.getElementById('importText').value;
   const status = document.getElementById('importStatus');
-  const parsed = parseDecklist(text);
-  if (!parsed.entries.length) return toast('No he encontrado cartas en el texto', 'err');
   const btns = document.querySelectorAll('[data-a="doImport"]');
   btns.forEach((b) => (b.disabled = true));
   try {
-    const { found, notFound } = await resolveEntries(parsed.entries, (m) => (status.textContent = m));
-    store.putCards(found.map((f) => f.def));
     const d = curDeck();
-    if (ds.mode === 'replace') {
-      d.main = [];
-      d.side = [];
-      d.commanders = [];
-    }
-    for (const { entry, def } of found) {
-      if (entry.section === 'commander') {
-        if (!d.commanders.includes(def.id) && d.commanders.length < 2) d.commanders.push(def.id);
-        continue;
-      }
-      const list = entry.section === 'side' ? d.side : d.main;
-      const ex = list.find((x) => x.id === def.id);
-      if (ex) ex.n += entry.qty;
-      else list.push({ id: def.id, n: entry.qty });
-    }
-    if (d.commanders.length && d.format === 'casual') d.format = 'commander';
+    const r = await importText(d, text, ds.mode, (m) => (status.textContent = m));
     if (d.name === 'Mazo nuevo' && d.commanders.length) d.name = store.getCard(d.commanders[0])?.name.split(',')[0] || d.name;
     store.saveDeck(d);
-    S.p.missing = notFound;
+    S.p.missing = r.notFound;
     S.p.importOpen = false;
-    toast(`Importadas ${found.reduce((s, f) => s + f.entry.qty, 0)} cartas${notFound.length ? `; ${notFound.length} sin encontrar` : ''}`);
+    toast(`Importadas ${r.n} cartas${r.notFound.length ? `; ${r.notFound.length} sin encontrar` : ''}`);
     render();
   } catch (e) {
     toast(e.message, 'err');

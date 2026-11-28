@@ -117,6 +117,21 @@ with sync_playwright() as pw:
     shot(a, '02d-decklist')
     a.get_by_role('button', name='Volver').click()
 
+    # Mazos precon
+    tap(a, 'Mis mazos')
+    tap(a, 'Mazos precon')
+    a.wait_for_selector('.precon .art img', timeout=15000)
+    shot(a, '02e-precons')
+    a.locator('.precon').first.click()
+    sheet_btn(a, 'Añadir a mis mazos')
+    a.wait_for_selector('.deck-ed', timeout=30000)
+    time.sleep(0.3)
+    txt = a.inner_text('main')
+    assert 'Válido para Commander' in txt and '100 cartas' in txt, a.inner_text('.check')
+    shot(a, '02f-precon-deck')
+    a.get_by_role('button', name='Volver').click()
+    a.get_by_role('button', name='Volver').click()
+
     # Buscador
     tap(a, 'Buscar cartas')
     a.fill('input[name=q]', 'goblin')

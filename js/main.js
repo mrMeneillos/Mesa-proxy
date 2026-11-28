@@ -2,6 +2,7 @@
 import { S, go, initEvents, render } from './ui/core.js';
 import './ui/screens.js';
 import './ui/game.js';
+import './ui/precons.js';
 
 initEvents();
 

@@ -11,6 +11,8 @@ Esta versión incluye las **fases 1 a 4** del plan.
 | 3. Multijugador en la misma WiFi | Salas de hasta 8 jugadores con código de 6 letras, pila visible con prioridad (Pasar / Responder), Commander (zona de mando, impuesto de comandante, daño de comandante, 40 vidas), todos contra todos, registro de acciones y avisos |
 | 4. Multijugador por internet | La misma conexión WebRTC funciona por internet, con reconexión automática si alguien pierde la conexión y recuperación de la partida si el anfitrión cierra la app |
 
+Además incluye una biblioteca de **mazos precon de Commander**: 16 de los más jugados (elegidos por la popularidad de su comandante en EDHREC), listos para añadir a «Mis mazos» con un toque.
+
 La app **no comprueba las reglas de Magic** todavía (eso es la fase 5): se juega como en una mesa real.
 
 ## Cómo funciona la conexión
@@ -67,6 +69,8 @@ js/
   net.js        sala del anfitrión y del invitado (PeerJS), reconexión y guardado
   cardinfo.js   ayudas para leer cartas (tipo, fuerza/resistencia, habilidades)
   ui/           pantallas (inicio, mazos, buscador, sala, partida) y componentes
+data/precons.json                          listas de los mazos precon
+tools/precons.py                           genera data/precons.json
 tests/
   *.test.js       pruebas del lector de listas, la validación y el motor (npm test)
   e2e/            prueba completa en Chrome con dos jugadores conectados por WebRTC
@@ -87,5 +91,7 @@ La prueba completa simula la API de Scryfall, importa mazos, juega una partida e
 ## Aviso legal
 
 Mesa Proxy es contenido de fans no oficial permitido por la Fan Content Policy. No está aprobado ni respaldado por Wizards. Parte de los materiales usados son propiedad de Wizards of the Coast. ©Wizards of the Coast LLC.
+
+Las listas de los mazos precon son las oficiales que publica Wizards of the Coast, recopiladas en https://github.com/taw/magic-preconstructed-decks.
 
 Los datos y las imágenes de las cartas vienen de Scryfall. Su uso debe ser gratuito: no se puede cobrar por la app ni poner los datos tras un muro de pago. No recortes ni tapes el copyright ni el nombre del artista de las imágenes.

@@ -157,6 +157,20 @@ em.bad { color: #ffb4a6; background: rgba(236, 90, 67, 0.15); }
 .curve b { font-weight: 700; color: var(--ink); }
 .curve i { font-style: normal; color: var(--muted); padding-bottom: 4px; }
 
+/* ---------- precons ---------- */
+.precons { display: grid; gap: 10px; }
+.precon { position: relative; display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 12px; align-items: center; padding: 8px; border-radius: var(--r); background: rgba(8, 22, 17, 0.72); border: 1px solid var(--line); cursor: pointer; text-align: left; }
+.precon:active { transform: scale(0.99); }
+.precon .art { width: 88px; height: 88px; border-radius: 10px; overflow: hidden; background: var(--panel2); display: block; }
+.precon .art img { width: 150%; max-width: none; margin: -21% 0 0 -25%; }
+.precon .pi { display: grid; gap: 1px; }
+.precon b { font-family: 'Alegreya Sans SC', sans-serif; font-size: 19px; line-height: 1.15; padding-right: 64px; }
+.precon small { color: var(--muted); font-size: 14px; }
+.pips { display: flex; gap: 3px; align-items: center; flex-wrap: wrap; margin-top: 3px; }
+.pips em { font-style: normal; font-size: 13px; color: var(--brass); margin-left: 6px; }
+.have { position: absolute; top: 8px; right: 8px; font-style: normal; font-size: 12px; color: var(--ok); border: 1px solid rgba(111, 211, 154, 0.5); border-radius: 99px; padding: 0 7px; }
+.plist { columns: 2; column-gap: 16px; font-size: 14px; color: var(--muted); padding-left: 18px; margin: 6px 0 0; }
+
 /* ---------- buscador ---------- */
 .search-f { display: flex; gap: 8px; }
 .search-f input { flex: 1; }
