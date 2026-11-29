@@ -136,6 +136,11 @@ with sync_playwright() as pw:
     # ---------- 1. Mazos ----------
     a = ctx_page(browser, 'Ana')
     shot(a, '01-home')
+    # El engranaje de Ajustes se puede tocar (antes lo tapaban las cartas decorativas de la portada)
+    a.locator('[data-to=settings]').click(timeout=5000)
+    a.wait_for_selector('form[data-submit=saveSettings]')
+    a.get_by_role('button', name='Volver').click()
+    a.wait_for_selector('main.home')
     import_deck(a, DECK_A, '02a')
     body = a.inner_text('main')
     assert 'No se encontraron 1' in body, body[:600]
