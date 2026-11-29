@@ -95,11 +95,26 @@ SCREENS.home = {
         <button class="tile" data-a="go" data-to="decks"><b>Mis mazos</b><small>${decks.length} guardado${decks.length === 1 ? '' : 's'} · precon</small></button>
         <button class="tile" data-a="go" data-to="search"><b>Buscar cartas</b><small>Base de datos de Scryfall</small></button>
       </nav>
+      <label class="home-lang"><span><b>Cartas en castellano</b><small>Si Scryfall tiene la versión en castellano; si no, en inglés</small></span>
+        <input type="checkbox" class="switch" data-ch="homeLang" ${store.settings().cardLang !== 'en' ? 'checked' : ''}></label>
       <footer class="legal">Mesa Proxy es contenido de fans no oficial permitido por la Fan Content Policy. No está aprobado ni respaldado por Wizards. Parte de los materiales usados son propiedad de Wizards of the Coast. ©Wizards of the Coast LLC. Datos e imágenes de cartas: Scryfall. Uso gratuito y sin ánimo de lucro.</footer>
     </main>`;
   },
 };
 A.restore = () => restoreHost();
+// Interruptor de la portada: el mismo ajuste que en Ajustes; se ofrece cambiar también los mazos guardados
+A.homeLang = async (on) => {
+  const cardLang = on ? 'es' : 'en';
+  store.saveSettings({ ...store.settings(), cardLang });
+  toast(on ? 'Cartas en castellano cuando existan' : 'Cartas en inglés');
+  if (!store.listDecks().length) return;
+  const ok = await confirmDlg(
+    on ? '¿Pasar también tus mazos a castellano?' : '¿Pasar también tus mazos al inglés?',
+    on ? 'Las cartas que tengan versión en castellano se cambiarán por ella en todos tus mazos.' : 'Las cartas en castellano se cambiarán por su versión en inglés en todos tus mazos.',
+    'Pasarlos'
+  );
+  if (ok) A.relang();
+};
 
 // ===================== MAZOS =====================
 SCREENS.decks = {

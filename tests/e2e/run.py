@@ -147,6 +147,17 @@ with sync_playwright() as pw:
     assert 'Crear sala' in a.inner_text('#sheet') and a.locator('#sheet .helpbox details').count() >= 5
     shot(a, '01b-ayuda')
     a.locator('#sheet .sheet-h [data-a=sheetClose]').first.click()
+    # Interruptor de la portada «Cartas en castellano»: activado por defecto, se puede quitar y volver a poner
+    sw = a.locator('.home-lang input.switch')
+    assert sw.is_checked()
+    sw.click()
+    a.wait_for_function("JSON.parse(localStorage.getItem('mtgprox.settings')).cardLang === 'en'", timeout=3000)
+    sw.click()
+    a.wait_for_function("JSON.parse(localStorage.getItem('mtgprox.settings')).cardLang === 'es'", timeout=3000)
+    a.mouse.wheel(0, 600)
+    time.sleep(0.3)
+    shot(a, '01c-interruptor')
+    a.mouse.wheel(0, -600)
     import_deck(a, DECK_A, '02a')
     body = a.inner_text('main')
     assert 'No se encontraron 1' in body, body[:600]
@@ -228,7 +239,10 @@ with sync_playwright() as pw:
         a.wait_for_selector('#dialog.open')
         assert ('a castellano' if es else 'al inglés') in a.inner_text('#dialog')
         a.locator('#dialog [data-x="1"]').click()
-        a.wait_for_function("[...document.querySelectorAll('.toast')].some((t) => /Cambiadas? \\d+ cartas? en \\d+ mazo/.test(t.textContent))", timeout=15000)
+        # Hecho cuando los mazos guardados tienen (o ya no tienen) el Rayo en castellano
+        has_es = "JSON.parse(localStorage.getItem('mtgprox.decks')).some((d) => [...d.main, ...d.side].some((e) => e.id === 'bolt-es'))"
+        a.wait_for_function(has_es if es else f'!({has_es})', timeout=15000)
+        time.sleep(0.3)
         to_home()
         tap(a, 'Mis mazos')
         a.locator('[data-a=openDeck]', has_text='Mazo nuevo').first.click()
