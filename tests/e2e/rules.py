@@ -266,6 +266,28 @@ def board_card(p, name, nth=0):
     p.locator(f'.board .cd:has(img[alt="{name}"])').nth(nth).click()
 
 
+def attack(p, name, expect=None):
+    """Declara a una criatura como atacante. Si la app pregunta (mareo, girada, «no puede atacar»...),
+    se comprueba el motivo (expect) y se hace igualmente. Devuelve el texto de la pregunta."""
+    board_card(p, name)
+    sheet_btn(p, 'Atacar')
+    txt = ''
+    try:
+        p.wait_for_selector('#dialog.open', timeout=900)
+        txt = p.inner_text('#dialog')
+    except Exception:
+        pass
+    if txt:
+        assert 'Hacerlo igualmente' in txt, txt
+        if expect:
+            assert expect in txt, txt
+        p.locator('#dialog [data-x="1"]').click()
+    elif expect:
+        raise AssertionError(f'Se esperaba «{expect}» al atacar con {name}')
+    time.sleep(0.3)
+    return txt
+
+
 def pt_badge(p, name, nth=0):
     loc = p.locator(f'.board .cd:has(img[alt="{name}"]) .pt')
     return loc.nth(nth).inner_text() if loc.count() > nth else ''
@@ -334,11 +356,12 @@ def handle_fx(p, primary_labels=('Lanzar', 'Activar', 'Poner en la pila')):
         time.sleep(0.3)
 
 
-def cast_any(p):
-    """Lanza la primera carta de la mano que se pueda pagar (no tierras). Devuelve su nombre o None."""
+def cast_any(p, first=()):
+    """Lanza la primera carta de la mano que se pueda pagar (no tierras); antes las de «first». Devuelve su nombre o None."""
     close_sheets(p)
     imgs = p.locator('.hand .hcard:not(.cant) img')
     names = [imgs.nth(i).get_attribute('alt') for i in range(imgs.count())]
+    names.sort(key=lambda n: n not in first)
     for nm in names:
         if nm in ('Mountain', 'Island', 'Forest', 'Plains', 'Swamp', 'Reliquary Tower') or nm.startswith('Gen '):
             continue
@@ -610,9 +633,29 @@ def rules_game(host, X, Y, tag):
     dialog(Y, False)
     assert lands_played() == 1
 
+    step('Momento: las criaturas, en tu turno; los instantáneos, cuando sea')
+    fetch(Y, [('Grizzly Bears', 'A la mano')])
+    fetch(X, [('Goblin Guide', 'A la mano')])
+    until(lambda: 'cant' in Y.locator('.hcard:has(img[alt="Grizzly Bears"])').first.get_attribute('class'), 5, 'criatura apagada fuera de tu turno')
+    assert 'cant' not in Y.locator('.hcard:has(img[alt="Fog"])').first.get_attribute('class'), 'los instantáneos se pueden lanzar'
+    hand_card(Y, 'Grizzly Bears')
+    sheet_btn(Y, 'Lanzar')
+    t = dialog_text(Y)
+    assert 'No es tu turno' in t and 'Las criaturas solo se lanzan en tu turno (salvo que tengan destello)' in t, t
+    shot(Y, f'{tag}00b-momento')
+    dialog(Y, False)
+    time.sleep(0.3)
+    assert not G(host)['stack']
+
     step('Prioridad: sin ella se pregunta y, si se fuerza, se avisa a todos')
     cast_at(X, 'Lightning Bolt', YN)
     until(lambda: Y.locator('.g-bar [data-a=passPrio]').count(), 8, f'{YN} recibe la prioridad')
+    # Una criatura, sin la prioridad y con algo en la pila: las dos cosas en la misma pregunta
+    hand_card(X, 'Goblin Guide')
+    sheet_btn(X, 'Lanzar')
+    t = dialog_text(X)
+    assert 'No tienes la prioridad' in t and 'Las criaturas se lanzan con la pila vacía' in t, t
+    dialog(X, False)
     hand_card(X, 'Lightning Bolt')
     sheet_btn(X, 'Lanzar')
     assert 'No tienes la prioridad' in dialog_text(X)
@@ -811,10 +854,9 @@ def rules_game(host, X, Y, tag):
     step('Combate: bloqueos ilegales (volar, amenaza, Pacifismo) y niebla')
     untap_all(X)
     goto_phase(X, 'Declarar atacantes')
-    for nm in ('Serra Angel', 'Boggart Brute', 'Goblin Guide'):
-        board_card(X, nm)
-        sheet_btn(X, 'Atacar')
-        time.sleep(0.25)
+    attack(X, 'Serra Angel', 'mareo de invocación')  # llegó este turno (la prueba la pone en el campo)
+    attack(X, 'Boggart Brute', 'mareo de invocación')
+    assert not attack(X, 'Goblin Guide'), 'Goblin Guide tiene prisa: ataca sin preguntar'
     cast_at(Y, 'Fog')
     settle(host, [X, Y])
     btn(X, 'Ir a bloqueos ›')
@@ -869,7 +911,15 @@ def rules_game(host, X, Y, tag):
     end_turn(host, X)
     assert active_name(host) == YN
     fetch(Y, [('Forest', 'A la mano')] * 3)
-    # Al principio del turno, «Jugar tierra» ofrece pasar a la fase principal y jugarla
+    # Al principio del turno, «Lanzar» una criatura y «Jugar tierra» ofrecen pasar a la fase principal
+    assert phase_name(Y) == 'Mantenimiento'
+    assert 'cant' not in Y.locator('.hcard:has(img[alt="Grizzly Bears"])').first.get_attribute('class')
+    hand_card(Y, 'Grizzly Bears')
+    sheet_btn(Y, 'Lanzar')
+    t = dialog_text(Y)
+    assert 'Aún no estás en tu fase principal' in t and 'Ir y lanzarla' in t, t
+    shot(Y, f'{tag}14a0-ir-y-lanzarla')
+    dialog(Y, False)
     assert phase_name(Y) == 'Mantenimiento'
     hand_card(Y, 'Forest')
     sheet_btn(Y, 'Jugar tierra')
@@ -936,9 +986,7 @@ def rules_game(host, X, Y, tag):
     board_card(X, 'Furnace of Rath')  # sin Furnace, para que Krenko aguante el golpe del paladín
     sheet_btn(X, 'Al cementerio')
     goto_phase(X, 'Declarar atacantes')
-    board_card(X, 'Krenko, Mob Boss')
-    sheet_btn(X, 'Atacar')
-    time.sleep(0.3)
+    attack(X, 'Krenko, Mob Boss')
     btn(X, 'Ir a bloqueos ›')
     Y.wait_for_selector('#sheet .att-h', timeout=8000)
     chip(Y, 'Paladin en-Vec', 'Krenko').click()
@@ -949,16 +997,13 @@ def rules_game(host, X, Y, tag):
     assert 'Paladin en-Vec tiene protección contra el rojo' in logs(host), logs(host)[-500:]
     end_turn(host, X)
 
-    step('Infectar en combate da veneno (con el +1/+1 del himno); Pacifismo no deja atacar (se avisa)')
+    step('Infectar en combate da veneno (con el +1/+1 del himno); Pacifismo no deja atacar (se pregunta)')
     fetch(Y, [('Plague Stinger', 'Al campo')])
     goto_phase(Y, 'Declarar atacantes')
-    board_card(Y, 'Plague Stinger')
-    sheet_btn(Y, 'Atacar')
-    time.sleep(0.3)
-    board_card(Y, 'Giant Spider')
-    sheet_btn(Y, 'Atacar')
-    time.sleep(0.3)
-    assert 'Giant Spider no puede atacar' in logs(host)
+    attack(Y, 'Plague Stinger', 'mareo de invocación')
+    txt = attack(Y, 'Giant Spider', 'Giant Spider no puede atacar')
+    assert 'Ahora no puedes atacar' not in txt
+    until(lambda: 'ataca con Giant Spider, que no puede atacar' in logs(host), 5, 'aviso de Pacifismo en el registro')
     board_card(Y, 'Giant Spider')
     sheet_btn(Y, 'Retirar del ataque')
     life_before = player(host, XN)['life']
@@ -1063,9 +1108,7 @@ with sync_playwright() as pw:
         settle(a, [a, b])
         assert cards(a, 'Krenko, Mob Boss', z='battlefield')
         goto_phase(a, 'Declarar atacantes')
-        board_card(a, 'Krenko, Mob Boss')
-        sheet_btn(a, 'Atacar')
-        time.sleep(0.3)
+        attack(a, 'Krenko, Mob Boss', 'mareo de invocación')  # se acaba de lanzar
         btn(a, 'Ir a bloqueos ›')
         handle_pending(b)
         until(lambda: player(a, 'Luis')['life'] == 37, 8, 'Krenko hace 3 de comandante')
@@ -1102,8 +1145,7 @@ with sync_playwright() as pw:
         settle(a, [a, b])
         assert 'Aviso: Ana lanza Lightning Bolt sin tener la prioridad' in logs(a)
         goto_phase(a, 'Declarar atacantes')
-        board_card(a, 'Serra Angel')
-        sheet_btn(a, 'Atacar')
+        assert not attack(a, 'Serra Angel'), 'sin «Aplicar las reglas» no se pregunta: solo se avisa'
         btn(a, 'Ir a bloqueos ›')
         b.wait_for_selector('#sheet .att-h', timeout=8000)
         chip(b, 'Grizzly Bears', 'Serra Angel').click()
@@ -1176,7 +1218,9 @@ with sync_playwright() as pw:
                 time.sleep(0.25)
             did = [f'tierra {land["name"]}'] if land else []
             for _ in range(2):
-                nm = cast_any(p)
+                # Antes las criaturas, para que haya combates
+                creatures = {c['name'] for c in cards(a, z='hand', owner=pid) if 'Creature' in c['type']}
+                nm = cast_any(p, creatures)
                 if not nm:
                     break
                 did.append(nm)
@@ -1196,6 +1240,13 @@ with sync_playwright() as pw:
                             continue
                         sheet_btn(p, 'Atacar')
                         time.sleep(0.3)
+                        if p.locator('#dialog.open').count():
+                            # p. ej. tiene Pacifismo encima: la app lo dice y el jugador no ataca con ella
+                            why = p.inner_text('#dialog')
+                            assert 'no puede atacar' in why, why
+                            dialog(p, False)
+                            did.append(f'{c["name"]} no puede atacar')
+                            continue
                         if p.locator('#sheet [data-a=attTo]').count():
                             # cada atacante va contra un rival distinto
                             opts = p.locator('#sheet [data-a=attTo]')
@@ -1204,7 +1255,8 @@ with sync_playwright() as pw:
                             opts.nth(k).click()
                             rnd_n[0] += 1
                             time.sleep(0.3)
-                    if p.get_by_role('button', name='Ir a bloqueos ›').count():
+                    attacking = [c for c in cards(a, z='battlefield') if c['ctrl'] == pid and c['att']]
+                    if attacking and p.get_by_role('button', name='Ir a bloqueos ›').count():
                         btn(p, 'Ir a bloqueos ›')
                         time.sleep(0.6)
                         for q in everyone:

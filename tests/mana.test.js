@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseCost, planPayment, manaSources, manaOptions, emptyPool, costText } from '../js/mana.js';
 import { activatedAbilities } from '../js/effects.js';
-import { createGame, apply } from '../js/engine.js';
+import { createGame, apply, phaseIndex } from '../js/engine.js';
 
 const C = (id, name, type_line, oracle_text, mana_cost = '', extra = {}) => ({ id, name, type_line, oracle_text, mana_cost, kw: [], ...extra });
 const D = {
@@ -58,6 +58,13 @@ function setup() {
   const deck = { main: [{ id: 'mtn', n: 30 }] };
   const st = createGame({ settings: { life: 20 }, seats: [{ id: 'a', name: 'Ana', deck }, { id: 'b', name: 'Luis', deck }], getDef: get, rng });
   for (const p of ['a', 'b']) ok(apply(st, p, { type: 'keep', bottom: [] }, ctx));
+  return toMain(st);
+}
+// La partida empieza en la fase principal 1 de Ana: así se puede lanzar de todo (el momento se prueba en rules.test.js)
+function toMain(st, pid = 'a') {
+  st.turn.active = pid;
+  st.turn.prio = pid;
+  st.turn.phase = phaseIndex('main1');
   return st;
 }
 function give(st, pid, def, zone, extra = {}) {

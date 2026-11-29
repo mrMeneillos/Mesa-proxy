@@ -56,6 +56,7 @@ test('mulligan londres y quedarse', () => {
 test('pila y prioridad: lanzar, responder, resolver en orden', () => {
   // Preparamos manos conocidas
   const st = game(); const ctx = mkctx();
+  st.turn.phase = phaseIndex('main1'); // las criaturas, en la fase principal
   const act = st.turn.active, other = act === 'a' ? 'b' : 'a';
   const bearA = st.zones[act].library.find((i) => st.cards[i].def === 'bear');
   const boltB = st.zones[other].library.find((i) => st.cards[i].def === 'bolt');
@@ -102,6 +103,8 @@ test('tierras, planeswalker con lealtad, ataque con vigilancia, fichas y contado
   assert.equal(st.cards[jace].ctr.loyalty, 3);
   const angel = any(st, p, 'angel');
   ok(apply(st, p, { type: 'move', iid: angel, to: 'battlefield' }, ctx));
+  st.cards[angel].sick = false; // como si llevara un turno en el campo
+  ok(apply(st, p, { type: 'phase', to: phaseIndex('attack') }, ctx));
   ok(apply(st, p, { type: 'attack', iid: angel }, ctx));
   assert.equal(st.cards[angel].tapped, false); // vigilancia
   ok(apply(st, p, { type: 'counter', iid: angel, k: '+1/+1', d: 2 }, ctx));
@@ -144,6 +147,7 @@ test('turnos: robo automático, salta robo del primer turno a dos, enderezar', (
 
 test('impuesto de comandante y daño de comandante', () => {
   const st = game(); const ctx = mkctx();
+  st.turn.phase = phaseIndex('main1');
   const p = st.turn.active, o = p === 'a' ? 'b' : 'a';
   const k = st.zones[p].command[0];
   ok(apply(st, p, { type: 'cast', iid: k }, ctx));

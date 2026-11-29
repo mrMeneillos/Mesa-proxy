@@ -10,7 +10,7 @@ import { leaveRoom } from './room.js';
 import { castEffects, activatedAbilities, triggeredAbilities, describe, matchTarget, xHint, kwName, castOptions, selfKeywords } from '../effects.js';
 import { bgById, bgUrl, bgPage } from '../backgrounds.js';
 import { MANA, parseCost, manaCostOf, manaSources, planPayment, costText, manaOptions, potential, poolSize, convokeApply } from '../mana.js';
-import { rulesOn, fieldStatics, charsOf, sourceOf, canTarget, blockIssue, spellCost, colorsOf, landIssues } from '../rules.js';
+import { rulesOn, fieldStatics, charsOf, sourceOf, canTarget, blockIssue, spellCost, colorsOf, landIssues, castTiming, abilityTiming, attackIssues } from '../rules.js';
 
 const R = () => S.room;
 const V = () => S.room?.view;
@@ -44,6 +44,21 @@ const needPrio = () => {
   const v = V();
   return !!v.stack.length && v.turn.prio !== v.me;
 };
+const prioIssue = (what) => ({ code: 'prio', me: `Ahora la tiene ${pl(V().turn.prio)?.name || 'otro jugador'}: solo puedes ${what} cuando te la pasen` });
+const GATE_TITLES = { prio: 'No tienes la prioridad', turn: 'No es tu turno', phase: 'No estás en tu fase principal', stack: 'Hay algo en la pila' };
+const EARLY = ['untap', 'upkeep', 'draw'];
+// Momento de lanzar o activar algo: si solo falta llegar a tu fase principal (estás al principio de tu
+// turno), se ofrece pasar a ella y hacerlo; si no, se pregunta si hacerlo igualmente (y se avisa a todos).
+async function timingGate(issues, verb) {
+  if (!issues.length) return { go: true, force: false };
+  if (strict() && issues.every((x) => x.code === 'phase') && EARLY.includes(PHASES[V().turn.phase].k)) {
+    const ok = await confirmDlg('Aún no estás en tu fase principal', `${issues[0].me}. ¿Pasar a la fase principal 1 y ${verb}? (Si te toca robar, robas antes.)`, `Ir y ${verb}`);
+    if (!ok) return { go: false };
+    act({ type: 'phase', to: phaseIndex('main1') });
+    return { go: true, force: false };
+  }
+  return overrule(GATE_TITLES[issues[0].code] || 'Ahora no puedes hacerlo', issues.map((x) => x.me).join('. '));
+}
 
 // ---------- piezas ----------
 function cardFace(c, size = 'small') {
@@ -214,10 +229,15 @@ function handHtml() {
       const c = v.cards[i];
       if (!c) return '';
       const d = def(c.def);
-      // Apagada si no la puedes pagar ahora con tu reserva y tus fuentes sin girar; las tierras, si no
-      // puedes jugar más este turno (o no es tu turno)
+      // Apagada si no la puedes pagar ahora con tu reserva y tus fuentes sin girar, o si no es su momento
+      // (al principio de tu turno no: se ofrece pasar a la fase principal); las tierras, si no puedes jugar
+      // más este turno (o no es tu turno)
       const land = d && isLand(d, c.face);
-      const cant = land ? strict() && landIssues(v, v.me, def, PHASES[v.turn.phase].k, statics()).some((x) => x.code !== 'phase') : manaOn() && d && !castable(c);
+      const ph = PHASES[v.turn.phase].k;
+      const notNow = (list) => list.some((x) => x.code !== 'phase' || !EARLY.includes(ph));
+      const cant = land
+        ? strict() && landIssues(v, v.me, def, ph, statics()).some((x) => x.code !== 'phase')
+        : (manaOn() && d && !castable(c)) || (strict() && d && notNow(castTiming(v, v.me, c, def, ph)));
       return `<button class="hcard ${cant ? 'cant' : ''}" data-a="cardMenu" data-lp="cardMenu" data-i="${esc(i)}">${cardFace(c)}</button>`;
     })
     .join('');
@@ -729,11 +749,16 @@ async function castFlow(iid, { free = false, force = false, pay = null } = {}) {
   const d = c && def(c.def);
   if (!c || !d) return doClose({ type: 'cast', iid });
   const name = nameOf(d, c.face);
-  if (!force && needPrio()) {
-    closeSheet(true);
-    const r = await overrule('No tienes la prioridad', `Ahora la tiene ${pl(v.turn.prio)?.name || 'otro jugador'}: solo puedes lanzar cuando te la pasen`);
-    if (!r.go) return;
-    force = r.force;
+  if (!force) {
+    // Prioridad y momento (lo que no es instantáneo ni tiene destello, en tu fase principal con la pila vacía)
+    const issues = needPrio() ? [prioIssue('lanzar')] : [];
+    if (strict()) issues.push(...castTiming(v, v.me, c, def, PHASES[v.turn.phase].k));
+    if (issues.length) {
+      closeSheet(true);
+      const r = await timingGate(issues, 'lanzarla');
+      if (!r.go) return;
+      force = r.force;
+    }
   }
   const o = castOptions(d, c.face);
   if (!pay && !free && (o.kicker || o.evoke || (manaOn() && (o.convoke || o.delve)))) {
@@ -863,13 +888,25 @@ SHEETS.pool = {
 };
 A.poolAdj = (ds) => act({ type: 'pool', c: ds.c, d: parseInt(ds.d, 10) });
 // Atacar: si hay varios rivales (o planeswalkers), se elige a quién
-A.gAttack = (ds) => {
+A.gAttack = async (ds) => {
   const iid = curIid(ds);
-  if (V()?.cards[iid]?.att) return doClose({ type: 'attack', iid });
+  const v = V();
+  const c = v?.cards[iid];
+  if (c?.att) return doClose({ type: 'attack', iid });
+  // En tu turno, al declarar atacantes, y sin girar, sin mareo, sin defensor... (se puede forzar)
+  let force = false;
+  const issues = c && strict() ? attackIssues(v, v.me, c, def, PHASES[v.turn.phase].k, statics()) : [];
+  if (issues.length) {
+    closeSheet(true);
+    const when = issues.some((x) => x.code === 'turn' || x.code === 'phase');
+    const r = await overrule(when ? 'Ahora no puedes atacar' : `${nameOf(def(c.def), c.face)} no puede atacar`, issues.map((x) => x.me).join('. '));
+    if (!r.go) return;
+    force = r.force;
+  }
   const opts = attackOptions();
-  if (opts.length <= 1) return doClose({ type: 'attack', iid, to: opts[0]?.ref });
+  if (opts.length <= 1) return doClose({ type: 'attack', iid, to: opts[0]?.ref, force });
   closeSheet(true);
-  openSheet('attackTo', { iid });
+  openSheet('attackTo', { iid, force });
 };
 // Bloquear desde la carta: si atacan varias criaturas, se elige a cuál
 A.gBlock = (ds) => {
@@ -1235,11 +1272,16 @@ async function activateFlow(iid, n, { free = false, force = false } = {}) {
   const d = c && def(c.def);
   const ab = d && activatedAbilities(d, c.face)[n];
   if (!ab) return toast('Esa habilidad ya no está', 'err');
-  if (!ab.mana && !force && needPrio()) {
-    closeSheet(true);
-    const r = await overrule('No tienes la prioridad', `Ahora la tiene ${pl(v.turn.prio)?.name || 'otro jugador'}: solo puedes activar habilidades cuando te la pasen`);
-    if (!r.go) return;
-    force = r.force;
+  if (!force) {
+    // Prioridad (las de maná no la usan) y momento (lealtad y «solo como un conjuro»)
+    const issues = !ab.mana && needPrio() ? [prioIssue('activar habilidades')] : [];
+    if (strict()) issues.push(...abilityTiming(v, v.me, ab, PHASES[v.turn.phase].k, nameOf(d, c.face)));
+    if (issues.length) {
+      closeSheet(true);
+      const r = await timingGate(issues, 'activarla');
+      if (!r.go) return;
+      force = r.force;
+    }
   }
   // Coste de maná de la habilidad: si no llega, se avisa (la propia carta no cuenta si se gira)
   if (ab.cost.mana && manaOn() && !free) {
@@ -1343,7 +1385,7 @@ SHEETS.attackTo = {
   title: () => 'Atacar a…',
   html: () => `<p class="hint">En Magic se ataca a un jugador o a sus planeswalkers. Sus criaturas pueden bloquear.</p><div class="tgs">${attackOptions().map((o) => `<button class="tgc" data-a="attTo" data-r="${esc(refKey(o.ref))}">${esc(o.label)}<small>${esc(o.sub)}</small></button>`).join('')}</div>`,
 };
-A.attTo = (ds) => doClose({ type: 'attack', iid: topSheet().iid, to: keyRef(ds.r) });
+A.attTo = (ds) => doClose({ type: 'attack', iid: topSheet().iid, to: keyRef(ds.r), force: !!topSheet().force });
 
 // Atacantes que van contra un jugador (o contra sus planeswalkers)
 function attackersOn(pid) {

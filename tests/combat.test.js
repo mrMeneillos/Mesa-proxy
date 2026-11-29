@@ -142,14 +142,17 @@ test('daño de comandante y ataque a un planeswalker', () => {
   assert.equal(st.cards[jace].ctr.loyalty, 1);
 });
 
-test('volar: el bloqueo ilegal no se deja (salvo forzándolo, con aviso); atacar con mareo se avisa', () => {
+test('volar: el bloqueo ilegal no se deja (salvo forzándolo, con aviso); atacar con mareo se pregunta', () => {
   const { st, P, O } = setup();
   const angel = give(st, P, 'angel');
   const gob = give(st, P, 'goblin', { sick: true });
   const bear = give(st, O, 'bear');
   ok(apply(st, P, { type: 'attack', iid: angel }, ctx));
   assert.equal(st.cards[angel].tapped, false); // vigilancia
-  ok(apply(st, P, { type: 'attack', iid: gob }, ctx));
+  const r0 = apply(st, P, { type: 'attack', iid: gob }, ctx);
+  assert.equal(r0.ok, false);
+  assert.match(r0.err, /mareo de invocación/);
+  ok(apply(st, P, { type: 'attack', iid: gob, force: true }, ctx));
   assert.ok(st.log.some((e) => e.k === 'warn' && /mareo/.test(e.m)));
   ok(apply(st, P, { type: 'next' }, ctx));
   const r = apply(st, O, { type: 'blocks', assign: { [bear]: angel } }, ctx);
@@ -170,4 +173,24 @@ test('pasar el turno se para en los bloqueos si el defensor tiene que decidir', 
   assert.equal(st.turn.active, P);
   ok(apply(st, O, { type: 'blocks', assign: {} }, ctx));
   assert.equal(pl(O).life, 17);
+});
+
+test('atacar: solo en tu turno, al declarar atacantes, y sin girar, mareo, defensor ni «no puede atacar»', () => {
+  const { st, P, O } = setup();
+  const bear = give(st, O, 'bear');
+  const r1 = apply(st, O, { type: 'attack', iid: bear }, ctx);
+  assert.equal(r1.ok, false);
+  assert.match(r1.err, /Solo se ataca en tu turno/);
+  const ogre = give(st, P, 'ogre', { tapped: true });
+  assert.match(apply(st, P, { type: 'attack', iid: ogre }, ctx).err, /está girada/);
+  const fresh = give(st, P, 'ogre');
+  ok(apply(st, P, { type: 'next' }, ctx)); // bloqueos: ya no se añaden atacantes
+  assert.match(apply(st, P, { type: 'attack', iid: fresh }, ctx).err, /paso de declarar atacantes/);
+  // Forzándolo se hace y se avisa a todos
+  ok(apply(st, P, { type: 'attack', iid: fresh, force: true }, ctx));
+  assert.ok(st.log.some((e) => e.k === 'warn' && /fuera de su paso/.test(e.m)));
+  // Sin «Aplicar las reglas» solo se avisa
+  st.settings.rules = false;
+  ok(apply(st, O, { type: 'attack', iid: bear }, ctx));
+  assert.ok(st.log.some((e) => e.k === 'warn' && /en el turno de otro jugador/.test(e.m)));
 });

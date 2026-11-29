@@ -46,6 +46,8 @@ const D = {
   explore: C('explore', 'Explore', 'Sorcery', 'You may play an additional land this turn.\nDraw a card.', { mana_cost: '{1}{G}', colors: ['G'] }),
   drain: C('drain', 'Shared Pain', 'Sorcery', 'Each player loses 1 life.'),
   infect: cr('infect', 'Plague Stinger', 1, 1, 'Flying\nInfect', { kw: ['Flying', 'Infect'], colors: ['B'] }),
+  viper: cr('viper', 'Ambush Viper', 2, 1, 'Flash\nDeathtouch', { kw: ['Flash', 'Deathtouch'], mana_cost: '{1}{G}', colors: ['G'] }),
+  jace: C('jace', 'Jace Beleren', 'Legendary Planeswalker — Jace', '+2: Each player draws a card.\n−1: Target player draws a card.', { loyalty: '3', colors: ['U'] }),
 };
 let seed = 7;
 const rng = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
@@ -79,6 +81,8 @@ const passAll = (st) => {
   for (let k = 0; k < 12 && st.stack.length; k++) ok(apply(st, st.turn.prio, { type: 'pass' }, ctx));
 };
 const warned = (st, re) => st.log.some((e) => e.k === 'warn' && re.test(e.m));
+// Directamente a la fase principal 1 (sin robar): para lanzar criaturas y conjuros
+const toMain = (st) => ((st.turn.phase = phaseIndex('main1')), st);
 function toAttack(st) {
   ok(apply(st, 'a', { type: 'phase', to: phaseIndex('attack') }, ctx));
 }
@@ -246,7 +250,7 @@ test('veneno por infectar y empate si los dos pierden a la vez', () => {
   assert.equal(P(st, 'b').life, 20); // infectar no quita vidas
   assert.equal(P(st, 'b').out, true);
 
-  st = setup();
+  st = toMain(setup());
   P(st, 'a').life = 1;
   P(st, 'b').life = 1;
   ok(apply(st, 'a', { type: 'cast', iid: give(st, 'a', 'drain', 'hand') }, ctx));
@@ -309,7 +313,7 @@ test('retrospectiva: desde el cementerio con su coste y al exilio', () => {
 });
 
 test('estímulo, evocar, convocar, excavar y afinidad', () => {
-  const st = setup({ mana: true });
+  const st = toMain(setup({ mana: true }));
   // Estímulo {4}: hace falta {4}{R}
   for (let i = 0; i < 4; i++) give(st, 'a', 'mtn');
   no(apply(st, 'a', { type: 'cast', iid: give(st, 'a', 'burst', 'hand'), targets: [{ p: 'b' }], kick: true }, ctx), /te falta \{1\}/);
@@ -319,7 +323,7 @@ test('estímulo, evocar, convocar, excavar y afinidad', () => {
   passAll(st);
 
   // Evocar: entra, roba dos y se sacrifica
-  const st2 = setup({ mana: true });
+  const st2 = toMain(setup({ mana: true }));
   for (let i = 0; i < 3; i++) give(st2, 'a', 'island');
   const dr = give(st2, 'a', 'drifter', 'hand');
   const hand = st2.zones.a.hand.length;
@@ -329,7 +333,7 @@ test('estímulo, evocar, convocar, excavar y afinidad', () => {
   assert.equal(st2.zones.a.hand.length, hand - 1 + 2);
 
   // Convocar: {3}{W} con dos criaturas y dos tierras (una blanca paga el {W})
-  const st3 = setup({ mana: true });
+  const st3 = toMain(setup({ mana: true }));
   give(st3, 'a', 'mtn');
   give(st3, 'a', 'mtn');
   const w = give(st3, 'a', 'pknight');
@@ -338,7 +342,7 @@ test('estímulo, evocar, convocar, excavar y afinidad', () => {
   assert.ok(st3.cards[w].tapped && st3.cards[g].tapped);
 
   // Excavar: {7}{U} exiliando 7 cartas del cementerio
-  const st4 = setup({ mana: true });
+  const st4 = toMain(setup({ mana: true }));
   give(st4, 'a', 'island');
   const gy = Array.from({ length: 8 }, () => give(st4, 'a', 'bear', 'graveyard'));
   ok(apply(st4, 'a', { type: 'cast', iid: give(st4, 'a', 'cruise', 'hand'), delve: gy }, ctx));
@@ -346,7 +350,7 @@ test('estímulo, evocar, convocar, excavar y afinidad', () => {
   assert.equal(st4.zones.a.graveyard.length, 1);
 
   // Afinidad por los artefactos: Frogmite gratis con cuatro artefactos
-  const st5 = setup({ mana: true });
+  const st5 = toMain(setup({ mana: true }));
   for (let i = 0; i < 4; i++) give(st5, 'a', 'rock');
   const fr = give(st5, 'a', 'frog', 'hand');
   assert.equal(spellCost(st5, 'a', st5.cards[fr], getDef).reduce, 4);
@@ -368,7 +372,7 @@ test('permanentes que abaratan o encarecen hechizos', () => {
 // ---------- efectos continuos ----------
 
 test('señores, Glorious Anthem, equipar y auras', () => {
-  const st = setup({ mana: true });
+  const st = toMain(setup({ mana: true }));
   give(st, 'a', 'gk');
   const pk = give(st, 'a', 'gob');
   give(st, 'a', 'anthem');
@@ -522,4 +526,58 @@ test('tierras con «Aplicar las reglas» desactivado: se avisa y se deja', () =>
   ok(apply(st, 'a', { type: 'play', iid: give(st, 'a', 'mtn', 'hand') }, ctx));
   ok(apply(st, 'a', { type: 'play', iid: give(st, 'a', 'mtn', 'hand') }, ctx));
   assert.ok(warned(st, /juega una tierra fuera de su fase principal; juega más tierras de las que puede este turno/));
+});
+
+// ---------- momento de lanzar y activar ----------
+
+test('momento: criaturas y conjuros en tu fase principal, en tu turno y con la pila vacía; instantáneos y destello cuando sea', () => {
+  const st = setup(); // Ana, en su mantenimiento
+  no(apply(st, 'a', { type: 'cast', iid: give(st, 'a', 'bear', 'hand') }, ctx), /Las criaturas se lanzan en tu fase principal/);
+  no(apply(st, 'a', { type: 'cast', iid: give(st, 'a', 'drain', 'hand') }, ctx), /Los conjuros se lanzan en tu fase principal/);
+  no(apply(st, 'b', { type: 'cast', iid: give(st, 'b', 'bear', 'hand') }, ctx), /solo se lanzan en tu turno \(salvo que tengan destello\)/);
+  no(apply(st, 'a', { type: 'cast', iid: give(st, 'a', 'anthem', 'hand') }, ctx), /Los encantamientos se lanzan/);
+  // Instantáneo y criatura con destello: en cualquier momento
+  ok(apply(st, 'a', { type: 'cast', iid: give(st, 'a', 'bolt', 'hand'), targets: [{ p: 'b' }] }, ctx));
+  passAll(st);
+  ok(apply(st, 'b', { type: 'cast', iid: give(st, 'b', 'viper', 'hand') }, ctx));
+  passAll(st);
+  // Con algo en la pila no, aunque tengas la prioridad
+  toMain(st);
+  ok(apply(st, 'a', { type: 'cast', iid: give(st, 'a', 'bolt', 'hand'), targets: [{ p: 'b' }] }, ctx));
+  assert.equal(st.stack.length, 1);
+  st.turn.prio = 'a'; // Ana tiene la prioridad con el Rayo en la pila
+  no(apply(st, 'a', { type: 'cast', iid: give(st, 'a', 'bear', 'hand') }, ctx), /Las criaturas se lanzan con la pila vacía/);
+  passAll(st);
+  ok(apply(st, 'a', { type: 'cast', iid: give(st, 'a', 'bear', 'hand') }, ctx));
+  passAll(st);
+  // Forzándolo, se hace y se avisa a todos
+  st.turn.phase = phaseIndex('end');
+  ok(apply(st, 'a', { type: 'cast', iid: give(st, 'a', 'bear', 'hand'), force: true }, ctx));
+  assert.ok(warned(st, /lanza Grizzly Bears fuera de su fase principal/));
+});
+
+test('momento: habilidades de lealtad y «solo como un conjuro» (equipar)', () => {
+  const st = setup();
+  const jace = give(st, 'a', 'jace');
+  st.cards[jace].ctr = { loyalty: 3 };
+  no(apply(st, 'a', { type: 'activate', iid: jace, idx: 0 }, ctx), /Las habilidades de lealtad se activan en tu fase principal/);
+  const sp = give(st, 'a', 'split');
+  const bear = give(st, 'a', 'bear');
+  no(apply(st, 'a', { type: 'activate', iid: sp, idx: 0, targets: [{ c: bear }] }, ctx), /Esta habilidad se activa en tu fase principal/);
+  toMain(st);
+  ok(apply(st, 'a', { type: 'activate', iid: jace, idx: 0 }, ctx));
+  passAll(st);
+  assert.equal(st.cards[jace].ctr.loyalty, 5);
+  // En el turno de otro, ni forzando la de Luis... sí forzando: se avisa
+  const jb = give(st, 'b', 'jace');
+  st.cards[jb].ctr = { loyalty: 3 };
+  no(apply(st, 'b', { type: 'activate', iid: jb, idx: 0 }, ctx), /solo se activan en tu turno/);
+  ok(apply(st, 'b', { type: 'activate', iid: jb, idx: 0, force: true }, ctx));
+  assert.ok(warned(st, /activa la lealtad de Jace Beleren en el turno de otro jugador/));
+});
+
+test('momento: sin «Aplicar las reglas» solo se avisa', () => {
+  const st = setup({ rules: false });
+  ok(apply(st, 'b', { type: 'cast', iid: give(st, 'b', 'bear', 'hand') }, ctx));
+  assert.ok(warned(st, /lanza Grizzly Bears en el turno de otro jugador/));
 });

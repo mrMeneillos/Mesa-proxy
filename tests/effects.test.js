@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spellEffects, activatedAbilities, describe, matchTarget, xHint } from '../js/effects.js';
-import { createGame, apply } from '../js/engine.js';
+import { createGame, apply, phaseIndex } from '../js/engine.js';
 
 const C = (id, name, type_line, oracle_text, extra = {}) => ({ id, name, type_line, oracle_text, kw: [], ...extra });
 const D = {
@@ -92,6 +92,13 @@ function setup() {
   for (const p of ['a', 'b']) {
     ok(apply(st, p, { type: 'keep', bottom: [] }, ctx));
   }
+  return toMain(st);
+}
+// La partida empieza en la fase principal 1 de Ana: así se puede lanzar de todo (el momento se prueba en rules.test.js)
+function toMain(st, pid = 'a') {
+  st.turn.active = pid;
+  st.turn.prio = pid;
+  st.turn.phase = phaseIndex('main1');
   return st;
 }
 // Pone una carta nueva en una zona de un jugador

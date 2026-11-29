@@ -77,16 +77,29 @@ def sheet_btn(p, text, exact=True):
     p.locator('#sheet').get_by_role('button', name=text, exact=exact).first.click()
 
 
+def to_main_if_asked(p):
+    """Al lanzar una criatura o un conjuro al principio del turno se ofrece pasar a la fase principal."""
+    time.sleep(0.3)
+    if p.locator('#dialog.open').count() and 'fase principal' in p.inner_text('#dialog'):
+        assert 'Ir y lanzarla' in p.inner_text('#dialog'), p.inner_text('#dialog')
+        p.locator('#dialog [data-x="1"]').click()
+        p.wait_for_function("document.querySelector('.phase em')?.textContent === 'Principal 1'", timeout=5000)
+        return True
+    return False
+
+
 def cast_something(p, is_ana):
-    """Juega una tierra si puede y lanza un hechizo (Ana: su comandante; Luis: una carta de la mano)."""
+    """Lanza un hechizo (Ana: su comandante; Luis: una carta de la mano)."""
     if is_ana:
         p.get_by_role('button', name='Mando').click()
         p.locator('#sheet .gcard').first.click()
         sheet_btn(p, 'Lanzar')
+        to_main_if_asked(p)
         pay_or_skip(p)
         return
     p.locator('.hcard img:not([alt="Mountain"]):not([alt="Island"]):not([alt="Flametongue Kavu"]):not([alt="Elvish Visionary"])').first.click()
     sheet_btn(p, 'Lanzar')
+    to_main_if_asked(p)
     pay_or_skip(p)
 
 
@@ -559,6 +572,11 @@ with sync_playwright() as pw:
     time.sleep(0.3)
     att.locator(f'.board img[alt="{att_card}"]').first.click()
     sheet_btn(att, 'Atacar')
+    # Acaba de llegar al campo: tiene mareo de invocación y se pregunta (se puede hacer igualmente)
+    att.wait_for_selector('#dialog.open', timeout=4000)
+    assert 'mareo de invocación' in att.inner_text('#dialog'), att.inner_text('#dialog')
+    shot(att, '15b-attack-sick')
+    att.locator('#dialog [data-x="1"]').click()
     time.sleep(0.3)
     att.get_by_role('button', name='Ir a bloqueos ›').click()
     # al defensor se le abre sola la hoja de bloqueos

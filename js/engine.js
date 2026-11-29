@@ -6,7 +6,7 @@ import { shuffle as shuf, clampInt } from './util.js';
 import { typeOf, nameOf, isPermanentType, loyaltyOf, isLand, isCreature } from './cardinfo.js';
 import { castEffects, activatedAbilities, triggeredAbilities, entersWith, describe, normText, kwName } from './effects.js';
 import { emptyPool, parseCost, manaCostOf, manaSources, planPayment, allocate, costText, manaOptions, convokeApply, MANA } from './mana.js';
-import { rulesOn, fieldCards, fieldStatics, charsOf, sourceOf, canTarget, quality, qualityName, blockIssue, legendDupes, maxHand, spellCost, colorsOf, landIssues } from './rules.js';
+import { rulesOn, fieldCards, fieldStatics, charsOf, sourceOf, canTarget, quality, qualityName, blockIssue, legendDupes, maxHand, spellCost, colorsOf, landIssues, castTiming, abilityTiming, attackIssues } from './rules.js';
 
 export const PHASES = [
   { k: 'untap', n: 'Enderezar', s: 'enderezar' },
@@ -1506,6 +1506,8 @@ const ACTIONS = {
     // Reglas: prioridad y objetivos protegidos (antimaleficio, velo, protección). Guarda: se paga con el coste.
     const problems = [];
     if (st.stack.length && st.turn.prio !== P.id) problems.push({ me: 'No tienes la prioridad: espera a que te la pasen', all: `lanza ${nm0} sin tener la prioridad` });
+    // Momento: lo que no es instantáneo ni tiene destello, en tu turno, en tu fase principal y con la pila vacía
+    problems.push(...castTiming(st, P.id, c, ctx.getDef, PHASES[st.turn.phase].k));
     const wards = bound ? targetProblems(st, bound.fx, { ctrl: P.id, colors: colorsOf(d), typeLine: t }, ctx, problems) : [];
     const stop = ruleCheck(st, P, a, problems);
     if (stop) return err(stop);
@@ -1569,6 +1571,7 @@ const ACTIONS = {
     const bound = ab.mana ? null : bindFx(st, ab, a, ctx);
     const problems = [];
     if (!ab.mana && st.stack.length && st.turn.prio !== P.id) problems.push({ me: 'No tienes la prioridad: espera a que te la pasen', all: `activa ${nm} sin tener la prioridad` });
+    problems.push(...abilityTiming(st, P.id, ab, PHASES[st.turn.phase].k, nm));
     const wards = bound ? targetProblems(st, bound.fx, sourceOf(st, c, ctx.getDef, P.id), ctx, problems) : [];
     const stop = ruleCheck(st, P, a, problems);
     if (stop) return err(stop);
@@ -1598,7 +1601,6 @@ const ACTIONS = {
       const v = ab.cost.loyalty === '-x' ? -clampInt(a.x, 0, 0, 99) : ab.cost.loyalty === 'x' ? clampInt(a.x, 0, 0, 99) : ab.cost.loyalty;
       const now = (c.ctr.loyalty || 0) + v;
       if (now < 0) warns.push(`${nm} no tiene lealtad suficiente`);
-      if (st.turn.active !== P.id || st.stack.length) warns.push('las habilidades de lealtad solo se activan en tu fase principal con la pila vacía');
       c.ctr.loyalty = Math.max(0, now);
       paid.push(`lealtad ${v > 0 ? '+' : ''}${v}`);
     }
@@ -1615,7 +1617,6 @@ const ACTIONS = {
       paid.push(`quita ${ab.cost.ctr.n} contador${ab.cost.ctr.n === 1 ? '' : 'es'} ${ab.cost.ctr.k}`);
     }
     for (const o of ab.cost.other) paid.push(`(a mano: ${o})`);
-    if (ab.sorcery && (st.turn.active !== P.id || st.stack.length)) warns.push('esta habilidad solo se activa como un conjuro');
     for (const w of warns) log(st, `Aviso: ${w}.`, { k: 'warn', by: P.id });
     const costTxt = paid.length ? ` (${paid.join(', ')})` : '';
     if (ab.mana) {
@@ -1801,13 +1802,10 @@ const ACTIONS = {
     if (!c.att) {
       const to = attackTarget(st, P, a.to, ctx);
       if (!to) return err('No hay nadie a quien atacar');
-      const warn = (m) => log(st, `Aviso: ${m}.`, { k: 'warn', by: P.id });
+      // Reglas: en tu turno, al declarar atacantes, y la criatura sin girar, sin mareo, sin defensor...
       const ch = charsOf(st, c, ctx.getDef);
-      if (st.turn.active !== P.id) warn('solo se ataca en tu turno');
-      if (c.tapped) warn(`${nm} está girada`);
-      else if (c.sick && !ch.kw.has('haste')) warn(`${nm} tiene mareo de invocación`);
-      if (ch.kw.has('defender')) warn(`${nm} tiene defensor y no puede atacar`);
-      if (ch.noAttack) warn(`${nm} no puede atacar`);
+      const stop = ruleCheck(st, P, a, attackIssues(st, P.id, c, ctx.getDef, PHASES[st.turn.phase].k));
+      if (stop) return err(stop);
       c.att = true;
       c.attTo = to;
       if (!ch.kw.has('vigilance') && !c.tapped) {

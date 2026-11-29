@@ -38,6 +38,13 @@ function setup(players = 2) {
   const seats = [{ id: 'a', name: 'Ana', deck }, { id: 'b', name: 'Luis', deck }].slice(0, players);
   const st = createGame({ settings: { life: 20, mana: false }, seats, getDef: (id) => D[id], rng });
   for (const s of seats) ok(apply(st, s.id, { type: 'keep', bottom: [] }, ctx));
+  return toMain(st);
+}
+// La partida empieza en la fase principal 1 de Ana: así se puede lanzar de todo (el momento se prueba en rules.test.js)
+function toMain(st, pid = 'a') {
+  st.turn.active = pid;
+  st.turn.prio = pid;
+  st.turn.phase = phaseIndex('main1');
   return st;
 }
 const P = (st, id) => st.players.find((x) => x.id === id);
@@ -126,6 +133,7 @@ test('atacar: contador en la criatura que ataca y suma al daño; daño de combat
 
 test('mantenimiento, lanzar instantáneo y tierras: Arena, Pyromancer, Scute Swarm', () => {
   const st = setup();
+  st.turn.phase = phaseIndex('upkeep');
   const act = st.turn.active;
   const opp = act === 'a' ? 'b' : 'a';
   give(st, opp, 'arena');

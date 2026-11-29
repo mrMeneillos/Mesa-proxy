@@ -3,7 +3,7 @@
 // bloqueos legales, regla de leyendas, tamaño máximo de mano y coste final de un hechizo.
 // Funcionan con el estado del anfitrión y con la vista de un jugador: los dos tienen players, zones y cards.
 
-import { face, typeOf, nameOf, isCreature } from './cardinfo.js';
+import { face, typeOf, nameOf, isCreature, hasKw } from './cardinfo.js';
 import { staticAbilities, selfKeywords, castOptions, kwName } from './effects.js';
 import { manaCostOf } from './mana.js';
 
@@ -324,5 +324,60 @@ export function spellCost(S, pid, c, getDef, { from = c?.z, kick = false, evoke 
     else out.extra += s.ab.n;
     out.notes.push(`${s.srcName} ${s.ab.n < 0 ? '−' : '+'}${Math.abs(s.ab.n)}`);
   }
+  return out;
+}
+
+// ---------- momento de lanzar, activar y atacar ----------
+
+const MAIN = ['main1', 'main2'];
+// Lo que no es instantáneo ni tiene destello solo se hace «como un conjuro»: en tu turno, en tu fase
+// principal y con la pila vacía. who: «Las criaturas» (plural) o «Esta habilidad» (singular).
+function sorcerySpeed(S, pid, phaseKey, who, plural, verb, all, unlessFlash = false) {
+  const v = plural ? verb + 'n' : verb;
+  const out = [];
+  if (S.turn.active !== pid) out.push({ code: 'turn', me: `${who} solo se ${v} en tu turno${unlessFlash ? ' (salvo que tengan destello)' : ''}`, all: `${all} en el turno de otro jugador` });
+  else if (!MAIN.includes(phaseKey)) out.push({ code: 'phase', me: `${who} se ${v} en tu fase principal`, all: `${all} fuera de su fase principal` });
+  if (S.stack.length) out.push({ code: 'stack', me: `${who} se ${v} con la pila vacía`, all: `${all} con algo en la pila` });
+  return out;
+}
+
+const SPELL_WORDS = [
+  ['Creature', 'Las criaturas'],
+  ['Sorcery', 'Los conjuros'],
+  ['Planeswalker', 'Los planeswalkers'],
+  ['Battle', 'Las batallas'],
+  ['Artifact', 'Los artefactos'],
+  ['Enchantment', 'Los encantamientos'],
+];
+// Por qué no se puede lanzar ahora (por el momento; la prioridad se mira aparte)
+export function castTiming(S, pid, card, getDef, phaseKey) {
+  const d = getDef(card.def);
+  if (!d) return [];
+  const t = typeOf(d, card.face);
+  const f = face(d, card.face);
+  if (/\bInstant\b/.test(t) || hasKw(d, 'Flash') || /^Flash\b/m.test(f?.oracle_text || '')) return [];
+  const w = SPELL_WORDS.find(([k]) => new RegExp(`\\b${k}\\b`).test(t));
+  return sorcerySpeed(S, pid, phaseKey, w ? w[1] : 'Este hechizo', !!w, 'lanza', `lanza ${nameOf(d, card.face)}`, true);
+}
+
+// Habilidades de lealtad y las que dicen «Activate only as a sorcery»
+export function abilityTiming(S, pid, ab, phaseKey, name) {
+  if (ab.cost?.loyalty != null) return sorcerySpeed(S, pid, phaseKey, 'Las habilidades de lealtad', true, 'activa', `activa la lealtad de ${name}`);
+  if (ab.sorcery) return sorcerySpeed(S, pid, phaseKey, 'Esta habilidad', false, 'activa', `activa ${name} (solo como un conjuro)`);
+  return [];
+}
+
+// Por qué esta criatura no puede atacar ahora
+export function attackIssues(S, pid, c, getDef, phaseKey, statics = null) {
+  const d = getDef(c.def);
+  const nm = nameOf(d, c.face);
+  const ch = charsOf(S, c, getDef, statics);
+  const out = [];
+  if (S.turn.active !== pid) out.push({ code: 'turn', me: 'Solo se ataca en tu turno', all: `ataca con ${nm} en el turno de otro jugador` });
+  else if (!['combat', 'attack'].includes(phaseKey)) out.push({ code: 'phase', me: 'Los atacantes se eligen en el paso de declarar atacantes, antes de los bloqueos', all: `declara a ${nm} como atacante fuera de su paso` });
+  if (c.tapped) out.push({ code: 'tapped', me: `${nm} está girada`, all: `ataca con ${nm} girada` });
+  else if (c.sick && !ch.kw.has('haste')) out.push({ code: 'sick', me: `${nm} tiene mareo de invocación: llegó este turno y no tiene prisa`, all: `ataca con ${nm}, que tiene mareo de invocación` });
+  if (ch.kw.has('defender')) out.push({ code: 'defender', me: `${nm} tiene defensor`, all: `ataca con ${nm}, que tiene defensor` });
+  if (ch.noAttack) out.push({ code: 'noAttack', me: `${nm} no puede atacar`, all: `ataca con ${nm}, que no puede atacar` });
   return out;
 }
