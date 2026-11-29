@@ -4,18 +4,18 @@
 // caballeros y brujas. dim: cuánto se oscurece la foto para que las cartas se lean bien.
 
 export const BACKGROUNDS = [
-  { id: 'dragon-sol', name: 'Dragón contra el sol', photo: '1752339743600-8227a6cf7321', author: 'Maxim Tolchinskiy', page: 'WCUfzVs_6OY', dim: 0.55 },
-  { id: 'caballero-dragon', name: 'Caballero a lomos de un dragón', photo: '1529981188441-8a2e6fe30103', author: 'Jack B', page: 'hRwrvvZHk70', dim: 0.62 },
-  { id: 'dragon-negro', name: 'Dragón negro y oro', photo: '1604624113787-53ef29da5841', author: 'Sergio Camalich', page: 'Hw7tNYLN_io', dim: 0.56 },
-  { id: 'dragon-oro', name: 'Dragón dorado', photo: '1596583164564-5d6e7a9e0c68', author: 'Brett Garwood', page: 'uvvvKneSp_U', dim: 0.66 },
-  { id: 'castillo-niebla', name: 'Castillo entre la niebla', photo: '1746950642233-088f4d301baa', author: 'Maik Winnecke', page: 'bKa4qlBzpZ4', dim: 0.62 },
-  { id: 'castillo-bosque', name: 'Castillo en el bosque', photo: '1567177729328-d8ce1beef8f0', author: 'Daniela Turcanu', page: 'zXOXzOtqb_s', dim: 0.62 },
+  { id: 'dragon-sol', name: 'Dragón contra el sol', photo: '1752339743600-8227a6cf7321', author: 'Maxim Tolchinskiy', page: 'WCUfzVs_6OY', dim: 0.62 },
+  { id: 'dragon-luces', name: 'Dragón de luces', photo: '1767946324671-83f8010303a3', author: 'note thanun', page: 'T1H8u2gPtJw', dim: 0.55 },
+  { id: 'dragon-madera', name: 'Dragón de madera', photo: '1712704342777-cd011380df94', author: 'Neil Daftary', page: 'l6VvNMhe9Ns', dim: 0.64 },
+  { id: 'dragon-fuego', name: 'Dragón de fuego', photo: '1730430623477-735b34d3a854', author: 'Chris Linnett', page: 'rUReeBiTgyY', dim: 0.6 },
+  { id: 'castillo-niebla', name: 'Castillo entre la niebla', photo: '1746950642233-088f4d301baa', author: 'Maik Winnecke', page: 'bKa4qlBzpZ4', dim: 0.68 },
+  { id: 'torre-bruma', name: 'Torre entre la bruma', photo: '1567177729328-d8ce1beef8f0', author: 'Daniela Turcanu', page: 'zXOXzOtqb_s', dim: 0.64 },
   { id: 'castillo-nieve', name: 'Castillo de cuento nevado', photo: '1767528137321-870256e722b2', author: 'Kevin Woblick', page: 'dw9NVTzGqB8', dim: 0.66 },
   { id: 'castillo-noche', name: 'Castillo al anochecer', photo: '1754399877291-b54b10fad155', author: 'Zuoranyi', page: 'zsLhReTaRP8', dim: 0.58 },
-  { id: 'armadura', name: 'Armadura de caballero', photo: '1784720528927-eae7c13fd7ae', author: 'martin lea', page: 'UPx773TBluo', dim: 0.6 },
-  { id: 'caballero', name: 'Caballero de piedra', photo: '1755411392183-69d3b40e661c', author: 'Bernardine Cantwell', page: 'PthekNjPbU8', dim: 0.64 },
+  { id: 'armadura', name: 'Armadura de caballero', photo: '1784720528927-eae7c13fd7ae', author: 'martin lea', page: 'UPx773TBluo', dim: 0.58 },
+  { id: 'caballero', name: 'Caballero de madera', photo: '1755411392183-69d3b40e661c', author: 'Bernardine Cantwell', page: 'PthekNjPbU8', dim: 0.64 },
   { id: 'bruja', name: 'Bruja en la nieve', photo: '1644430262498-afac0ee30990', author: 'Ksenia Yakovleva', page: 'StA1dXHqXr4', dim: 0.6 },
-  { id: 'ruinas-niebla', name: 'Ruinas entre la niebla', photo: '1641223861461-6d6475d8e325', author: 'Jessica Burnett', page: 'AZZAARa_wsQ', dim: 0.6 },
+  { id: 'ruinas-niebla', name: 'Ruinas entre la niebla', photo: '1641223861461-6d6475d8e325', author: 'Jessica Burnett', page: 'AZZAARa_wsQ', dim: 0.45 },
 ];
 
 export const bgById = (id) => BACKGROUNDS.find((b) => b.id === id) || BACKGROUNDS[0];
