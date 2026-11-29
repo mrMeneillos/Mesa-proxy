@@ -46,6 +46,9 @@ globalThis.fetch = async (url, opts = {}) => {
     const lang = q.match(/^lang:(\w+)/)?.[1];
     const prints = [...q.matchAll(/\(set:(\w+) cn:"([^"]+)"\)/g)].map((m) => [m[1], m[2]]);
     const names = [...q.matchAll(/!"([^"]+)"/g)].map((m) => m[1].toLowerCase());
+    // Como el Scryfall real: más de 20 condiciones anidadas da error 400
+    if (prints.length * 2 + names.length > 20) return json({ object: 'error', code: 'bad_request' }, 400);
+    if (q.includes('FALLA')) return json({ object: 'error', code: 'bad_request' }, 400);
     const data = ALL.filter((c) => c.lang === lang && (prints.some(([s, n]) => c.set === s && c.collector_number === n) || names.includes(c.name.toLowerCase())));
     return data.length ? json({ object: 'list', has_more: false, data }) : json({ object: 'error', details: 'No cards found' }, 404);
   }
@@ -135,4 +138,14 @@ test('validación del mazo: las copias se cuentan por el nombre oficial y se ens
   const deck = { main: [{ id: 'bolt', n: 3 }, { id: 'es', n: 3 }], side: [], commanders: [] };
   const v = validateDeck(deck, 'modern', (id) => defs[id]);
   assert.ok(v.errors.some((e) => /: 6 copias \(máximo 4\)/.test(e)), v.errors.join(' | '));
+});
+
+test('un mazo grande se busca en lotes de menos de 20 condiciones y un lote fallido no corta el resto', async () => {
+  const many = Array.from({ length: 40 }, (_, i) => sanitizeDef(compact(card(`x${i}`, i === 3 ? 'FALLA' : `Carta ${i}`, { set: 'zzz', collector_number: String(i + 1) }))));
+  const defs = [...many, sanitizeDef(compact(BOLT))];
+  calls.length = 0;
+  const map = await translateDefs(defs, 'es');
+  assert.equal(map.get('bolt')?.printed, 'Rayo');
+  const searches = calls.filter((c) => c.startsWith('/cards/search'));
+  assert.ok(searches.length > 4);
 });

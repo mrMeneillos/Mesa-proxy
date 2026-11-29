@@ -246,11 +246,12 @@ async function searchAll(q, unique, maxPages = 5) {
 }
 
 // Parte los términos en consultas de longitud razonable
-function chunks(terms, prefix, max = 700) {
+// Scryfall no admite más de 20 condiciones anidadas por búsqueda: además del largo, se limita el número de términos.
+function chunks(terms, prefix, maxTerms, max = 700) {
   const out = [];
   let cur = [];
   for (const t of terms) {
-    if (cur.length && (prefix + cur.join(' or ') + t).length > max) {
+    if (cur.length && (cur.length >= maxTerms || (prefix + cur.join(' or ') + t).length > max)) {
       out.push(cur);
       cur = [];
     }
@@ -282,14 +283,18 @@ export async function translateDefs(defs, lang = 'es', onProgress = () => {}) {
     return out;
   }
   const lq = (x) => String(x || '').toLowerCase().replace(/[^a-z0-9★-]/g, '');
+  // Si falla un lote, se sigue con los demás: esas cartas se quedan como estaban.
+  const safe = async (q, unique, pages) => {
+    try { return await searchAll(q, unique, pages); } catch (e) { console.warn('Lote de traducción fallido', e); return []; }
+  };
   // 1) Misma edición y número
   let rest = todo;
   const withPrint = todo.filter((d) => d.set && d.cn && lq(d.set) && lq(d.cn));
   const pre = `lang:${lang} (`;
-  const groups1 = chunks(withPrint.map((d) => `(set:${lq(d.set)} cn:"${lq(d.cn)}")`), pre);
+  const groups1 = chunks(withPrint.map((d) => `(set:${lq(d.set)} cn:"${lq(d.cn)}")`), pre, 9);
   onProgress('Buscando las cartas en castellano…');
   for (const g of groups1) {
-    const cards = await searchAll(`${pre}${g.join(' or ')})`, 'prints');
+    const cards = await safe(`${pre}${g.join(' or ')})`, 'prints');
     for (const d of withPrint) {
       if (out.has(d.id)) continue;
       const c = cards.find((x) => lq(x.set) === lq(d.set) && lq(x.collector_number) === lq(d.cn) && x.lang === lang && okImage(x));
@@ -301,8 +306,8 @@ export async function translateDefs(defs, lang = 'es', onProgress = () => {}) {
   rest = todo.filter((d) => !out.has(d.id) && !d.name.includes('"'));
   const basic = (d) => /\bBasic\b/.test(d.type_line || '');
   for (const [list, pages] of [[rest.filter(basic), 1], [rest.filter((d) => !basic(d)), 5]]) {
-    for (const g of chunks(list.map((d) => `!"${d.name}"`), pre)) {
-      const cards = await searchAll(`${pre}${g.join(' or ')})`, 'prints', pages);
+    for (const g of chunks(list.map((d) => `!"${d.name}"`), pre, 18)) {
+      const cards = await safe(`${pre}${g.join(' or ')})`, 'prints', pages);
       for (const d of list) {
         if (out.has(d.id)) continue;
         const same = cards.filter((x) => lc(x.name) === lc(d.name) && x.lang === lang && okImage(x));
