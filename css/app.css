@@ -87,6 +87,8 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--brass); out
 .pulse { animation: pulse 1.6s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: 0.45; } }
 details > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-weight: 700; color: var(--brass); }
+details.oracle > summary { font-weight: 600; font-size: 14px; color: var(--muted); }
+details.oracle .ot { color: var(--muted); }
 
 /* ---------- barras ---------- */
 .topbar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 4px; padding: 6px 8px; background: rgba(10, 30, 23, 0.92); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }

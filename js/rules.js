@@ -3,7 +3,7 @@
 // bloqueos legales, regla de leyendas, tamaño máximo de mano y coste final de un hechizo.
 // Funcionan con el estado del anfitrión y con la vista de un jugador: los dos tienen players, zones y cards.
 
-import { face, typeOf, nameOf, isCreature, hasKw } from './cardinfo.js';
+import { face, typeOf, nameOf, enName, isCreature, hasKw } from './cardinfo.js';
 import { staticAbilities, selfKeywords, castOptions, kwName } from './effects.js';
 import { manaCostOf } from './mana.js';
 
@@ -221,8 +221,9 @@ export function legendDupes(S, getDef) {
     if (c.down) continue;
     const d = getDef(c.def);
     if (!d || !/\bLegendary\b/.test(typeOf(d, c.face))) continue;
-    const k = `${c.ctrl}|${nameOf(d, c.face)}`;
-    if (!groups.has(k)) groups.set(k, { pid: c.ctrl, name: nameOf(d, c.face), iids: [] });
+    // Mismo nombre oficial: la misma leyenda impresa en castellano y en inglés cuenta como la misma
+    const k = `${c.ctrl}|${enName(d, c.face)}`;
+    if (!groups.has(k)) groups.set(k, { pid: c.ctrl, key: enName(d, c.face), name: nameOf(d, c.face), iids: [] });
     groups.get(k).iids.push(c.iid);
   }
   return [...groups.values()].filter((g) => g.iids.length > 1);

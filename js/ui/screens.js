@@ -5,9 +5,9 @@ import { parseDecklist, exportDecklist } from '../parser.js';
 import { resolveEntries, searchCards } from '../scryfall.js';
 import { FORMATS, validateDeck, legalName } from '../formats.js';
 import { GROUPS, deckGroup, imgOf, nameOf, typeOf, face } from '../cardinfo.js';
-import { S, SCREENS, SHEETS, A, go, render, toast, openSheet, closeSheet, ask, confirmDlg, icon, symText, backBar } from './core.js';
+import { S, SCREENS, SHEETS, A, go, render, toast, openSheet, closeSheet, ask, confirmDlg, icon, symText, backBar, faceHtml } from './core.js';
 import { hostRoom, joinRoom, restoreHost, leaveRoom, deckPayload } from './room.js';
-import { importText } from './importer.js';
+import { importText, relangDecks, localized } from './importer.js';
 import { preconList, ensurePrecons, addPrecon, GROUPS as PRECON_GROUPS } from './precons.js';
 
 const fmtOptions = (sel) =>
@@ -145,7 +145,7 @@ function deckRows(list, section) {
   }
   return GROUPS.filter(([g]) => groups[g])
     .map(([g, label]) => {
-      const items = groups[g].sort((a, b) => (a.d?.cmc || 0) - (b.d?.cmc || 0) || (a.d?.name || '').localeCompare(b.d?.name || ''));
+      const items = groups[g].sort((a, b) => (a.d?.cmc || 0) - (b.d?.cmc || 0) || (a.d ? nameOf(a.d) : '').localeCompare(b.d ? nameOf(b.d) : '', 'es'));
       const n = items.reduce((s, x) => s + x.e.n, 0);
       return `<h4 class="grp">${label} <span>${n}</span></h4><ul class="cards">${items
         .map(
@@ -153,7 +153,7 @@ function deckRows(list, section) {
         <button class="qty" data-a="qty" data-id="${esc(e.id)}" data-sec="${section}" data-d="-1" aria-label="Quitar una">${icon('minus')}</button>
         <b class="n">${e.n}</b>
         <button class="qty" data-a="qty" data-id="${esc(e.id)}" data-sec="${section}" data-d="1" aria-label="Añadir una">${icon('plus')}</button>
-        <button class="cname" data-a="cardInfo" data-id="${esc(e.id)}" data-sec="${section}">${esc(d?.name || 'Carta sin datos')}<span class="mana">${symText(d?.mana_cost || '')}</span></button>
+        <button class="cname" data-a="cardInfo" data-id="${esc(e.id)}" data-sec="${section}">${esc(d ? nameOf(d) : 'Carta sin datos')}<span class="mana">${symText(d?.mana_cost || '')}</span></button>
       </li>`
         )
         .join('')}</ul>`;
@@ -188,7 +188,7 @@ SCREENS.deck = {
       ${missing.length ? `<div class="check bad"><b>No se encontraron ${missing.length} línea(s):</b><ul>${missing.map((m) => `<li>${esc(m.line || m.name)}</li>`).join('')}</ul><button class="btn small" data-a="clearMissing">Entendido</button></div>` : ''}
       <div class="row"><button class="btn block" data-a="go" data-to="search" data-id="${esc(d.id)}">${icon('search')} Añadir cartas</button></div>
       ${curve}
-      ${f.commander || d.commanders.length ? `<h3 class="sec">Comandante</h3>${d.commanders.length ? `<ul class="cards">${d.commanders.map((id) => `<li><button class="cname" data-a="cardInfo" data-id="${esc(id)}" data-sec="commander"><span>${icon('crown')} ${esc(store.getCard(id)?.name || id)}</span></button><button class="qty" data-a="unCommander" data-id="${esc(id)}" aria-label="Quitar comandante">${icon('x')}</button></li>`).join('')}</ul>` : '<p class="hint">Toca una carta legendaria del mazo y elige «Hacer comandante».</p>'}` : ''}
+      ${f.commander || d.commanders.length ? `<h3 class="sec">Comandante</h3>${d.commanders.length ? `<ul class="cards">${d.commanders.map((id) => `<li><button class="cname" data-a="cardInfo" data-id="${esc(id)}" data-sec="commander"><span>${icon('crown')} ${esc(store.getCard(id) ? nameOf(store.getCard(id)) : id)}</span></button><button class="qty" data-a="unCommander" data-id="${esc(id)}" aria-label="Quitar comandante">${icon('x')}</button></li>`).join('')}</ul>` : '<p class="hint">Toca una carta legendaria del mazo y elige «Hacer comandante».</p>'}` : ''}
       <h3 class="sec">Mazo principal <span>${v.counts.main}</span></h3>
       ${d.main.length ? deckRows(d.main, 'main') : '<p class="hint">Vacío.</p>'}
       ${d.side.length ? `<h3 class="sec">Banquillo <span>${v.counts.side}</span></h3>${deckRows(d.side, 'side')}` : ''}
@@ -244,7 +244,7 @@ A.doImport = async (ds) => {
   try {
     const d = curDeck();
     const r = await importText(d, text, ds.mode, (m) => (status.textContent = m));
-    if (d.name === 'Mazo nuevo' && d.commanders.length) d.name = store.getCard(d.commanders[0])?.name.split(',')[0] || d.name;
+    if (d.name === 'Mazo nuevo' && d.commanders.length) d.name = nameOf(store.getCard(d.commanders[0])).split(',')[0] || d.name;
     store.saveDeck(d);
     S.p.missing = r.notFound;
     S.p.importOpen = false;
@@ -304,7 +304,10 @@ A.delDeck = async () => {
 // ---- ficha de carta (fuera de la partida) ----
 A.cardInfo = (ds) => openSheet('cardInfo', { id: ds.id, sec: ds.sec, deck: S.screen === 'deck' ? S.p.id : S.p.id && S.screen === 'search' ? S.p.id : null });
 SHEETS.cardInfo = {
-  title: (sh) => (S.cardCache?.[sh.id] || store.getCard(sh.id))?.name || 'Carta',
+  title: (sh) => {
+    const d = S.cardCache?.[sh.id] || store.getCard(sh.id);
+    return d ? nameOf(d) : 'Carta';
+  },
   wide: true,
   html(sh) {
     const d = S.cardCache?.[sh.id] || store.getCard(sh.id);
@@ -313,9 +316,9 @@ SHEETS.cardInfo = {
     const deck = sh.deck && store.getDeck(sh.deck);
     const isLeg = /\bLegendary\b/.test(d.type_line) || /can be your commander/i.test(d.oracle_text);
     return `<div class="card-detail">
-      <div class="imgs">${(faces || [d]).map((f, i) => `<img class="card-img" src="${esc(imgOf(d, i, 'normal') || '')}" alt="${esc(f.name)}">`).join('')}</div>
+      <div class="imgs">${(faces || [d]).map((f, i) => `<img class="card-img" src="${esc(imgOf(d, i, 'normal') || '')}" alt="${esc(nameOf(d, i))}">`).join('')}</div>
       <div class="txt">${(d.faces || [d])
-        .map((f) => `<p class="tl"><b>${esc(f.name)}</b><span class="mana">${symText(f.mana_cost || '')}</span></p><p class="ty">${esc(f.type_line || '')}</p><p class="ot">${symText(f.oracle_text || '')}</p>${f.power != null ? `<p class="ptx">${esc(f.power)}/${esc(f.toughness)}</p>` : ''}${f.loyalty != null ? `<p class="ptx">Lealtad ${esc(f.loyalty)}</p>` : ''}`)
+        .map((f) => `${faceHtml(f)}${f.power != null ? `<p class="ptx">${esc(f.power)}/${esc(f.toughness)}</p>` : ''}${f.loyalty != null ? `<p class="ptx">Lealtad ${esc(f.loyalty)}</p>` : ''}`)
         .join('<hr>')}</div>
       ${
         deck
@@ -345,29 +348,36 @@ function withDeck(id, fn) {
   d.side = d.side.filter((e) => e.n > 0);
   store.saveDeck(d);
 }
-A.addTo = (ds) => {
-  const sh = S.sheets.at(-1);
-  const def = S.cardCache?.[ds.id] || store.getCard(ds.id);
+// Carta elegida en la ficha: la del buscador se cambia por su versión en castellano si se prefiere
+async function pickedDef(id) {
+  const fromSearch = S.cardCache?.[id];
+  const def = fromSearch ? await localized(fromSearch) : store.getCard(id);
   if (def) store.putCards([def]);
+  return def;
+}
+A.addTo = async (ds) => {
+  const sh = S.sheets.at(-1);
+  const def = await pickedDef(ds.id);
+  const id = def?.id || ds.id;
   withDeck(sh.deck, (d) => {
     const list = ds.sec === 'side' ? d.side : d.main;
-    const e = list.find((x) => x.id === ds.id);
+    const e = list.find((x) => x.id === id);
     if (e) e.n++;
-    else list.push({ id: ds.id, n: 1 });
-    toast(`${def?.name || 'Carta'} añadida (${list.find((x) => x.id === ds.id).n})`);
+    else list.push({ id, n: 1 });
+    toast(`${def ? nameOf(def) : 'Carta'} añadida (${list.find((x) => x.id === id).n})`);
   });
   if (S.screen === 'deck') render();
 };
-A.makeCommander = (ds) => {
+A.makeCommander = async (ds) => {
   const sh = S.sheets.at(-1);
-  const def = S.cardCache?.[ds.id] || store.getCard(ds.id);
-  if (def) store.putCards([def]);
+  const def = await pickedDef(ds.id);
+  const id = def?.id || ds.id;
   withDeck(sh.deck, (d) => {
-    if (d.commanders.includes(ds.id)) return;
+    if (d.commanders.includes(id)) return;
     if (d.commanders.length >= 2) d.commanders.shift();
-    d.commanders.push(ds.id);
+    d.commanders.push(id);
     // Si estaba en el mazo principal, se quita una copia
-    const e = d.main.find((x) => x.id === ds.id);
+    const e = d.main.find((x) => x.id === id);
     if (e) e.n--;
     if (d.format === 'casual') d.format = 'commander';
   });
@@ -421,7 +431,7 @@ function resultsHtml(r) {
   if (r.loading) return '<p class="hint">Buscando…</p>';
   if (r.q && !r.cards.length) return '<p class="empty">Sin resultados.</p>';
   return `${r.total ? `<p class="hint">${r.total} carta${r.total === 1 ? '' : 's'}</p>` : ''}<div class="grid">${r.cards
-    .map((c) => `<button class="gcard" data-a="cardInfo" data-id="${esc(c.id)}"><img src="${esc(imgOf(c, 0, 'small') || '')}" alt="${esc(c.name)}" loading="lazy"><span>${esc(c.name)}</span></button>`)
+    .map((c) => `<button class="gcard" data-a="cardInfo" data-id="${esc(c.id)}"><img src="${esc(imgOf(c, 0, 'small') || '')}" alt="${esc(nameOf(c))}" loading="lazy"><span>${esc(nameOf(c))}</span></button>`)
     .join('')}</div>${r.next ? '<button class="btn block" data-a="moreResults">Más resultados</button>' : ''}`;
 }
 
@@ -461,6 +471,8 @@ SCREENS.settings = {
     <main class="pad">
       <form class="stack-f" data-submit="saveSettings">
         <label class="field"><span>Tu nombre en las partidas</span><input name="name" value="${esc(s.name)}" maxlength="24" placeholder="Por ejemplo, Toni"></label>
+        <div><label class="check-l"><input type="checkbox" name="cardLang" ${s.cardLang !== 'en' ? 'checked' : ''}> Cartas en castellano cuando existan</label>
+        <p class="hint">Al importar o añadir cartas se usa su versión en castellano si Scryfall la tiene; si no, la inglesa. Las reglas se leen siempre del texto oficial en inglés.</p></div>
         <details><summary>Conexión avanzada</summary>
           <p class="hint">Por defecto se usa el servidor gratuito de PeerJS solo para presentar a los jugadores; la partida va directa entre móviles. Si alguna vez no conectáis por internet (algunas redes móviles lo impiden), añade un servidor TURN.</p>
           <label class="field"><span>Servidor PeerJS propio (host)</span><input name="peerHost" value="${esc(s.peerHost)}" placeholder="vacío = servidor público"></label>
@@ -474,15 +486,19 @@ SCREENS.settings = {
         <button class="btn primary block">Guardar</button>
       </form>
       <h3 class="sec">Datos</h3>
+      <button class="btn block" data-a="relang">${s.cardLang !== 'en' ? 'Pasar a castellano los mazos que ya tengo' : 'Pasar al inglés los mazos que ya tengo'}</button>
       <button class="btn block" data-a="pruneCache">Limpiar cartas que no usa ningún mazo</button>
       <p class="hint">Los mazos y las cartas se guardan solo en este móvil.</p>
     </main>`;
   },
 };
-A.saveSettings = (f) => {
+A.saveSettings = async (f) => {
   const e = f.elements;
+  const before = store.settings().cardLang;
+  const cardLang = e.cardLang.checked ? 'es' : 'en';
   store.saveSettings({
     name: e.name.value.trim().slice(0, 24),
+    cardLang,
     peerHost: e.peerHost.value.trim(),
     peerPort: e.peerPort.value.trim(),
     peerPath: e.peerPath.value.trim() || '/',
@@ -492,7 +508,29 @@ A.saveSettings = (f) => {
     turnPass: e.turnPass.value,
   });
   toast('Ajustes guardados');
+  if (cardLang !== before && store.listDecks().length) {
+    const ok = await confirmDlg(
+      cardLang === 'es' ? '¿Pasar también tus mazos a castellano?' : '¿Pasar también tus mazos al inglés?',
+      cardLang === 'es' ? 'Las cartas que tengan versión en castellano se cambiarán por ella en todos tus mazos.' : 'Las cartas en castellano se cambiarán por su versión en inglés en todos tus mazos.',
+      'Pasarlos'
+    );
+    if (ok) return A.relang();
+  }
   go('home');
+};
+A.relang = async () => {
+  const lang = store.settings().cardLang === 'en' ? 'en' : 'es';
+  const btn = document.querySelector('[data-a="relang"]');
+  if (btn) btn.disabled = true;
+  toast(lang === 'es' ? 'Buscando las cartas en castellano…' : 'Buscando las cartas en inglés…');
+  try {
+    const r = await relangDecks(lang);
+    toast(r.cards ? `${r.cards === 1 ? 'Cambiada 1 carta' : `Cambiadas ${r.cards} cartas`} en ${r.decks} mazo${r.decks === 1 ? '' : 's'}` : lang === 'es' ? 'No hay más cartas con versión en castellano' : 'Tus mazos ya están en inglés');
+  } catch (err) {
+    toast(err.message, 'err');
+  }
+  if (btn) btn.disabled = false;
+  if (S.screen === 'settings') render();
 };
 A.pruneCache = () => {
   store.pruneCards();

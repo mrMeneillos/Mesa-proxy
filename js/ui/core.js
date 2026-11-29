@@ -1,6 +1,6 @@
 // Núcleo de la interfaz: estado, renderizado, eventos, hojas (paneles inferiores), avisos y diálogos.
 import { esc } from '../util.js';
-import { symbolUrl } from '../cardinfo.js';
+import { symbolUrl, shownText } from '../cardinfo.js';
 import { layoutFor } from '../layout.js';
 
 export const S = {
@@ -271,6 +271,15 @@ export function symText(s) {
   return esc(s || '')
     .replace(/\{([^}]{1,6})\}/g, (m, x) => `<img class="sym" src="${symbolUrl(x)}" alt="{${esc(x)}}" loading="lazy">`)
     .replace(/\n/g, '<br>');
+}
+
+// Nombre, coste, tipo y texto de una cara de carta. Si está en castellano se enseña lo impreso
+// y, plegado, el texto oficial en inglés (el que usa la app para las reglas).
+export function faceHtml(f) {
+  const t = shownText(f);
+  return `<p class="tl"><b>${esc(t.name)}</b><span class="mana">${symText(f.mana_cost || '')}</span></p><p class="ty">${esc(t.type)}</p><p class="ot">${symText(t.text)}</p>${
+    t.oracle ? `<details class="oracle"><summary>Texto oficial en inglés</summary><p class="ot">${symText(t.oracle)}</p></details>` : ''
+  }`;
 }
 
 export function backBar(title, to = 'home', extra = '') {

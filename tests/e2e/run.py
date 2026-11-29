@@ -152,13 +152,23 @@ with sync_playwright() as pw:
     assert 'No se encontraron 1' in body, body[:600]
     assert 'Tarjeta Inexistente' in body
     assert 'Banquillo' in body
-    # Formato Modern: debe avisar de que Rayo/Bolt... (todas legales) -> válido salvo banquillo
+    # Cartas en castellano (opción por defecto): Lightning Bolt (M10) 146 pasa a «Rayo»; las que no tienen versión, en inglés
+    assert 'Rayo' in body and 'Lightning Bolt' not in body, body[:600]
+    assert 'Goblin Guide' in body
+    a.get_by_role('button', name='Rayo').first.click()
+    a.wait_for_selector('#sheet.open')
+    assert 'Instantáneo' in a.inner_text('#sheet') and 'Rayo hace 3 puntos de daño' in a.inner_text('#sheet')
+    a.locator('#sheet summary', has_text='Texto oficial en inglés').click()
+    assert 'Lightning Bolt deals 3 damage' in a.inner_text('#sheet details.oracle')
+    shot(a, '02a2-cardinfo-es')
+    a.locator('#sheet .sheet-h [data-a=sheetClose]').first.click()
+    # Formato Modern: las copias se cuentan juntas aunque estén en dos idiomas -> 4 + 2 en el banquillo
     a.select_option('[data-ch=deckFormat]', 'modern')
     time.sleep(0.3)
-    assert 'Lightning Bolt: 6 copias (máximo 4)' in a.inner_text('main'), a.inner_text('main')[:400]  # 4 + 2 «Rayo» en el banquillo
+    assert 'Rayo: 6 copias (máximo 4)' in a.inner_text('main'), a.inner_text('main')[:400]
     a.select_option('[data-ch=deckFormat]', 'standard')
     time.sleep(0.3)
-    assert 'Lightning Bolt no es legal en Estándar' in a.inner_text('main')
+    assert 'Rayo no es legal en Estándar' in a.inner_text('main')
     a.select_option('[data-ch=deckFormat]', 'casual')
     # ficha de carta
     a.get_by_role('button', name='Serra Angel').first.click()
@@ -198,6 +208,38 @@ with sync_playwright() as pw:
     shot(a, '02f-precon-deck')
     a.get_by_role('button', name='Volver').click()
     a.get_by_role('button', name='Volver').click()
+
+    # Ajustes: sin «cartas en castellano», los mazos guardados pasan al inglés; y vuelta al castellano
+    def to_home():
+        for _ in range(4):
+            if a.locator('main.home').count():
+                return
+            a.get_by_role('button', name='Volver').first.click()
+            time.sleep(0.2)
+        assert a.locator('main.home').count()
+
+    def set_lang(es):
+        to_home()
+        a.locator('[data-to=settings]').click()  # el engranaje (antes lo tapaban las cartas decorativas)
+        a.wait_for_selector('input[name=cardLang]')
+        a.set_checked('input[name=cardLang]', es)
+        shot(a, '02g1-ajustes-' + ('es' if es else 'en'))
+        tap(a, 'Guardar')
+        a.wait_for_selector('#dialog.open')
+        assert ('a castellano' if es else 'al inglés') in a.inner_text('#dialog')
+        a.locator('#dialog [data-x="1"]').click()
+        a.wait_for_function("[...document.querySelectorAll('.toast')].some((t) => /Cambiadas? \\d+ cartas? en \\d+ mazo/.test(t.textContent))", timeout=15000)
+        to_home()
+        tap(a, 'Mis mazos')
+        a.locator('[data-a=openDeck]', has_text='Mazo nuevo').first.click()
+        a.wait_for_selector('.deck-ed')
+        return a.inner_text('main')
+    txt = set_lang(False)
+    assert 'Lightning Bolt' in txt and 'Rayo' not in txt, txt[:500]
+    txt = set_lang(True)
+    assert 'Rayo' in txt and 'Lightning Bolt' not in txt, txt[:500]
+    shot(a, '02g-deck-es')
+    to_home()
 
     # Sellado: abrir 6 sobres y construir un mazo de 40
     tap(a, 'Abrir sobres')
@@ -264,7 +306,7 @@ with sync_playwright() as pw:
     a.locator('.zone.lib').click()
     sheet_btn(a, 'Buscar una carta')
     a.wait_for_selector('#libGrid')
-    for nm in ['Mountain', 'Llanowar Elves', 'Jace Beleren', 'Raise the Alarm', 'Krenko', 'Lightning Bolt']:
+    for nm in ['Mountain', 'Llanowar Elves', 'Jace Beleren', 'Raise the Alarm', 'Krenko', 'Rayo']:
         loc = a.locator('#libGrid .gcard', has_text=nm)
         if loc.count():
             loc.first.click()
@@ -282,9 +324,9 @@ with sync_playwright() as pw:
     time.sleep(0.2)
     # maná: con una Montaña se puede lanzar Rayo (la app la gira para pagar), pero no los elfos ({G})
     assert 'cant' in a.locator('.hcard:has(img[alt="Llanowar Elves"])').first.get_attribute('class')
-    assert 'cant' not in a.locator('.hcard:has(img[alt="Lightning Bolt"])').first.get_attribute('class')
+    assert 'cant' not in a.locator('.hcard:has(img[alt="Rayo"])').first.get_attribute('class')
     assert '1 más sin girar' in a.inner_text('.manabar'), a.inner_text('.manabar')
-    a.locator('.hcard img[alt="Lightning Bolt"]').first.click()
+    a.locator('.hcard img[alt="Rayo"]').first.click()
     sheet_btn(a, 'Lanzar')
     a.wait_for_selector('#sheet .fxl')
     assert 'girando Mountain' in a.inner_text('#sheet'), a.inner_text('#sheet')

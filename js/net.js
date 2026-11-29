@@ -633,10 +633,10 @@ export class ClientRoom extends Emitter {
   }
 }
 
-// La legalidad sí se envía (el anfitrión valida los mazos); se recorta el resto de lo superfluo
+// Se envía la carta tal cual (la legalidad la usa el anfitrión para validar los mazos; el nombre,
+// el tipo y el texto impresos, para que los demás vean en castellano las cartas que lo están)
 function stripForNet(d) {
-  const { printed, ...rest } = d;
-  return rest;
+  return d;
 }
 
 // Acciones locales del anfitrión con la misma interfaz que el invitado

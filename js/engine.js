@@ -769,7 +769,7 @@ const choicesPending = (st, ctx) => (st.pendingChoice || []).filter((x) => isCon
 function legendRule(st, ctx) {
   if (!rulesOn(st.settings)) return;
   const groups = legendDupes(st, ctx.getDef);
-  const same = (x, g) => x.kind === 'legend' && x.pid === g.pid && x.name === g.name;
+  const same = (x, g) => x.kind === 'legend' && x.pid === g.pid && (x.key || x.name) === g.key;
   st.pendingChoice = (st.pendingChoice || []).filter((x) => {
     if (x.kind !== 'legend') return true;
     const g = groups.find((g) => same(x, g));
@@ -782,7 +782,7 @@ function legendRule(st, ctx) {
       keepLegend(st, g.pid, g.iids, g.iids[g.iids.length - 1], ctx);
       continue;
     }
-    st.pendingChoice.push({ id: 'h' + st.nid++, kind: 'legend', pid: g.pid, name: g.name, iids: g.iids });
+    st.pendingChoice.push({ id: 'h' + st.nid++, kind: 'legend', pid: g.pid, key: g.key, name: g.name, iids: g.iids });
     log(st, `Regla de leyendas: ${pname(st, g.pid)} controla ${g.iids.length} permanentes legendarios llamados ${g.name} y tiene que elegir con cuál se queda.`, { k: 'warn' });
   }
 }

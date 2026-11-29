@@ -15,7 +15,14 @@ function stripUndef(o) {
 export const typeOf = (d, i = 0) => (face(d, i)?.type_line || d?.type_line || '').split(' // ')[0];
 // Las cartas de doble cara (transformar, modales) muestran el nombre de la cara visible;
 // las divididas o con aventura muestran el nombre completo.
-export const nameOf = (d, i = 0) => (!d ? 'Carta' : d.dfc && d.faces?.[i] ? d.faces[i].name : d.name);
+// Si la carta está en otro idioma (castellano), se muestra su nombre impreso.
+export const nameOf = (d, i = 0) => (!d ? 'Carta' : d.dfc && d.faces?.[i] ? d.faces[i].printed || d.faces[i].name : d.printed || d.name);
+// Nombre oficial en inglés: el que cuenta para las reglas (leyendas, copias por mazo...)
+export const enName = (d, i = 0) => (!d ? '' : d.dfc && d.faces?.[i] ? d.faces[i].name : d.name);
+// Textos para enseñar una cara: los impresos si la carta está en otro idioma; el oracle (inglés) aparte
+export function shownText(f) {
+  return { name: f.printed || f.name, type: f.ptype || f.type_line || '', text: f.ptext || f.oracle_text || '', oracle: f.ptext && f.oracle_text ? f.oracle_text : '' };
+}
 
 const has = (t, w) => new RegExp(`\\b${w}\\b`).test(t);
 export const isLand = (d, i = 0) => has(typeOf(d, i), 'Land');

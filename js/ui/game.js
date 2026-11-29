@@ -4,7 +4,7 @@ import * as store from '../store.js';
 import { PHASES, ZONE_NAMES, phaseIndex } from '../engine.js';
 import { cardById, searchTokens } from '../scryfall.js';
 import { imgOf, nameOf, face, boardRow, ptOf, isLand, isCreature, hasKw, abilityLines, typeOf } from '../cardinfo.js';
-import { S, SCREENS, SHEETS, A, go, render, renderSheet, toast, openSheet, closeSheet, topSheet, ask, confirmDlg, icon, symText } from './core.js';
+import { S, SCREENS, SHEETS, A, go, render, renderSheet, toast, openSheet, closeSheet, topSheet, ask, confirmDlg, icon, symText, faceHtml } from './core.js';
 import { shownOpponent } from '../layout.js';
 import { leaveRoom } from './room.js';
 import { castEffects, activatedAbilities, triggeredAbilities, describe, matchTarget, xHint, kwName, castOptions, selfKeywords } from '../effects.js';
@@ -659,7 +659,7 @@ SHEETS.gcard = {
     const moves = [];
     // Habilidades activadas leídas del texto de la carta: un botón por habilidad
     const abs = !hidden && d && z === 'battlefield' && !c.down ? activatedAbilities(d, c.face) : [];
-    const abBtns = abs.map((ab, n) => B(abilityLabel(ab, f.name), 'gAct', { n }, 'left'));
+    const abBtns = abs.map((ab, n) => B(abilityLabel(ab, nameOf(d, c.face)), 'gAct', { n }, 'left'));
     const mv = (to, label, extra = {}) => moves.push(B(label, 'gMove', { to, ...extra }));
     if (z === 'hand') {
       if (isLand(d, c.face)) acts.push(B('Jugar tierra', 'gPlay', {}, 'primary'));
@@ -722,10 +722,10 @@ SHEETS.gcard = {
     const onIt = z === 'battlefield' ? Object.values(v.cards).filter((x) => x.attach === c.iid && x.z === 'battlefield') : [];
     const where = `${ZONE_NAMES[z] || z}${owner && owner.id !== v.me ? ` de ${owner.name}` : ''}${c.ctrl !== c.owner && z === 'battlefield' ? ` · controlada por ${pl(c.ctrl)?.name}` : ''}`;
     return `<div class="card-detail ingame">
-      <div class="imgs">${hidden ? '<span class="back big"></span>' : imgOf(d, c.face, 'normal') ? `<img class="card-img" src="${esc(imgOf(d, c.face, 'normal'))}" alt="${esc(f.name)}">` : `<span class="txtcard big"><b>${esc(f.name)}</b><i>${esc(f.type_line)}</i></span>`}</div>
+      <div class="imgs">${hidden ? '<span class="back big"></span>' : imgOf(d, c.face, 'normal') ? `<img class="card-img" src="${esc(imgOf(d, c.face, 'normal'))}" alt="${esc(nameOf(d, c.face))}">` : `<span class="txtcard big"><b>${esc(nameOf(d, c.face))}</b><i>${esc(f.ptype || f.type_line)}</i></span>`}</div>
       <div class="txt">
         <p class="where">${esc(where)}${c.tok ? ' · ficha' : ''}${c.cmd ? ' · comandante' : ''}</p>
-        ${f ? `<p class="tl"><b>${esc(f.name)}</b><span class="mana">${symText(f.mana_cost || '')}</span></p><p class="ty">${esc(f.type_line || '')}</p><p class="ot">${symText(f.oracle_text || '')}</p>` : '<p class="ot">No puedes ver esta carta.</p>'}
+        ${f ? faceHtml(f) : '<p class="ot">No puedes ver esta carta.</p>'}
         ${ptNow ? `<p class="ptx">${esc(ptNow.p)}/${esc(ptNow.t)}${ptNow.changed ? ` (con ${[c.ctr?.['+1/+1'] || c.ctr?.['-1/-1'] ? 'contadores' : '', ch?.by.length || c.pump ? 'efectos' : ''].filter(Boolean).join(' y ') || 'cambios'})` : ''}</p>` : ''}
         ${gained.length ? `<p class="hint">Ahora tiene: ${esc(gained.map(kwName).join(', '))}</p>` : ''}
         ${ch?.by.length ? `<p class="hint">Mejorada por: ${esc([...new Set(ch.by)].join(', '))}</p>` : ''}
@@ -1600,7 +1600,7 @@ SHEETS.tokens = {
     const c = sh.iid ? V()?.cards[sh.iid] : null;
     const d = c && def(c.def);
     const own = d?.tokens || [];
-    return `${own.length ? `<h4 class="grp">Fichas de ${esc(d.name)}</h4><div class="actions">${own.map((t) => B(`${esc(t.name)} <small>${esc(t.type || '')}</small>`, 'tokPick', { id: t.id }, 'left')).join('')}</div>` : ''}
+    return `${own.length ? `<h4 class="grp">Fichas de ${esc(nameOf(d))}</h4><div class="actions">${own.map((t) => B(`${esc(t.name)} <small>${esc(t.type || '')}</small>`, 'tokPick', { id: t.id }, 'left')).join('')}</div>` : ''}
       <h4 class="grp">Buscar ficha</h4>
       <form class="search-f" data-submit="tokSearch"><input name="q" placeholder="soldier, treasure, 1/1 goblin…" value="${esc(sh.q || '')}"><button class="btn">${icon('search')}</button></form>
       ${sh.res ? (sh.res.length ? `<div class="grid small">${sh.res.map((t) => `<button class="gcard" data-a="tokPickRes" data-id="${esc(t.id)}"><img src="${esc(imgOf(t, 0, 'small') || '')}" alt="${esc(t.name)}" loading="lazy"><span>${esc(t.name)}</span></button>`).join('')}</div>` : '<p class="hint">Sin resultados.</p>') : ''}
@@ -1614,7 +1614,7 @@ SHEETS.tokens = {
   },
 };
 async function createTokenFrom(d) {
-  const r = await ask({ title: `Crear ${d.name}`, fields: [{ k: 'n', label: 'Cantidad', type: 'number', value: 1 }] });
+  const r = await ask({ title: `Crear ${nameOf(d)}`, fields: [{ k: 'n', label: 'Cantidad', type: 'number', value: 1 }] });
   if (!r) return;
   doClose({ type: 'token', def: d, n: parseInt(r.n, 10) || 1 });
 }
@@ -1688,7 +1688,7 @@ SHEETS.stackItem = {
       ${f ? `<div class="imgs">${imgOf(d, c.face, 'normal') ? `<img class="card-img" src="${esc(imgOf(d, c.face, 'normal'))}" alt="">` : ''}</div>` : ''}
       <div class="txt">
         <p class="where">${it.kind === 'spell' ? 'Hechizo' : it.kind === 'trigger' ? 'Habilidad disparada' : 'Habilidad'} de ${esc(pl(it.ctrl)?.name || '')}</p>
-        ${f ? `<p class="tl"><b>${esc(f.name)}</b><span class="mana">${symText(f.mana_cost || '')}</span></p><p class="ty">${esc(f.type_line)}</p><p class="ot">${symText(f.oracle_text || '')}</p>` : `<p class="tl"><b>${esc(it.srcName)}</b></p><p class="ot">${symText(it.text)}</p>`}
+        ${f ? faceHtml(f) : `<p class="tl"><b>${esc(it.srcName)}</b></p><p class="ot">${symText(it.text)}</p>`}
       </div>
       <div class="actions grid2">
         ${d?.tokens?.length ? B(`Crear sus fichas (${d.tokens.length})`, 'stackTokens', { i: it.iid }) : ''}
@@ -1799,8 +1799,8 @@ SHEETS.look = {
         const c = sh.msg.cards[i];
         const d = c && def(c.def);
         const where = sh.plan[i] || 'top';
-        return `<li><img src="${esc(imgOf(d, c?.face || 0, 'small') || '')}" alt="${esc(d?.name || '')}" data-a="lookZoom" data-i="${esc(i)}">
-        <div><b>${esc(d?.name || '')}</b><div class="seg">${opts.map(([k, l]) => `<button class="${where === k ? 'on' : ''}" data-a="lookSet" data-i="${esc(i)}" data-w="${k}">${l}</button>`).join('')}</div>
+        return `<li><img src="${esc(imgOf(d, c?.face || 0, 'small') || '')}" alt="${esc(d ? nameOf(d, c?.face || 0) : '')}" data-a="lookZoom" data-i="${esc(i)}">
+        <div><b>${esc(d ? nameOf(d, c?.face || 0) : '')}</b><div class="seg">${opts.map(([k, l]) => `<button class="${where === k ? 'on' : ''}" data-a="lookSet" data-i="${esc(i)}" data-w="${k}">${l}</button>`).join('')}</div>
         <div class="seg"><button data-a="lookMove" data-k="${k}" data-d="-1" ${k === 0 ? 'disabled' : ''}>Subir</button><button data-a="lookMove" data-k="${k}" data-d="1" ${k === sh.order.length - 1 ? 'disabled' : ''}>Bajar</button></div></div></li>`;
       })
       .join('')}</ol><button class="btn primary block" data-a="lookDone">Confirmar</button>`;
@@ -1829,7 +1829,7 @@ A.lookDone = () => {
 };
 
 SHEETS.zoom = {
-  title: (sh) => def(sh.def)?.name || '',
+  title: (sh) => (def(sh.def) ? nameOf(def(sh.def)) : ''),
   html: (sh) => {
     const d = def(sh.def);
     const f = face(d, sh.face || 0);
@@ -1847,10 +1847,10 @@ SHEETS.searchLib = {
     const q = (sh.q || '').toLowerCase();
     const list = ids
       .map((i) => ({ i, c: sh.msg.cards[i], d: def(sh.msg.cards[i]?.def) }))
-      .filter((x) => x.d && (!q || x.d.name.toLowerCase().includes(q) || (x.d.type_line || '').toLowerCase().includes(q)))
-      .sort((a, b) => a.d.name.localeCompare(b.d.name));
+      .filter((x) => x.d && (!q || [x.d.name, x.d.printed, x.d.type_line, x.d.ptype].some((t) => (t || '').toLowerCase().includes(q))))
+      .sort((a, b) => nameOf(a.d).localeCompare(nameOf(b.d), 'es'));
     return `<input class="filter" placeholder="Filtrar por nombre o tipo (tierra, criatura…)" value="${esc(sh.q || '')}" data-in="libFilter">
-      <div class="grid" id="libGrid">${list.map((x) => `<button class="gcard" data-a="libPick" data-i="${esc(x.i)}"><img src="${esc(imgOf(x.d, 0, 'small') || '')}" alt="${esc(x.d.name)}" loading="lazy"><span>${esc(x.d.name)}</span></button>`).join('')}</div>
+      <div class="grid" id="libGrid">${list.map((x) => `<button class="gcard" data-a="libPick" data-i="${esc(x.i)}"><img src="${esc(imgOf(x.d, 0, 'small') || '')}" alt="${esc(nameOf(x.d))}" loading="lazy"><span>${esc(nameOf(x.d))}</span></button>`).join('')}</div>
       <div class="row sticky-b"><button class="btn primary grow" data-a="libClose" data-shuffle="1">Barajar y cerrar</button><button class="btn" data-a="libClose">Cerrar</button></div>`;
   },
 };
@@ -1904,7 +1904,7 @@ SHEETS.reveal = {
   html() {
     const r = V()?.reveal;
     if (!r) return '';
-    return `<div class="grid">${r.list.map((x) => `<div class="gcard"><img src="${esc(imgOf(def(x.def), x.face || 0, 'normal') || '')}" alt="${esc(def(x.def)?.name || '')}"><span>${esc(nameOf(def(x.def), x.face || 0))}</span></div>`).join('')}</div>`;
+    return `<div class="grid">${r.list.map((x) => `<div class="gcard"><img src="${esc(imgOf(def(x.def), x.face || 0, 'normal') || '')}" alt="${esc(nameOf(def(x.def), x.face || 0))}"><span>${esc(nameOf(def(x.def), x.face || 0))}</span></div>`).join('')}</div>`;
   },
 };
 

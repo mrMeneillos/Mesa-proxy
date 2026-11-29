@@ -51,9 +51,13 @@ const LEG = { legal: 'l', not_legal: 'n', banned: 'b', restricted: 'r' };
 
 // Convierte un objeto de carta de Scryfall a nuestra definición compacta
 export function compact(c) {
+  const loc = c.lang && c.lang !== 'en';
   const faces = Array.isArray(c.card_faces)
     ? c.card_faces.map((f) => ({
         name: f.name,
+        printed: (loc && f.printed_name) || undefined,
+        ptype: (loc && f.printed_type_line) || undefined,
+        ptext: (loc && f.printed_text) || undefined,
         mana_cost: f.mana_cost || '',
         type_line: f.type_line || '',
         oracle_text: f.oracle_text || '',
@@ -93,7 +97,10 @@ export function compact(c) {
     set: c.set,
     cn: c.collector_number,
     rarity: c.rarity,
-    printed: c.printed_name || undefined,
+    lang: loc ? c.lang : undefined,
+    printed: (loc && c.printed_name) || undefined,
+    ptype: (loc && c.printed_type_line) || undefined,
+    ptext: (loc && c.printed_text) || undefined,
   };
 }
 
@@ -104,6 +111,9 @@ export function sanitizeDef(d) {
   const faces = Array.isArray(d.faces)
     ? d.faces.slice(0, 4).map((f) => ({
         name: s(f?.name, 200) || '',
+        printed: s(f?.printed, 200),
+        ptype: s(f?.ptype, 200),
+        ptext: s(f?.ptext),
         mana_cost: s(f?.mana_cost, 100) || '',
         type_line: s(f?.type_line, 200) || '',
         oracle_text: s(f?.oracle_text) || '',
@@ -137,6 +147,10 @@ export function sanitizeDef(d) {
     custom: !!d.custom,
     set: s(d.set, 10),
     cn: s(d.cn, 10),
+    lang: d.lang && /^[a-z]{2,3}$/.test(d.lang) ? d.lang : undefined,
+    printed: s(d.printed, 200),
+    ptype: s(d.ptype, 300),
+    ptext: s(d.ptext, 4000),
   };
 }
 
@@ -205,6 +219,117 @@ export async function resolveEntries(entries, onProgress = () => {}) {
     else notFound.push(e);
   }
   return { found, notFound };
+}
+
+// ---- Idioma de las cartas ----
+// Las cartas en otros idiomas traen el texto de reglas (oracle) en inglés, que es el que lee el motor;
+// del idioma solo cambian la imagen y los textos impresos (printed_name, printed_type_line, printed_text).
+
+const okImage = (c) => !['missing', 'placeholder'].includes(c.image_status) && !!compact(c).img;
+
+// Busca con una consulta que junta varias cartas (p. ej. «lang:es (!"A" or !"B")») y sigue las páginas
+async function searchAll(q, unique, maxPages = 5) {
+  let url = `/cards/search?q=${encodeURIComponent(q)}&unique=${unique}&include_multilingual=true&order=released&dir=desc`;
+  const out = [];
+  for (let page = 0; url && page < maxPages; page++) {
+    let r;
+    try {
+      r = await api(url);
+    } catch (e) {
+      if (e.status === 404) break; // ninguna carta
+      throw e;
+    }
+    out.push(...(r.data || []));
+    url = r.has_more ? r.next_page : null;
+  }
+  return out;
+}
+
+// Parte los términos en consultas de longitud razonable
+function chunks(terms, prefix, max = 700) {
+  const out = [];
+  let cur = [];
+  for (const t of terms) {
+    if (cur.length && (prefix + cur.join(' or ') + t).length > max) {
+      out.push(cur);
+      cur = [];
+    }
+    cur.push(t);
+  }
+  if (cur.length) out.push(cur);
+  return out;
+}
+
+// Versión de cada carta en el idioma pedido ('es' o 'en'), si existe. Devuelve Map id antiguo → definición nueva
+// (solo las que cambian). Primero se busca la misma edición y número; si no, cualquier impresión con ese nombre.
+export async function translateDefs(defs, lang = 'es', onProgress = () => {}) {
+  const out = new Map();
+  const todo = [...new Map(defs.filter((d) => d && !d.custom && !/^tok-/.test(d.id) && (d.lang || 'en') !== lang).map((d) => [d.id, d])).values()];
+  if (!todo.length) return out;
+  const put = (d, card) => {
+    const nd = compact(card);
+    if (!nd.tokens && d.tokens) nd.tokens = d.tokens;
+    out.set(d.id, nd);
+  };
+  if (lang === 'en') {
+    // Al inglés: lo mismo que importar la lista con edición y número (la colección devuelve la carta en inglés)
+    const entries = todo.map((d) => ({ name: d.name, set: d.set, cn: d.cn, qty: 1, _id: d.id }));
+    const { found } = await resolveEntries(entries, onProgress);
+    for (const { entry, def } of found) {
+      const d = todo.find((x) => x.id === (entry._orig || entry)._id);
+      if (d && def.id !== d.id) out.set(d.id, def);
+    }
+    return out;
+  }
+  const lq = (x) => String(x || '').toLowerCase().replace(/[^a-z0-9★-]/g, '');
+  // 1) Misma edición y número
+  let rest = todo;
+  const withPrint = todo.filter((d) => d.set && d.cn && lq(d.set) && lq(d.cn));
+  const pre = `lang:${lang} (`;
+  const groups1 = chunks(withPrint.map((d) => `(set:${lq(d.set)} cn:"${lq(d.cn)}")`), pre);
+  onProgress('Buscando las cartas en castellano…');
+  for (const g of groups1) {
+    const cards = await searchAll(`${pre}${g.join(' or ')})`, 'prints');
+    for (const d of withPrint) {
+      if (out.has(d.id)) continue;
+      const c = cards.find((x) => lq(x.set) === lq(d.set) && lq(x.collector_number) === lq(d.cn) && x.lang === lang && okImage(x));
+      if (c) put(d, c);
+    }
+  }
+  // 2) Cualquier impresión con ese nombre: la más reciente, y en papel si se puede.
+  // Las tierras básicas tienen cientos de impresiones: van aparte y basta la primera página.
+  rest = todo.filter((d) => !out.has(d.id) && !d.name.includes('"'));
+  const basic = (d) => /\bBasic\b/.test(d.type_line || '');
+  for (const [list, pages] of [[rest.filter(basic), 1], [rest.filter((d) => !basic(d)), 5]]) {
+    for (const g of chunks(list.map((d) => `!"${d.name}"`), pre)) {
+      const cards = await searchAll(`${pre}${g.join(' or ')})`, 'prints', pages);
+      for (const d of list) {
+        if (out.has(d.id)) continue;
+        const same = cards.filter((x) => lc(x.name) === lc(d.name) && x.lang === lang && okImage(x));
+        same.sort((a, b) => (a.digital ? 1 : 0) - (b.digital ? 1 : 0) || String(b.released_at || '').localeCompare(String(a.released_at || '')));
+        if (same[0]) put(d, same[0]);
+      }
+    }
+  }
+  return out;
+}
+
+// Cambia en un mazo los ids según el mapa de translateDefs (junta las copias que acaben siendo la misma carta)
+export function remapDeck(deck, map) {
+  const fix = (list) => {
+    const out = [];
+    for (const e of list) {
+      const id = map.get(e.id)?.id || e.id;
+      const ex = out.find((x) => x.id === id);
+      if (ex) ex.n += e.n;
+      else out.push({ ...e, id });
+    }
+    return out;
+  };
+  deck.main = fix(deck.main);
+  deck.side = fix(deck.side);
+  deck.commanders = [...new Set(deck.commanders.map((id) => map.get(id)?.id || id))];
+  return deck;
 }
 
 export async function searchCards(q, page) {

@@ -20,6 +20,7 @@ const D = {
   bird: cr('bird', 'Bird', 1, 1, 'Flying', { kw: ['Flying'], colors: ['U'] }),
   spider: cr('spider', 'Giant Spider', 2, 4, 'Reach', { kw: ['Reach'], colors: ['G'] }),
   krenko: cr('krenko', 'Krenko, Mob Boss', 3, 3, '', { type: 'Legendary Creature — Goblin Warrior', colors: ['R'] }),
+  krenkoEs: cr('krenkoEs', 'Krenko, Mob Boss', 3, 3, '', { type: 'Legendary Creature — Goblin Warrior', colors: ['R'], lang: 'es', printed: 'Krenko, jefe de la turba' }),
   gk: cr('gk', 'Goblin King', 2, 2, 'Other Goblins you control get +1/+1 and have mountainwalk.', { type: 'Creature — Goblin', colors: ['R'] }),
   gob: cr('gob', 'Goblin Piker', 2, 1, '', { type: 'Creature — Goblin', colors: ['R'] }),
   anthem: C('anthem', 'Glorious Anthem', 'Enchantment', 'Creatures you control get +1/+1.', { colors: ['W'] }),
@@ -276,6 +277,21 @@ test('regla de leyendas: su controlador elige con cuál se queda', () => {
   assert.equal(st.cards[k2].z, 'graveyard');
   assert.equal(st.cards[k1].z, 'battlefield');
   assert.equal(st.pendingChoice.length, 0);
+});
+
+test('regla de leyendas: la misma leyenda en castellano y en inglés cuenta como la misma', () => {
+  const st = setup();
+  const k1 = give(st, 'a', 'krenko');
+  const k2 = give(st, 'a', 'krenkoEs');
+  ok(apply(st, 'a', { type: 'chat', text: '.' }, ctx));
+  const ch = st.pendingChoice.find((x) => x.kind === 'legend');
+  assert.deepEqual(ch.iids, [k1, k2]);
+  // Se enseña el nombre de la primera que hay en el campo y no se duplica al volver a comprobar
+  ok(apply(st, 'a', { type: 'chat', text: '.' }, ctx));
+  assert.equal(st.pendingChoice.filter((x) => x.kind === 'legend').length, 1);
+  ok(apply(st, 'a', { type: 'choose', id: ch.id, keep: k2 }, ctx));
+  assert.equal(st.cards[k1].z, 'graveyard');
+  assert.ok(st.log.some((e) => /se queda con un Krenko, jefe de la turba/.test(e.m)), 'el registro usa el nombre en castellano');
 });
 
 test('limpieza: descartarse hasta 7 (salvo Reliquary Tower) y la vista no enseña la mano', () => {

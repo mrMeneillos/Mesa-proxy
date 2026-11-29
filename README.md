@@ -6,7 +6,7 @@ Esta versión incluye las **fases 1 a 4** del plan.
 
 | Fase | Qué incluye |
 |---|---|
-| 1. Mazos | Importar listas de texto (Moxfield, Archidekt, MTG Arena, MTGO), buscador de cartas de Scryfall, editor con curva de maná, validación por formato (Estándar, Pioneer, Modern, Legacy, Vintage, Pauper, Premodern, Commander, Pauper Commander, Brawl, Brawl Estándar) y exportación a texto |
+| 1. Mazos | Importar listas de texto (Moxfield, Archidekt, MTG Arena, MTGO), buscador de cartas de Scryfall, editor con curva de maná, validación por formato (Estándar, Pioneer, Modern, Legacy, Vintage, Pauper, Premodern, Commander, Pauper Commander, Brawl, Brawl Estándar), exportación a texto y cartas en castellano cuando existen (opción en Ajustes; las reglas se leen del texto oficial en inglés) |
 | 2. Mesa | Robar, barajar, mulligan de Londres con mano suavizada como en MTG Arena (activada por defecto, se puede quitar al crear la sala), jugar tierras, girar y enderezar, mover cartas entre zonas, fichas (las de cada carta, buscadas o personalizadas), contadores, notas, transformar cartas de doble cara, boca abajo, copias, mirar y recolocar las primeras cartas, buscar en la biblioteca, revelar, dados y moneda, fases del turno con robo y enderezado automáticos |
 | 3. Multijugador en la misma WiFi | Salas de hasta 8 jugadores con código de 6 letras, sorteo de quién empieza en la sala de espera (si no, al azar), pila visible con prioridad (Pasar / Responder), Commander (zona de mando, impuesto de comandante, daño de comandante, 40 vidas), todos contra todos, registro de acciones y avisos |
 | 4. Multijugador por internet | La misma conexión WebRTC funciona por internet, con reconexión automática si alguien pierde la conexión y recuperación de la partida si el anfitrión cierra la app |
@@ -138,7 +138,7 @@ python3 tests/e2e/rules.py     # partidas con las reglas: a dos (jugando el anfi
 
 `rules.py` juega cinco partidas reales entre móviles simulados (con mazos distintos) y comprueba desde la pantalla cada regla (la partida a dos se juega dos veces: haciendo las jugadas el anfitrión y luego el invitado): tierras por turno, prioridad, objetivos protegidos y guarda, costes especiales, señores, equipos y auras, bloqueos ilegales, niebla, regla de leyendas, limpieza, fin de partida (vidas, veneno, comandante, biblioteca vacía), la sala sin «Aplicar las reglas» y una partida de seis jugadores con un eliminado, comparando en cada turno lo que ve cada móvil con el anfitrión.
 
-La prueba completa simula la API de Scryfall, importa mazos, juega una partida en solitario y otra a dos jugadores (pila, prioridad, vidas, reconexión del invitado y recuperación del anfitrión). También gira la pantalla a horizontal y la pone en tamaño de ordenador para comprobar la mesa en tres columnas, la vista ampliada, el clic derecho, la barra espaciadora y la pantalla completa.
+La prueba completa simula la API de Scryfall, importa mazos (y los pasa del castellano al inglés y al revés), juega una partida en solitario y otra a dos jugadores (pila, prioridad, vidas, reconexión del invitado y recuperación del anfitrión). También gira la pantalla a horizontal y la pone en tamaño de ordenador para comprobar la mesa en tres columnas, la vista ampliada, el clic derecho, la barra espaciadora y la pantalla completa.
 
 ## Fondos de la mesa
 

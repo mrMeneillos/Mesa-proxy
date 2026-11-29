@@ -96,7 +96,7 @@ delver['card_faces'] = [
 ]
 CARDS.append(delver)
 # Impresión en español de Lightning Bolt (para probar nombres en otro idioma)
-rayo = dict(CARDS[0], id='bolt-es', lang='es', printed_name='Rayo', image_uris=img('bolt-es'))
+rayo = dict(CARDS[0], id='bolt-es', lang='es', printed_name='Rayo', printed_type_line='Instantáneo', printed_text='Rayo hace 3 puntos de daño a cualquier objetivo.', image_uris=img('bolt-es'))
 CARDS.append(rayo)
 
 BY_ID = {c['id']: c for c in CARDS}
@@ -223,6 +223,16 @@ def handle(route, request):
         more = page * 175 < len(data)
         nxt = f"https://api.scryfall.com/cards/search?q={urllib.parse.quote(q['q'][0])}&unique=prints&order=set&page={page + 1}"
         return j({'object': 'list', 'total_cards': len(data), 'has_more': more, 'next_page': nxt if more else None, 'data': chunk})
+    if path == '/cards/search' and q.get('q', [''])[0].startswith('lang:'):
+        # Versiones en otro idioma: «lang:es ((set:x cn:"y") or ...)» o «lang:es (!"A" or !"B")»
+        term = q['q'][0]
+        lang = re.match(r'^lang:(\w+)', term).group(1)
+        prints = re.findall(r'\(set:(\w+) cn:"([^"]+)"\)', term)
+        names = [n.lower() for n in re.findall(r'!"([^"]+)"', term)]
+        res = [c for c in CARDS if c.get('lang', 'en') == lang and ((c['set'], c['collector_number']) in prints or c['name'].lower() in names)]
+        if not res:
+            return j({'object': 'error', 'details': 'No cards found'}, 404)
+        return j({'object': 'list', 'total_cards': len(res), 'has_more': False, 'data': res})
     if path == '/cards/search':
         term = q.get('q', [''])[0]
         multi = q.get('include_multilingual', ['false'])[0] == 'true'

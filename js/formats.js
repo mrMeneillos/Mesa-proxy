@@ -88,7 +88,8 @@ export function validateDeck(deck, fmtKey, getDef) {
     if (!byName.has(k)) byName.set(k, { d, n: 0 });
     byName.get(k).n += e.n;
   }
-  for (const [name, { d, n }] of byName) {
+  for (const [, { d, n }] of byName) {
+    const name = d.printed || d.name; // se agrupa por el nombre oficial y se enseña el impreso
     const lim = copyLimit(d, fmt);
     if (n > lim) errors.push(`${name}: ${n} copias (máximo ${lim}).`);
     if (fmt.key && d.legal) {
