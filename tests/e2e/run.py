@@ -381,6 +381,11 @@ with sync_playwright() as pw:
     # fondo de la mesa: una foto de Unsplash con su autor en el menú
     bg = a.evaluate("getComputedStyle(document.body).getPropertyValue('--table-bg')")
     assert 'images.unsplash.com/photo-' in bg, bg
+    # pantalla completa: el botón de arriba la pone y la quita
+    a.get_by_role('button', name='Pantalla completa', exact=True).click()
+    a.wait_for_function('!!document.fullscreenElement', timeout=4000)
+    a.get_by_role('button', name='Salir de pantalla completa').click()
+    a.wait_for_function('!document.fullscreenElement', timeout=4000)
     a.get_by_role('button', name='Menú').click()
     assert 'en Unsplash' in a.inner_text('#sheet .bg-credit')
     shot(a, '09-menu')
@@ -543,6 +548,40 @@ with sync_playwright() as pw:
     a.get_by_role('button', name='Registro').click()
     shot(a, '18-log')
     print('LOG', a.inner_text('#sheet .log')[:900])
+    a.locator('#sheet .sheet-h [data-a=sheetClose]').first.click()
+
+    # ---------- en horizontal ----------
+    # móvil girado: tres columnas, el campo en el centro, botones a la derecha y las hojas salen por la derecha
+    a.set_viewport_size({'width': 844, 'height': 390})
+    a.wait_for_selector('.game.wide .g-side .pchip', timeout=5000)
+    assert a.evaluate('document.documentElement.scrollWidth') <= 844
+    assert a.locator('.g-main > .board').bounding_box()['height'] > 200
+    assert a.locator('.g-act .g-bar').inner_text().strip()
+    a.locator('.pchip').first.click()
+    a.locator('.board img[alt="Krenko, Mob Boss"]').first.click()
+    sb = a.locator('#sheet .sheet').bounding_box()
+    assert sb['x'] > 250 and sb['height'] > 380, sb
+    shot(a, '18b-landscape-sheet')
+    a.keyboard.press('Escape')
+    # PC: tu campo y el del rival a la vez, vista ampliada al pasar el ratón, clic derecho y barra espaciadora
+    a.set_viewport_size({'width': 1280, 'height': 800})
+    a.wait_for_selector('.game.split .half.opp', timeout=5000)
+    assert 'Luis' in a.inner_text('.half.opp .bhead')
+    assert a.evaluate('document.documentElement.scrollWidth') <= 1280
+    krenko = a.locator('.half.mine img[alt="Krenko, Mob Boss"]').first
+    krenko.hover()
+    a.wait_for_selector('#inspect img[alt="Krenko, Mob Boss"]', timeout=3000)
+    krenko.click(button='right')
+    a.wait_for_selector('#sheet.open')
+    assert 'Krenko' in a.inner_text('#sheet .sheet-h')
+    shot(a, '18c-desktop-sheet')
+    a.keyboard.press('Escape')
+    shot(a, '18d-desktop')
+    before = att.inner_text('.phase em')
+    att.keyboard.press('Space')
+    att.wait_for_function(f"document.querySelector('.phase em')?.textContent !== {json.dumps(before)}", timeout=5000)
+    a.set_viewport_size({'width': 390, 'height': 844})
+    a.wait_for_selector('.game:not(.wide):not(.split) .players')
 
     # reconexión: Luis recarga la página y vuelve a la misma partida
     b.reload()

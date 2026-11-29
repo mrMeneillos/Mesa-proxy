@@ -16,6 +16,12 @@ Además incluye una biblioteca de **38 mazos precon de Commander**, listos para 
 - 14 de los más jugados, elegidos por la popularidad de su comandante en EDHREC.
 - Los cuatro mazos de cada edición de Universes Beyond: Final Fantasy, Marvel Super Heroes, Warhammer 40.000, El Señor de los Anillos, Doctor Who y Fallout.
 
+Se juega con el **móvil en vertical u horizontal y en el ordenador**:
+
+- **Móvil en vertical**: todo en una columna, con la mano y los botones abajo.
+- **Móvil en horizontal**: jugadores y fase a la izquierda, mesa en el centro y maná y botones a la derecha, al alcance del pulgar. La mano asoma por abajo y los menús salen por la derecha sin tapar toda la mesa. El botón de **pantalla completa** (arriba) quita las barras del navegador y, en Android, gira la mesa a horizontal. En iPhone, Safari no deja poner pantalla completa: hay que añadir Mesa Proxy a la pantalla de inicio y abrirla desde ese icono.
+- **Ordenador** (o tableta en horizontal): se ven a la vez tu campo y el de un rival, sentado enfrente (toca a otro jugador para cambiar de rival). Al pasar el ratón por una carta se ve en grande a la izquierda; el clic derecho abre su menú completo y la barra espaciadora pulsa el botón principal (pasar prioridad, siguiente fase…).
+
 Y un modo **Sellado** («Abrir sobres»): eliges una edición (solo salen las que se vendían en sobres de draft o Play Booster), abres 6 sobres simulados (Play Booster de 14 cartas desde 2024 o Draft Booster de 15 en ediciones anteriores), construyes un mazo de al menos 40 cartas con lo que te toque más las tierras básicas que quieras, y lo juegas en solitario o en una sala con el formato «Limitado». Los sobres abiertos se guardan en el móvil hasta que abras otros. La composición de los sobres es aproximada.
 
 La **fase 5** (asistente de reglas) está empezada:
@@ -94,6 +100,7 @@ js/
   effects.js    lector de efectos: convierte el texto de reglas en efectos que aplica el motor
   mana.js       maná: costes, fuentes de maná, reserva y cómo pagar un coste
   backgrounds.js fondos de la mesa (fotos de Unsplash) y cuál toca en cada partida
+  layout.js     cómo se coloca la mesa según la pantalla (móvil en vertical, en horizontal u ordenador)
   ui/           pantallas (inicio, mazos, buscador, sala, partida) y componentes
 data/precons.json                          listas de los mazos precon
 tools/precons.py                           genera data/precons.json
@@ -114,7 +121,7 @@ python3 -m http.server 8080   # (en otra terminal)
 python3 tests/e2e/run.py       # requiere Playwright: pip install playwright
 ```
 
-La prueba completa simula la API de Scryfall, importa mazos, juega una partida en solitario y otra a dos jugadores (pila, prioridad, vidas, reconexión del invitado y recuperación del anfitrión).
+La prueba completa simula la API de Scryfall, importa mazos, juega una partida en solitario y otra a dos jugadores (pila, prioridad, vidas, reconexión del invitado y recuperación del anfitrión). También gira la pantalla a horizontal y la pone en tamaño de ordenador para comprobar la mesa en tres columnas, la vista ampliada, el clic derecho, la barra espaciadora y la pantalla completa.
 
 ## Fondos de la mesa
 

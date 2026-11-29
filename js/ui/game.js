@@ -5,6 +5,7 @@ import { PHASES, ZONE_NAMES } from '../engine.js';
 import { cardById, searchTokens } from '../scryfall.js';
 import { imgOf, nameOf, face, boardRow, ptOf, isLand, isCreature, hasKw, abilityLines, typeOf } from '../cardinfo.js';
 import { S, SCREENS, SHEETS, A, go, render, renderSheet, toast, openSheet, closeSheet, topSheet, ask, confirmDlg, icon, symText } from './core.js';
+import { shownOpponent } from '../layout.js';
 import { leaveRoom } from './room.js';
 import { spellEffects, activatedAbilities, triggeredAbilities, describe, matchTarget, xHint } from '../effects.js';
 import { bgById, bgUrl, bgPage } from '../backgrounds.js';
@@ -70,7 +71,8 @@ function landGroups(cards) {
   return groups;
 }
 
-function boardHtml(pid) {
+// compact (en horizontal): dos filas, criaturas delante y el resto (tierras incluidas) detrás
+function boardHtml(pid, compact = false) {
   const v = V();
   const z = v.zones[pid];
   const cs = z.battlefield.map((i) => v.cards[i]).filter(Boolean);
@@ -90,13 +92,13 @@ function boardHtml(pid) {
     })
     .join('');
   const empty = !cs.length ? `<p class="board-empty">${mine ? 'Tu campo de batalla está vacío. Juega una tierra desde tu mano.' : 'Campo vacío'}</p>` : '';
-  return `${empty}
-    ${rows.creature.length ? `<div class="brow">${rows.creature.map((c) => cardBtn(c)).join('')}</div>` : ''}
-    ${rows.other.length ? `<div class="brow">${rows.other.map((c) => cardBtn(c)).join('')}</div>` : ''}
-    ${rows.land.length ? `<div class="brow lands">${lands}</div>` : ''}`;
+  const front = rows.creature.length ? `<div class="brow">${rows.creature.map((c) => cardBtn(c)).join('')}</div>` : '';
+  const others = rows.other.map((c) => cardBtn(c)).join('');
+  if (compact) return empty + front + (others || lands ? `<div class="brow lands">${others}${lands}</div>` : '');
+  return `${empty}${front}${others ? `<div class="brow">${others}</div>` : ''}${rows.land.length ? `<div class="brow lands">${lands}</div>` : ''}`;
 }
 
-function playersHtml() {
+function playersHtml(viewed = S.viewPid) {
   const v = V();
   const order = [...v.players];
   const i = order.findIndex((p) => p.id === v.me);
@@ -106,7 +108,7 @@ function playersHtml() {
     .map((p) => {
       const z = v.zones[p.id];
       const conn = seats.find((s) => s.id === p.id)?.connected !== false;
-      const cls = [p.id === v.turn.active ? 'active' : '', p.id === v.turn.prio ? 'prio' : '', p.id === S.viewPid ? 'viewed' : '', p.out ? 'out' : '', conn ? '' : 'off'].join(' ');
+      const cls = [p.id === v.turn.active ? 'active' : '', p.id === v.turn.prio ? 'prio' : '', p.id === viewed ? 'viewed' : '', p.out ? 'out' : '', conn ? '' : 'off'].join(' ');
       const extras = [p.poison ? `<i class="poi">Veneno ${p.poison}</i>` : '', p.energy ? `<i>Energía ${p.energy}</i>` : '', p.exp ? `<i>Exp ${p.exp}</i>` : ''].join('');
       const cmdMax = Math.max(0, ...Object.values(p.cmdDmg || {}));
       return `<div class="pchip ${cls}" data-a="viewP" data-id="${esc(p.id)}" role="button" tabindex="0">
@@ -135,7 +137,8 @@ function stackHtml() {
         const d = c ? def(c.def) : null;
         const src = d ? imgOf(d, c.face, 'small') : null;
         const nm = it.kind === 'spell' ? (d ? nameOf(d, c.face) : 'Hechizo') : it.srcName;
-        return `<li><button data-a="stackItem" data-sid="${esc(it.sid)}" class="${k === 0 ? 'top' : ''}">
+        const insp = it.iid || it.src;
+        return `<li><button data-a="stackItem" data-sid="${esc(it.sid)}" ${insp ? `data-insp="${esc(insp)}"` : ''} class="${k === 0 ? 'top' : ''}">
         ${src ? `<img src="${esc(src)}" alt="">` : `<span class="abil">${it.kind === 'trigger' ? 'Disparo' : 'Habilidad'}</span>`}
         <span><b>${esc(nm)}${it.copy ? ' (copia)' : ''}</b><small>${esc(pl(it.ctrl)?.name || '')}${k === 0 ? ' · se resuelve primero' : ''}</small>${it.fxText || it.text ? `<em>${esc(it.fxText || it.text)}</em>` : ''}</span></button></li>`;
       })
@@ -176,7 +179,7 @@ function handHtml() {
       const d = def(c.def);
       // Apagada si no la puedes pagar ahora con tu reserva y tus fuentes sin girar
       const cant = srcs && d && !isLand(d, c.face) && !canPay(manaCostOf(d, c.face), srcs).ok;
-      return `<button class="hcard ${cant ? 'cant' : ''}" data-a="cardMenu" data-i="${esc(i)}">${cardFace(c)}</button>`;
+      return `<button class="hcard ${cant ? 'cant' : ''}" data-a="cardMenu" data-lp="cardMenu" data-i="${esc(i)}">${cardFace(c)}</button>`;
     })
     .join('');
 }
@@ -204,9 +207,9 @@ function mySources(skip = null) {
 function canPay(costStr, srcs = mySources(), x = 0, extra = 0) {
   return planPayment(me()?.pool || {}, srcs, parseCost(costStr, x, extra));
 }
-function manaBarHtml() {
+function manaBarHtml(always = false) {
   const v = V();
-  if (!manaOn() || S.viewPid !== v.me) return '';
+  if (!manaOn() || (!always && S.viewPid !== v.me)) return '';
   const pool = me()?.pool || {};
   const pot = potential(mySources());
   const chips = MANA.filter((c) => pool[c])
@@ -232,8 +235,92 @@ function zonesHtml(pid) {
     ${z.command.length || v.settings.commander ? `<button class="zone" data-a="zone" data-id="${esc(pid)}" data-z="command">${top(z.command)}<b>${z.command.length}</b><small>Mando</small></button>` : ''}`;
 }
 
+// ---------- pantalla completa ----------
+const fsEl = () => document.fullscreenElement || document.webkitFullscreenElement;
+const fsOk = () => !!(document.fullscreenEnabled || document.webkitFullscreenEnabled);
+const standalone = () => matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || navigator.standalone === true;
+const touchDevice = () => matchMedia('(pointer: coarse)').matches;
+function fsBtn() {
+  if (!fsOk()) return '';
+  const on = !!fsEl();
+  const label = on ? 'Salir de pantalla completa' : 'Pantalla completa';
+  return `<button class="icon-btn" data-a="fullscreen" aria-label="${label}" title="${label}">${icon(on ? 'shrink' : 'expand')}</button>`;
+}
+A.fullscreen = async () => {
+  closeSheet(true);
+  if (fsEl()) {
+    try {
+      await (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+    } catch {}
+    return;
+  }
+  const el = document.documentElement;
+  try {
+    await (el.requestFullscreen ? el.requestFullscreen({ navigationUI: 'hide' }) : el.webkitRequestFullscreen());
+  } catch {
+    return toast('Tu navegador no deja poner la pantalla completa', 'err');
+  }
+  // En el móvil, además, gira la mesa a horizontal (Android lo permite; si no se puede, se gira a mano)
+  if (touchDevice()) {
+    try {
+      await screen.orientation.lock('landscape');
+    } catch {
+      if (innerHeight > innerWidth) toast('Gira el móvil para jugar en horizontal');
+    }
+  }
+};
+const onFsChange = () => {
+  if (!fsEl()) {
+    try {
+      screen.orientation?.unlock?.();
+    } catch {}
+  }
+  if (S.screen === 'game') render({ fromNet: true });
+};
+document.addEventListener('fullscreenchange', onFsChange);
+document.addEventListener('webkitfullscreenchange', onFsChange);
+
+// ---------- vista ampliada (PC y tableta en horizontal) ----------
+// Al pasar el ratón (o tocar) una carta se ve en grande en la columna de la izquierda
+function inspectHtml() {
+  const v = V();
+  const c = S.inspect && v?.cards[S.inspect];
+  if (!c) return `<p class="hint">${touchDevice() ? 'Toca' : 'Pasa el ratón por'} una carta para verla aquí en grande.</p>`;
+  const d = def(c.def);
+  const hidden = !d || (c.down && c.ctrl !== v.me && c.owner !== v.me);
+  if (hidden) return '<span class="back big"></span>';
+  const src = imgOf(d, c.face || 0, 'normal');
+  const pt = c.z === 'battlefield' && isCreature(d, c.face) ? ptOf(c, d) : null;
+  const notes = [pt?.changed ? `Ahora ${pt.p}/${pt.t}` : '', c.dmg && c.z === 'battlefield' ? `${c.dmg} daño` : '', c.note || ''].filter(Boolean);
+  return `${src ? `<img src="${esc(src)}" alt="${esc(nameOf(d, c.face || 0))}">` : `<span class="txtcard big"><b>${esc(nameOf(d, c.face || 0))}</b><i>${esc(typeOf(d, c.face || 0))}</i></span>`}
+    ${notes.length ? `<p>${esc(notes.join(' · '))}</p>` : ''}`;
+}
+function showInspect(iid) {
+  if (S.inspect === iid || !V()?.cards[iid]) return;
+  S.inspect = iid;
+  const box = document.getElementById('inspect');
+  if (box) box.innerHTML = inspectHtml();
+}
+document.addEventListener('pointerover', (e) => {
+  if (S.screen !== 'game' || S.layout !== 'split') return;
+  const el = e.target.closest?.('[data-i], [data-insp]');
+  if (el) showInspect(el.dataset.insp || el.dataset.i);
+});
+
+// ---------- teclado (PC) ----------
+// Espacio pulsa el botón principal de abajo (pasar prioridad, siguiente fase, decidir bloqueos…)
+window.addEventListener('keydown', (e) => {
+  if (S.screen !== 'game' || e.code !== 'Space' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.target.closest?.('input, textarea, select, [contenteditable]')) return;
+  if (document.getElementById('dialog').className === 'open' || topSheet()) return;
+  const b = document.querySelector('.g-bar .btn.primary');
+  e.preventDefault();
+  b?.click();
+});
+
 // ---------- pantalla ----------
 SCREENS.game = {
+  relayout: true,
   html() {
     const r = R();
     const v = V();
@@ -244,19 +331,24 @@ SCREENS.game = {
     const viewing = pl(S.viewPid);
     const need = P && !P.kept ? Math.max(0, P.mull - (v.settings.freeMull === 'always' || v.players.length > 2 ? 1 : 0)) : 0;
     const status = r.isHost ? '' : r.status === 'ready' ? '' : '<div class="netwarn">Reconectando con el anfitrión…</div>';
-    return `<div class="game">
-      <header class="g-top">
-        <button class="icon-btn" data-a="gMenu" aria-label="Menú">${icon('menu')}</button>
-        <button class="phase" data-a="phaseSheet"><b>T${v.turn.n}</b><span>${esc(pl(v.turn.active)?.id === v.me ? 'Tu turno' : pl(v.turn.active)?.name || '')}</span><em>${esc(ph.n)}</em></button>
-        <button class="icon-btn" data-a="logSheet" aria-label="Registro">${icon('stack')}</button>
-      </header>
+    const over = v.over ? `<div class="over"><b>${esc(pl(v.over.winner)?.name || '')} gana la partida</b>${r.isHost ? '<button class="btn small primary" data-a="rematch">Revancha</button>' : ''}<button class="btn small" data-a="gLeave">Salir</button></div>` : '';
+    const mull = P && !P.kept && !P.out ? `<div class="mull"><span>${P.mull ? `Mulligan ${P.mull}: ${need ? `al quedarte pondrás ${need} carta${need > 1 ? 's' : ''} en el fondo` : 'gratis'}` : '¿Te quedas esta mano?'}</span><button class="btn small" data-a="mulligan">Mulligan</button><button class="btn small primary" data-a="keep">Quedarme</button></div>` : '';
+    const menuBtn = `<button class="icon-btn" data-a="gMenu" aria-label="Menú" title="Menú">${icon('menu')}</button>`;
+    const logBtn = `<button class="icon-btn" data-a="logSheet" aria-label="Registro" title="Registro">${icon('stack')}</button>`;
+    const phase = `<button class="phase" data-a="phaseSheet"><b>T${v.turn.n}</b><span>${esc(pl(v.turn.active)?.id === v.me ? 'Tu turno' : pl(v.turn.active)?.name || '')}</span><em>${esc(ph.n)}</em></button>`;
+    const viewingBar = S.viewPid !== v.me ? `<div class="viewing"><span>Campo de <b>${esc(viewing?.name || '')}</b></span><button class="btn small" data-a="viewP" data-id="${esc(v.me)}">Ver el mío</button></div>` : '';
+
+    // Móvil en vertical: una columna, como siempre
+    if (S.layout === 'tall')
+      return `<div class="game">
+      <header class="g-top">${menuBtn}${phase}${fsBtn()}${logBtn}</header>
       ${status}
-      ${v.over ? `<div class="over"><b>${esc(pl(v.over.winner)?.name || '')} gana la partida</b>${r.isHost ? '<button class="btn small primary" data-a="rematch">Revancha</button>' : ''}<button class="btn small" data-a="gLeave">Salir</button></div>` : ''}
+      ${over}
       <div class="players" data-keep="players">${playersHtml()}</div>
       ${stackHtml()}
-      ${P && !P.kept && !P.out ? `<div class="mull"><span>${P.mull ? `Mulligan ${P.mull}: ${need ? `al quedarte pondrás ${need} carta${need > 1 ? 's' : ''} en el fondo` : 'gratis'}` : '¿Te quedas esta mano?'}</span><button class="btn small" data-a="mulligan">Mulligan</button><button class="btn small primary" data-a="keep">Quedarme</button></div>` : ''}
+      ${mull}
       <section class="board" data-keep="board">
-        ${S.viewPid !== v.me ? `<div class="viewing"><span>Campo de <b>${esc(viewing?.name || '')}</b></span><button class="btn small" data-a="viewP" data-id="${esc(v.me)}">Ver el mío</button></div>` : ''}
+        ${viewingBar}
         ${boardHtml(S.viewPid)}
       </section>
       <div class="zones">${zonesHtml(S.viewPid)}</div>
@@ -264,6 +356,40 @@ SCREENS.game = {
       <div class="hand" data-keep="hand">${handHtml()}</div>
       <footer class="g-bar">${barHtml()}</footer>
     </div>`;
+
+    // En horizontal: jugadores a la izquierda, mesa y mano en el centro, maná y botones a la derecha.
+    // En PC (split) se ven a la vez tu campo y el de un rival.
+    const split = S.layout === 'split';
+    const opp = split ? shownOpponent(v.players, v.me, S.viewPid) : null;
+    const half = (pid, isOpp) => `<section class="half ${isOpp ? 'opp' : 'mine'}">
+        <header class="bhead"><b>${pid === v.me ? 'Tu campo' : `Campo de ${esc(pl(pid)?.name || '')}`}</b><div class="zones">${zonesHtml(pid)}</div></header>
+        <div class="board" data-keep="board-${isOpp ? 'opp' : 'me'}">${boardHtml(pid, true)}</div>
+      </section>`;
+    return `<div class="game ${S.layout}">
+      <aside class="g-side" data-keep="side">
+        <header class="g-top">${menuBtn}${fsBtn()}${logBtn}</header>
+        ${phase}
+        <div class="players">${playersHtml(split ? opp : S.viewPid)}</div>
+        ${split ? `<div class="inspect" id="inspect">${inspectHtml()}</div>` : `<div class="zones">${zonesHtml(S.viewPid)}</div>`}
+      </aside>
+      <div class="g-main">
+        ${status}
+        ${over}
+        ${split ? '' : stackHtml()}
+        ${mull}
+        ${split ? `${opp ? half(opp, true) : ''}${half(v.me, false)}` : `<section class="board" data-keep="board">${viewingBar}${boardHtml(S.viewPid, true)}</section>`}
+      </div>
+      <div class="hand" data-keep="hand">${handHtml()}</div>
+      <div class="g-act" data-keep="act">
+        ${manaBarHtml(true)}
+        ${split ? stackHtml() : ''}
+        <footer class="g-bar">${barHtml()}</footer>
+      </div>
+    </div>`;
+  },
+  resized() {
+    const v = V();
+    if (v) setTableBackground(v);
   },
   after() {
     const v = V();
@@ -434,7 +560,7 @@ SHEETS.gcard = {
     if (!hidden && d?.tokens?.length) acts.push(B(`Crear sus fichas (${d.tokens.length})`, 'gTokens'));
     const ptNow = f && isCreature(d, c.face) ? ptOf(c, d) : null;
     const where = `${ZONE_NAMES[z] || z}${owner && owner.id !== v.me ? ` de ${owner.name}` : ''}${c.ctrl !== c.owner && z === 'battlefield' ? ` · controlada por ${pl(c.ctrl)?.name}` : ''}`;
-    return `<div class="card-detail game">
+    return `<div class="card-detail ingame">
       <div class="imgs">${hidden ? '<span class="back big"></span>' : imgOf(d, c.face, 'normal') ? `<img class="card-img" src="${esc(imgOf(d, c.face, 'normal'))}" alt="${esc(f.name)}">` : `<span class="txtcard big"><b>${esc(f.name)}</b><i>${esc(f.type_line)}</i></span>`}</div>
       <div class="txt">
         <p class="where">${esc(where)}${c.tok ? ' · ficha' : ''}${c.cmd ? ' · comandante' : ''}</p>
@@ -1089,7 +1215,7 @@ SHEETS.stackItem = {
     const c = it.iid ? v.cards[it.iid] : null;
     const d = c && def(c.def);
     const f = d && face(d, c.face);
-    return `<div class="card-detail game">
+    return `<div class="card-detail ingame">
       ${f ? `<div class="imgs">${imgOf(d, c.face, 'normal') ? `<img class="card-img" src="${esc(imgOf(d, c.face, 'normal'))}" alt="">` : ''}</div>` : ''}
       <div class="txt">
         <p class="where">${it.kind === 'spell' ? 'Hechizo' : it.kind === 'trigger' ? 'Habilidad disparada' : 'Habilidad'} de ${esc(pl(it.ctrl)?.name || '')}</p>
@@ -1338,7 +1464,9 @@ SHEETS.gmenu = {
       ${B('Dado de 20', 'roll', { s: 20 })}${B('Enderezar lo mío', 'untapAll')}
       ${B('Crear ficha', 'gTokensFree')}${B('Efecto a la pila', 'gAbilFree')}
       ${B('Revelar mi mano', 'revealHand')}${r.isHost ? B('Revancha', 'rematch') : ''}
+      ${fsOk() ? B(fsEl() ? 'Salir de pantalla completa' : touchDevice() ? 'Pantalla completa en horizontal' : 'Pantalla completa', 'fullscreen') : ''}
     </div>
+    ${!fsOk() && touchDevice() && !standalone() ? '<p class="hint">Para jugar sin barras en iPhone: en Safari pulsa Compartir › «Añadir a pantalla de inicio», abre Mesa Proxy desde ese icono y gira el móvil.</p>' : ''}
     ${!r.offline ? `<p class="hint">Sala ${esc(r.code)}${r.isHost ? ' · eres el anfitrión: no cierres la app' : ''}</p>` : ''}
     <div class="actions grid2">${B('Rendirse', 'concede', {}, 'danger')}${B('Salir', 'gLeave')}</div>
     ${(() => {
@@ -1354,6 +1482,8 @@ SHEETS.gmenu = {
       <li>La app lee el texto de las cartas y aplica sola lo que entiende (daño, robar, destruir, contrarrestar, fichas…) al resolverse. Lo que no entiende te lo avisa para que lo hagas a mano.</li>
       <li>Toca las vidas de cualquier jugador para cambiarlas, añadir veneno o daño de comandante.</li>
       <li>Toca a un jugador para ver su campo de batalla.</li>
+      <li>Gira el móvil para jugar en horizontal: jugadores a la izquierda, mesa en el centro y botones a la derecha. El botón de pantalla completa de arriba quita las barras y gira la mesa.</li>
+      <li>En el ordenador ves tu campo y el de un rival a la vez (toca a otro jugador para cambiar de rival). Pasa el ratón por una carta para verla en grande, haz clic derecho para su menú completo y pulsa la barra espaciadora para el botón principal (pasar prioridad, siguiente fase…).</li>
       <li>La app no comprueba las reglas todavía: jugad como en una mesa real.</li></ul></details>`;
   },
 };

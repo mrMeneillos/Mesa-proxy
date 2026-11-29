@@ -1,6 +1,7 @@
 // Núcleo de la interfaz: estado, renderizado, eventos, hojas (paneles inferiores), avisos y diálogos.
 import { esc } from '../util.js';
 import { symbolUrl } from '../cardinfo.js';
+import { layoutFor } from '../layout.js';
 
 export const S = {
   screen: 'home',
@@ -10,6 +11,7 @@ export const S = {
   toasts: [],
   viewPid: null,
   lastLogSeen: 0,
+  layout: 'tall', // tall | wide | split (ver layout.js)
 };
 
 export const SCREENS = {};
@@ -53,9 +55,13 @@ function keepScroll(root, fn) {
   });
 }
 
+export const layoutNow = () => layoutFor(innerWidth, innerHeight);
+
 export function render(opts = {}) {
   const scr = SCREENS[S.screen] || SCREENS.home;
   const app = $('#app');
+  S.layout = layoutNow();
+  document.body.dataset.layout = S.layout;
   keepScroll(app, () => {
     app.innerHTML = scr.html();
   });
@@ -173,8 +179,11 @@ export function initEvents() {
       A[f.dataset.submit]?.(f, e);
     }
   });
-  // Pulsación larga (data-lp): abre el menú completo de una carta
+  // Pulsación larga (data-lp): abre el menú completo de una carta. Con ratón, también el clic derecho.
+  let lastPtr = 'touch';
   document.addEventListener('pointerdown', (e) => {
+    lastPtr = e.pointerType;
+    if (e.button !== 0) return;
     const el = e.target.closest('[data-lp]');
     if (!el) return;
     const x = e.clientX;
@@ -201,7 +210,27 @@ export function initEvents() {
     if (lp && Math.hypot(e.clientX - lp.x, e.clientY - lp.y) > 10) cancelLp();
   });
   document.addEventListener('contextmenu', (e) => {
+    const el = e.target.closest('[data-lp]');
+    if (el && lastPtr === 'mouse' && A[el.dataset.lp]) {
+      e.preventDefault();
+      cancelLp();
+      A[el.dataset.lp](el.dataset, el);
+      return;
+    }
     if (e.target.closest('[data-lp], .cd, .card-img')) e.preventDefault();
+  });
+  // Al girar el móvil o cambiar el tamaño de la ventana se recoloca la pantalla (sin tocar formularios abiertos)
+  let rt;
+  window.addEventListener('resize', () => {
+    clearTimeout(rt);
+    rt = setTimeout(() => {
+      const scr = SCREENS[S.screen];
+      if (layoutNow() !== S.layout) {
+        if (scr?.relayout) render({ fromNet: true });
+        else document.body.dataset.layout = S.layout = layoutNow();
+      }
+      scr?.resized?.();
+    }, 120);
   });
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && $('#dialog').className !== 'open' && topSheet()) closeSheet();
@@ -230,6 +259,8 @@ const ICONS = {
   stack: '<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/>',
   heart: '<path d="M12 20s-7-4.4-7-10a4 4 0 017-2.6A4 4 0 0119 10c0 5.6-7 10-7 10z"/>',
   dot: '<circle cx="12" cy="12" r="4" fill="currentColor"/>',
+  expand: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
+  shrink: '<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>',
 };
 export const icon = (n, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || ''}</svg>`;
 
