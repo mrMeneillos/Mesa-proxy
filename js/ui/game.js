@@ -181,6 +181,9 @@ function barHtml() {
   const myTurn = v.turn.active === v.me;
   const ph = PHASES[v.turn.phase];
   const next = PHASES[v.turn.phase + 1];
+  // Partida terminada o has perdido: solo se mira (arriba están Revancha y Salir)
+  const P = me();
+  if (v.over || P?.out) return `<span class="bar-msg">${v.over ? 'Partida terminada' : P.lost ? 'Has perdido: puedes seguir mirando la partida' : 'Te has rendido: puedes seguir mirando la partida'}</span>`;
   // Elecciones de las reglas (leyendas, descartarse en la limpieza): van antes que nada
   const choices = v.pendingChoice || [];
   const myCh = choices.find((x) => x.pid === v.me);
@@ -1285,7 +1288,7 @@ A.respPass = () => {
 
 // ---------- combate ----------
 // Habilidades que importan en combate (las de ahora: con equipos, señores, etc.)
-const COMBAT_KW = ['flying', 'reach', 'trample', 'first strike', 'double strike', 'deathtouch', 'lifelink', 'menace', 'vigilance', 'indestructible', 'infect', 'shadow', 'fear', 'intimidate'];
+const COMBAT_KW = ['flying', 'reach', 'trample', 'first strike', 'double strike', 'deathtouch', 'lifelink', 'menace', 'vigilance', 'indestructible', 'infect', 'shadow', 'fear', 'intimidate', 'skulk', 'plainswalk', 'islandwalk', 'swampwalk', 'mountainwalk', 'forestwalk'];
 const kwText = (c) => {
   const ch = chars(c);
   return [...COMBAT_KW.filter((k) => ch.kw.has(k)), ...ch.prot.map((q) => `protection from ${q}`)].map(kwName).join(', ');
@@ -1357,8 +1360,9 @@ SHEETS.blocks = {
             const on = sh.assign[b.iid] === a.iid;
             const bd = def(b.def);
             const why = blockIssue(v, a, b, def, statics());
-            const short = why ? why.split(':')[0] : '';
-            return `<button class="tgc ${on ? 'on' : ''} ${on && why ? 'bad' : ''} ${other || why ? 'dim' : ''}" data-a="blkPick" data-b="${esc(b.iid)}" data-at="${esc(a.iid)}">${esc(nameOf(bd, b.face))} ${esc(ptText(b))}<small>${on ? (why ? `no puede: ${esc(short)}` : 'bloquea') : other ? 'ya bloquea a otra' : why ? `no puede: ${esc(short)}` : 'tocar para bloquear'}</small></button>`;
+            // Motivo corto: «está girada», «no puede bloquear» o «no puede: vuela»
+            const short = !why ? '' : /^(no |está|solo |las )/.test(why) ? why.split(':')[0] : `no puede: ${why.split(':')[0]}`;
+            return `<button class="tgc ${on ? 'on' : ''} ${on && why ? 'bad' : ''} ${other || why ? 'dim' : ''}" data-a="blkPick" data-b="${esc(b.iid)}" data-at="${esc(a.iid)}">${esc(nameOf(bd, b.face))} ${esc(ptText(b))}<small>${on ? (why ? esc(short) : 'bloquea') : other ? 'ya bloquea a otra' : why ? esc(short) : 'tocar para bloquear'}</small></button>`;
           })
           .join('');
         const menace = blockedBy.length === 1 && chars(a).kw.has('menace') ? '<p class="hint warn-t">Tiene amenaza: hacen falta dos o más criaturas para bloquearla.</p>' : '';

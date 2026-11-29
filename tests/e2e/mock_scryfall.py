@@ -57,6 +57,31 @@ CARDS = [
     card('burst', 'Burst Lightning', '{R}', 1, 'Instant', 'Kicker {4} (You may pay an additional {4} as you cast this spell.)\nBurst Lightning deals 2 damage to any target. If this spell was kicked, it deals 4 damage instead.', 'R', kw=['Kicker']),
     card('drifter', 'Mulldrifter', '{4}{U}', 5, 'Creature — Elemental', 'Flying\nWhen Mulldrifter enters, draw two cards.\nEvoke {2}{U} (You may cast this spell for its evoke cost. If you do, it\'s sacrificed when it enters.)', 'U', p='2', t='2', kw=['Flying', 'Evoke']),
     card('scout', 'Gladecover Scout', '{G}', 1, 'Creature — Elf Scout', 'Hexproof (This creature can\'t be the target of spells or abilities your opponents control.)', 'G', p='1', t='1', kw=['Hexproof']),
+    # Más cartas para la prueba de las reglas (tests/e2e/rules.py)
+    card('swp', 'Swamp', '', 0, 'Basic Land — Swamp', '({T}: Add {B}.)'),
+    card('pln', 'Plains', '', 0, 'Basic Land — Plains', '({T}: Add {W}.)'),
+    card('paladin', 'Paladin en-Vec', '{1}{W}{W}', 3, 'Creature — Human Knight', 'First strike, protection from black and from red', 'W', p='2', t='2', kw=['First strike', 'Protection']),
+    card('terror', 'Tolarian Terror', '{6}{U}', 7, 'Creature — Serpent', 'This spell costs {1} less to cast for each instant and sorcery card in your graveyard.\nWard {2}', 'U', p='5', t='5', kw=['Ward']),
+    card('brute', 'Boggart Brute', '{2}{R}', 3, 'Creature — Goblin Berserker', 'Menace (This creature can\'t be blocked except by two or more creatures.)', 'R', p='3', t='2', kw=['Menace']),
+    card('spider', 'Giant Spider', '{3}{G}', 4, 'Creature — Spider', 'Reach', 'G', p='2', t='4', kw=['Reach']),
+    card('gking', 'Goblin King', '{1}{R}{R}', 3, 'Creature — Goblin', 'Other Goblin creatures get +1/+1 and have mountainwalk.', 'R', p='2', t='2', kw=['Mountainwalk']),
+    card('anthem', 'Glorious Anthem', '{1}{W}{W}', 3, 'Enchantment', 'Creatures you control get +1/+1.', 'W'),
+    card('rancor', 'Rancor', '{G}', 1, 'Enchantment — Aura', 'Enchant creature\nEnchanted creature gets +2/+0 and has trample.\nWhen Rancor is put into a graveyard from the battlefield, return Rancor to its owner\'s hand.', 'G', kw=['Enchant']),
+    card('pacifism', 'Pacifism', '{1}{W}', 2, 'Enchantment — Aura', 'Enchant creature\nEnchanted creature can\'t attack or block.', 'W', kw=['Enchant']),
+    card('fog', 'Fog', '{G}', 1, 'Instant', 'Prevent all combat damage that would be dealt this turn.', 'G'),
+    card('furnace', 'Furnace of Rath', '{1}{R}{R}{R}', 4, 'Enchantment', 'If a source would deal damage to a permanent or player, it deals double that damage to that permanent or player instead.', 'R'),
+    card('defense', 'Blossoming Defense', '{G}', 1, 'Instant', 'Target creature you control gets +2/+2 and gains hexproof until end of turn.', 'G'),
+    card('stinger', 'Plague Stinger', '{1}{B}', 2, 'Creature — Insect Horror', 'Flying\nInfect (This creature deals damage to creatures in the form of -1/-1 counters and to players in the form of poison counters.)', 'B', p='1', t='1', kw=['Flying', 'Infect']),
+    card('murder', 'Murder', '{1}{B}{B}', 3, 'Instant', 'Destroy target creature.', 'B'),
+    card('think', 'Think Twice', '{1}{U}', 2, 'Instant', 'Draw a card.\nFlashback {2}{U} (You may cast this card from your graveyard for its flashback cost. Then exile it.)', 'U', kw=['Flashback']),
+    card('stoke', 'Stoke the Flames', '{2}{R}{R}', 4, 'Instant', 'Convoke (Your creatures can help cast this spell. Each creature you tap while casting this spell pays for {1} or one mana of that creature\'s color.)\nStoke the Flames deals 4 damage to any target.', 'R', kw=['Convoke']),
+    card('cruise', 'Treasure Cruise', '{7}{U}', 8, 'Sorcery', 'Delve (Each card you exile from your graveyard while casting this spell pays for {1}.)\nDraw three cards.', 'U', kw=['Delve']),
+    card('frog', 'Frogmite', '{4}', 4, 'Artifact Creature — Frog', 'Affinity for artifacts (This spell costs {1} less to cast for each artifact you control.)', p='2', t='2', kw=['Affinity']),
+    card('thopter', 'Ornithopter', '{0}', 0, 'Artifact Creature — Thopter', 'Flying', p='0', t='2', kw=['Flying']),
+    card('electro', 'Goblin Electromancer', '{U}{R}', 2, 'Creature — Goblin Wizard', 'Instant and sorcery spells you cast cost {1} less to cast.', 'UR', p='2', t='2'),
+    card('thalia', 'Thalia, Guardian of Thraben', '{1}{W}', 2, 'Legendary Creature — Human Soldier', 'First strike\nNoncreature spells cost {1} more to cast.', 'W', p='2', t='1', kw=['First strike']),
+    card('tower', 'Reliquary Tower', '', 0, 'Land', 'You have no maximum hand size.\n{T}: Add {C}.'),
+    card('leyline', 'Leyline of Sanctity', '{2}{W}{W}', 4, 'Enchantment', 'If Leyline of Sanctity is in your opening hand, you may begin the game with it on the battlefield.\nYou have hexproof.', 'W'),
     card('split', 'Bonesplitter', '{1}', 1, 'Artifact — Equipment', 'Equipped creature gets +2/+0.\nEquip {1} ({1}: Attach to target creature you control. Equip only as a sorcery.)', kw=['Equip']),
     card('ring', 'Sol Ring', '{1}', 1, 'Artifact', '{T}: Add {C}{C}.', legal=leg(modern='not_legal', pioneer='not_legal', standard='not_legal', legacy='banned', vintage='restricted', pauper='not_legal')),
 ]
@@ -77,7 +102,7 @@ BY_ID = {c['id']: c for c in CARDS}
 NAMES = {c['id']: c.get('printed_name') or c['name'] for c in CARDS}
 NAMES['delver-f'] = 'Delver of Secrets'
 NAMES['delver-b'] = 'Insectile Aberration'
-COLORS = {'R': '#a33b2b', 'U': '#2b5aa3', 'G': '#2f7a3a', 'W': '#c9bf9a', '': '#7a7a7a'}
+COLORS = {'R': '#a33b2b', 'U': '#2b5aa3', 'G': '#2f7a3a', 'W': '#c9bf9a', 'B': '#3b3340', '': '#7a7a7a'}
 
 
 def find_name(name, multi=False):

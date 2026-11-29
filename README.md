@@ -130,7 +130,10 @@ npm test                       # lector de listas, validación de formatos y mot
 node tests/e2e/peerserver.cjs  # servidor PeerJS local (en otra terminal)
 python3 -m http.server 8080   # (en otra terminal)
 python3 tests/e2e/run.py       # requiere Playwright: pip install playwright
+python3 tests/e2e/rules.py     # partidas con las reglas: a dos, Commander, sin reglas y a seis jugadores
 ```
+
+`rules.py` juega cuatro partidas reales entre móviles simulados (con mazos distintos) y comprueba desde la pantalla cada regla: prioridad, objetivos protegidos y guarda, costes especiales, señores, equipos y auras, bloqueos ilegales, niebla, regla de leyendas, limpieza, fin de partida (vidas, veneno, comandante, biblioteca vacía), la sala sin «Aplicar las reglas» y una partida de seis jugadores con un eliminado, comparando en cada turno lo que ve cada móvil con el anfitrión.
 
 La prueba completa simula la API de Scryfall, importa mazos, juega una partida en solitario y otra a dos jugadores (pila, prioridad, vidas, reconexión del invitado y recuperación del anfitrión). También gira la pantalla a horizontal y la pone en tamaño de ordenador para comprobar la mesa en tres columnas, la vista ampliada, el clic derecho, la barra espaciadora y la pantalla completa.
 

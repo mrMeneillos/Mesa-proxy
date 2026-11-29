@@ -123,6 +123,7 @@ export const KW_ES = {
   flying: 'volar', reach: 'alcance', trample: 'arrollar', 'first strike': 'dañar primero', 'double strike': 'dañar dos veces', deathtouch: 'toque mortal', lifelink: 'vínculo vital',
   menace: 'amenaza', vigilance: 'vigilancia', indestructible: 'indestructible', haste: 'prisa', hexproof: 'antimaleficio', shroud: 'velo', infect: 'infectar', wither: 'marchitar',
   defender: 'defensor', ward: 'guarda', fear: 'miedo', intimidate: 'intimidar', shadow: 'sombra', horsemanship: 'equitación', skulk: 'merodear', toxic: 'tóxico',
+  plainswalk: 'cruzallanuras', islandwalk: 'cruzaislas', swampwalk: 'cruzapantanos', mountainwalk: 'cruzamontañas', forestwalk: 'cruzabosques',
 };
 export const kwName = (k) => {
   const w = String(k).toLowerCase();
