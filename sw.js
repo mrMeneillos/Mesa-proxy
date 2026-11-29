@@ -1,10 +1,10 @@
 // Service worker: la app funciona sin conexión una vez abierta; las imágenes de cartas y los fondos se guardan al verlas.
-const VERSION = 'mesa-proxy-v27';
+const VERSION = 'mesa-proxy-v28';
 const SHELL = [
   './', './index.html', './css/app.css', './manifest.webmanifest', './lib/peerjs.min.js',
   './js/main.js', './js/util.js', './js/cardinfo.js', './js/parser.js', './js/formats.js', './js/scryfall.js',
   './js/store.js', './js/engine.js', './js/net.js', './js/wire.js', './js/effects.js', './js/mana.js', './js/rules.js', './js/backgrounds.js', './js/layout.js', './js/ui/core.js', './js/ui/room.js', './js/ui/screens.js', './js/ui/game.js', './js/ui/precons.js', './js/ui/importer.js', './js/ui/sealed.js', './js/ui/help.js', './js/sealed.js', './data/booster-sets.json', './data/precons.json',
-  './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png', './img/fondo.webp', './img/reverso.svg',
+  './icons/favicon.png', './icons/icon-192.png', './icons/icon-512.png', './img/fondo.webp', './img/reverso.webp',
 ];
 const IMG = 'mesa-proxy-img-v1';
 

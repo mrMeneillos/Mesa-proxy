@@ -685,7 +685,10 @@ with sync_playwright() as pw:
     shot(att, '15b-attack-sick')
     att.locator('#dialog [data-x="1"]').click()
     time.sleep(0.3)
-    att.get_by_role('button', name='Ir a bloqueos ›').click()
+    try:
+        att.get_by_role('button', name='Ir a bloqueos ›').click(timeout=8000)
+    except Exception:
+        shot(att, 'FAIL-bloqueos'); print('BAR', att.inner_text('.g-bar'), 'DIALOG', att.locator('#dialog.open').count()); raise
     # al defensor se le abre sola la hoja de bloqueos
     dfn.wait_for_selector('#sheet .att-h', timeout=8000)
     assert att_card in dfn.inner_text('#sheet')

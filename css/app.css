@@ -102,7 +102,7 @@ details.oracle .ot { color: var(--muted); }
 .hero p { margin: 0; color: var(--muted); max-width: 34ch; font-size: 17px; }
 .hero-cards { position: relative; height: 150px; margin-bottom: 4px; pointer-events: none; } /* decorativas: que no tapen el engranaje */
 .hero-cards i { position: absolute; left: 50%; bottom: 0; width: 92px; height: 128px; border-radius: 6px; transform-origin: 50% 120%;
-  background: url('../img/reverso.svg') center / 100% 100% no-repeat; box-shadow: 0 14px 24px rgba(0, 0, 0, 0.55); }
+  background: url('../img/reverso.webp') center / 100% 100% no-repeat; box-shadow: 0 14px 24px rgba(0, 0, 0, 0.55); }
 .hero-cards i:nth-child(1) { transform: translateX(-50%) rotate(-16deg); }
 .hero-cards i:nth-child(2) { transform: translateX(-50%) rotate(0deg) translateY(-8px); }
 .hero-cards i:nth-child(3) { transform: translateX(-50%) rotate(16deg); }
