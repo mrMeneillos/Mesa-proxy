@@ -45,6 +45,7 @@ const D = {
   exploration: C('exploration', 'Exploration', 'Enchantment', 'You may play an additional land on each of your turns.', { colors: ['G'] }),
   explore: C('explore', 'Explore', 'Sorcery', 'You may play an additional land this turn.\nDraw a card.', { mana_cost: '{1}{G}', colors: ['G'] }),
   drain: C('drain', 'Shared Pain', 'Sorcery', 'Each player loses 1 life.'),
+  elves: cr('elves', 'Llanowar Elves', 1, 1, '{T}: Add {G}.', { mana_cost: '{G}', colors: ['G'] }),
   infect: cr('infect', 'Plague Stinger', 1, 1, 'Flying\nInfect', { kw: ['Flying', 'Infect'], colors: ['B'] }),
   tapland: C('tapland', 'Thornwood Falls', 'Land', 'This land enters tapped.\nWhen this land enters, you gain 1 life.\n{T}: Add {G} or {U}.'),
   viper: cr('viper', 'Ambush Viper', 2, 1, 'Flash\nDeathtouch', { kw: ['Flash', 'Deathtouch'], mana_cost: '{1}{G}', colors: ['G'] }),
@@ -613,4 +614,17 @@ test('robar a mano: solo en tu paso de robar; si no, forzándolo y con aviso', (
   assert.equal(st.zones.a.hand.length, hand + 1);
   ok(apply(st, 'b', { type: 'draw', n: 1, force: true }, ctx));
   assert.ok(warned(st, /Luis roba fuera de su paso de robar/));
+});
+
+test('criaturas de maná: dan maná al girarse; con mareo de invocación o ya giradas, no (salvo forzándolo)', () => {
+  const st = toMain(setup({ mana: true }));
+  const el = give(st, 'a', 'elves');
+  ok(apply(st, 'a', { type: 'activate', iid: el, idx: 0 }, ctx));
+  assert.equal(P(st, 'a').pool.G, 1);
+  no(apply(st, 'a', { type: 'activate', iid: el, idx: 0 }, ctx), /Llanowar Elves ya está girada/);
+  const sick = give(st, 'a', 'elves', 'battlefield', { sick: true });
+  no(apply(st, 'a', { type: 'activate', iid: sick, idx: 0 }, ctx), /mareo de invocación/);
+  ok(apply(st, 'a', { type: 'activate', iid: sick, idx: 0, force: true }, ctx));
+  assert.equal(P(st, 'a').pool.G, 2);
+  assert.ok(warned(st, /gira Llanowar Elves con mareo de invocación/));
 });

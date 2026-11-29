@@ -6,7 +6,7 @@ import { shuffle as shuf, clampInt } from './util.js';
 import { typeOf, nameOf, isPermanentType, loyaltyOf, isLand, isCreature } from './cardinfo.js';
 import { castEffects, activatedAbilities, triggeredAbilities, entersWith, describe, normText, kwName } from './effects.js';
 import { emptyPool, parseCost, manaCostOf, manaSources, planPayment, allocate, costText, manaOptions, convokeApply, MANA } from './mana.js';
-import { rulesOn, fieldCards, fieldStatics, charsOf, sourceOf, canTarget, quality, qualityName, blockIssue, legendDupes, maxHand, spellCost, colorsOf, landIssues, castTiming, abilityTiming, attackIssues } from './rules.js';
+import { rulesOn, fieldCards, fieldStatics, charsOf, sourceOf, canTarget, quality, qualityName, blockIssue, legendDupes, maxHand, spellCost, colorsOf, landIssues, castTiming, abilityTiming, attackIssues, tapIssues } from './rules.js';
 
 export const PHASES = [
   { k: 'untap', n: 'Enderezar', s: 'enderezar' },
@@ -1588,6 +1588,7 @@ const ACTIONS = {
     const problems = [];
     if (!ab.mana && st.stack.length && st.turn.prio !== P.id) problems.push({ me: 'No tienes la prioridad: espera a que te la pasen', all: `activa ${nm} sin tener la prioridad` });
     problems.push(...abilityTiming(st, P.id, ab, PHASES[st.turn.phase].k, nm));
+    if (c.ctrl === P.id) problems.push(...tapIssues(st, c, ab, ctx.getDef)); // girada o con mareo
     const wards = bound ? targetProblems(st, bound.fx, sourceOf(st, c, ctx.getDef, P.id), ctx, problems) : [];
     const stop = ruleCheck(st, P, a, problems);
     if (stop) return err(stop);
@@ -1604,8 +1605,6 @@ const ACTIONS = {
     payWards(st, P, wards, nm);
     if (c.ctrl !== P.id) warns.push(`no controlas ${nm}`);
     if (ab.cost.tap) {
-      if (c.tapped) warns.push(`${nm} ya estaba girada`);
-      else if (c.sick && isCreature(d, c.face) && !charsOf(st, c, ctx.getDef).kw.has('haste')) warns.push(`${nm} tiene mareo de invocación`);
       c.tapped = true;
       paid.push('la gira');
     }

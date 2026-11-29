@@ -307,7 +307,12 @@ with sync_playwright() as pw:
     a.wait_for_selector('#sheet h4.grp:has-text("Habilidades")')
     shot(a, '05c-abilities')
     a.locator('#sheet .btn', has_text='Añade').first.click()
-    time.sleep(0.3)
+    # Acaban de entrar: tienen mareo de invocación y se pregunta antes de girarlos
+    a.wait_for_selector('#dialog.open', timeout=4000)
+    assert 'mareo de invocación' in a.inner_text('#dialog'), a.inner_text('#dialog')
+    shot(a, '05d-elfos-mareo')
+    a.locator('#dialog [data-x="1"]').click()
+    time.sleep(0.4)
     assert a.locator('.board .slot.tapped img[alt="Llanowar Elves"]').count() == 1
     assert 'Reserva:' in a.inner_text('.manabar')  # el {G} de los elfos
     shot(a, '05e-manabar')

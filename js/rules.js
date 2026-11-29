@@ -381,3 +381,14 @@ export function attackIssues(S, pid, c, getDef, phaseKey, statics = null) {
   if (ch.noAttack) out.push({ code: 'noAttack', me: `${nm} no puede atacar`, all: `ataca con ${nm}, que no puede atacar` });
   return out;
 }
+
+// Habilidades con {T}: la carta tiene que estar enderezada y, si es una criatura, sin mareo de invocación
+export function tapIssues(S, c, ab, getDef, statics = null) {
+  if (!ab.cost?.tap) return [];
+  const d = getDef(c.def);
+  const nm = nameOf(d, c.face);
+  if (c.tapped) return [{ code: 'tapped', me: `${nm} ya está girada`, all: `activa ${nm}, que ya estaba girada` }];
+  if (c.sick && isCreature(d, c.face) && !charsOf(S, c, getDef, statics).kw.has('haste'))
+    return [{ code: 'sick', me: `${nm} tiene mareo de invocación: hasta tu próximo turno no puede usar habilidades que la giran`, all: `gira ${nm} con mareo de invocación` }];
+  return [];
+}

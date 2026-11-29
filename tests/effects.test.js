@@ -189,7 +189,9 @@ test('motor: maná sin pila, lealtad, sacrificar y avisos', () => {
   ok(apply(st, 'a', { type: 'activate', iid: ring, idx: 0 }, ctx));
   assert.equal(st.stack.length, 0);
   assert.ok(st.cards[ring].tapped);
-  ok(apply(st, 'a', { type: 'activate', iid: ring, idx: 0 }, ctx)); // ya girada: se avisa, no se bloquea
+  // Ya girada: no se deja (salvo forzándolo, con aviso)
+  assert.match(apply(st, 'a', { type: 'activate', iid: ring, idx: 0 }, ctx).err, /Sol Ring ya está girada/);
+  ok(apply(st, 'a', { type: 'activate', iid: ring, idx: 0, force: true }, ctx));
   assert.ok(st.log.some((e) => e.k === 'warn' && /ya estaba girada/.test(e.m)));
   const jace = give(st, st.turn.active, 'jace', 'battlefield');
   st.cards[jace].ctr = { loyalty: 3 };

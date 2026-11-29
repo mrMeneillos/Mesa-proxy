@@ -1,5 +1,5 @@
 // Service worker: la app funciona sin conexión una vez abierta; las imágenes de cartas y los fondos se guardan al verlas.
-const VERSION = 'mesa-proxy-v22';
+const VERSION = 'mesa-proxy-v23';
 const SHELL = [
   './', './index.html', './css/app.css', './manifest.webmanifest', './lib/peerjs.min.js',
   './js/main.js', './js/util.js', './js/cardinfo.js', './js/parser.js', './js/formats.js', './js/scryfall.js',

@@ -10,7 +10,7 @@ import { leaveRoom } from './room.js';
 import { castEffects, activatedAbilities, triggeredAbilities, describe, matchTarget, xHint, kwName, castOptions, selfKeywords } from '../effects.js';
 import { bgById, bgUrl, bgPage } from '../backgrounds.js';
 import { MANA, parseCost, manaCostOf, manaSources, planPayment, costText, manaOptions, potential, poolSize, convokeApply } from '../mana.js';
-import { rulesOn, fieldStatics, charsOf, sourceOf, canTarget, blockIssue, spellCost, colorsOf, landIssues, castTiming, abilityTiming, attackIssues } from '../rules.js';
+import { rulesOn, fieldStatics, charsOf, sourceOf, canTarget, blockIssue, spellCost, colorsOf, landIssues, castTiming, abilityTiming, attackIssues, tapIssues } from '../rules.js';
 
 const R = () => S.room;
 const V = () => S.room?.view;
@@ -673,8 +673,10 @@ SHEETS.gcard = {
       mv('library', 'Arriba de la biblioteca', { pos: 'top' });
       mv('library', 'Fondo de la biblioteca', { pos: 'bottom' });
     } else if (z === 'battlefield') {
-      const manaAb = abs.some((ab) => ab.mana);
-      acts.push(B(c.tapped ? 'Enderezar' : manaAb && manaOn() ? 'Girar (sin añadir maná)' : 'Girar', 'gTap', {}, manaAb && !c.tapped ? '' : 'primary'));
+      // Lo que da maná al girarse (tierras, Llanowar Elves, Sol Ring...): «Girar» añade su maná
+      const manaTap = mine && manaOn() && !c.tapped && abs.some((ab) => ab.mana && ab.cost.tap && !ab.cost.mana && !ab.side);
+      acts.push(B(c.tapped ? 'Enderezar' : manaTap ? 'Girar y añadir su maná' : 'Girar', 'gTap', {}, 'primary'));
+      if (manaTap) acts.push(B('Girar sin añadir maná', 'gTapPlain'));
       if (mine && isCreature(d, c.face) && !c.down) {
         if (combat || c.att) acts.push(B(c.att ? 'Retirar del ataque' : 'Atacar', 'gAttack', {}, c.att ? '' : 'warn'));
         if (combat || c.blk) acts.push(B(c.blk ? 'No bloquear' : 'Bloquear', 'gBlock'));
@@ -754,9 +756,18 @@ const doClose = (a) => {
   closeSheet(true);
   act(a);
 };
+A.gTapPlain = (ds) => doClose({ type: 'tap', iid: curIid(ds) });
 A.gTap = (ds) => {
-  const c = V()?.cards[curIid(ds)];
+  const v = V();
+  const c = v?.cards[curIid(ds)];
   if (c?.tapped) return untapGo(c, true);
+  // Girar algo tuyo que da maná al girarse (una criatura como Llanowar Elves, un artefacto...): añade su maná
+  const d = c && def(c.def);
+  const n = c && c.ctrl === v.me && manaOn() && d && !c.down ? activatedAbilities(d, c.face).findIndex((ab) => ab.mana && ab.cost.tap && !ab.cost.mana && !ab.side) : -1;
+  if (n >= 0) {
+    closeSheet(true);
+    return activateFlow(c.iid, n);
+  }
   doClose({ type: 'tap', iid: curIid(ds) });
 };
 // Jugar una tierra: una por turno, en tu fase principal y con la pila vacía. Al principio de tu turno
@@ -1321,8 +1332,15 @@ async function activateFlow(iid, n, { free = false, force = false } = {}) {
     // Prioridad (las de maná no la usan) y momento (lealtad y «solo como un conjuro»)
     const issues = !ab.mana && needPrio() ? [prioIssue('activar habilidades')] : [];
     if (strict()) issues.push(...abilityTiming(v, v.me, ab, PHASES[v.turn.phase].k, nameOf(d, c.face)));
+    if (strict() && c.ctrl === v.me) issues.push(...tapIssues(v, c, ab, def, statics()));
     if (issues.length) {
       closeSheet(true);
+      const tapIt = issues.find((x) => x.code === 'tapped' || x.code === 'sick');
+      if (tapIt && issues.length === 1) {
+        const r = await overrule(tapIt.code === 'sick' ? 'Tiene mareo de invocación' : 'Ya está girada', tapIt.me);
+        if (!r.go) return;
+        return activateFlow(iid, n, { free, force: r.force });
+      }
       const r = await timingGate(issues, 'activarla');
       if (!r.go) return;
       force = r.force;
@@ -1336,8 +1354,8 @@ async function activateFlow(iid, n, { free = false, force = false } = {}) {
   if (ab.mana) {
     // Si da a elegir (tierra doble, «cualquier color»), se pregunta el color
     const opts = manaOptions(ab.fx.find((e) => e.t === 'mana').mana);
-    if (opts.length > 1 && manaOn()) return openSheet('manaPick', { iid, n, name: nameOf(d, c.face), opts, free });
-    return doClose({ type: 'activate', iid, idx: n, free });
+    if (opts.length > 1 && manaOn()) return openSheet('manaPick', { iid, n, name: nameOf(d, c.face), opts, free, force });
+    return doClose({ type: 'activate', iid, idx: n, free, force });
   }
   if (!(ab.fx.some((e) => e.tg) || needsX(ab) || ab.modal)) return doClose({ type: 'activate', iid, idx: n, free, force, tokDefs: tokenDefs(d, ab.fx) });
   openFx({ mode: 'act', iid, idx: n, parsed: ab, d, c, free, force, src: sourceOf(v, c, def, v.me, statics()) });
@@ -1348,7 +1366,7 @@ SHEETS.manaPick = {
 };
 A.manaOpt = (ds) => {
   const sh = topSheet();
-  doClose({ type: 'activate', iid: sh.iid, idx: sh.n, opt: parseInt(ds.o, 10), free: sh.free });
+  doClose({ type: 'activate', iid: sh.iid, idx: sh.n, opt: parseInt(ds.o, 10), free: sh.free, force: sh.force });
 };
 A.gAct = (ds) => activateFlow(topSheet().iid, parseInt(ds.n, 10));
 
