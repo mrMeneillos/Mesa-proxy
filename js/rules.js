@@ -239,6 +239,28 @@ export function maxHand(S, pid, getDef, statics = null) {
   return n;
 }
 
+// ---------- tierras ----------
+
+// Tierras que puede jugar este turno: una, más las de Exploration o Azusa y las de «this turn» (Explore)
+export function landsAllowed(S, pid, getDef, statics = null) {
+  let n = 1 + (S.players.find((p) => p.id === pid)?.extraLands || 0);
+  for (const s of statics || fieldStatics(S, getDef)) if (s.ab.k === 'lands' && s.src.ctrl === pid) n += s.ab.n;
+  return n;
+}
+
+// Por qué no puede jugar una tierra ahora: en su turno, en su fase principal, con la pila vacía y sin pasarse
+// de las que puede. phaseKey: la fase actual ('main1'...). Devuelve [{code, me, all}] (vacío si puede).
+export function landIssues(S, pid, getDef, phaseKey, statics = null) {
+  const out = [];
+  if (S.turn.active !== pid) out.push({ code: 'turn', me: 'Solo puedes jugar tierras en tu turno', all: 'juega una tierra fuera de su turno' });
+  else if (S.stack.length) out.push({ code: 'stack', me: 'Las tierras se juegan con la pila vacía', all: 'juega una tierra con algo en la pila' });
+  else if (phaseKey !== 'main1' && phaseKey !== 'main2') out.push({ code: 'phase', me: 'Las tierras se juegan en tu fase principal', all: 'juega una tierra fuera de su fase principal' });
+  const played = S.players.find((p) => p.id === pid)?.lands || 0;
+  const max = landsAllowed(S, pid, getDef, statics);
+  if (played >= max) out.push({ code: 'count', max, me: `Ya has jugado ${max === 1 ? 'una tierra' : `${max} tierras`} este turno`, all: `juega más tierras de las que puede este turno (${played + 1} de ${max})` });
+  return out;
+}
+
 // ---------- coste de un hechizo ----------
 
 // Permanentes de un tipo que controla un jugador: «artifacts», «creature», «Equipment», «Plains»

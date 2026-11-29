@@ -42,6 +42,8 @@ const D = {
   thalia: cr('thalia', 'Thalia, Guardian of Thraben', 2, 1, 'First strike\nNoncreature spells cost {1} more to cast.', { type: 'Legendary Creature — Human Soldier', kw: ['First strike'], colors: ['W'] }),
   tower: C('tower', 'Reliquary Tower', 'Land', 'You have no maximum hand size.\n{T}: Add {C}.'),
   leyline: C('leyline', 'Leyline of Sanctity', 'Enchantment', 'You have hexproof.', { colors: ['W'] }),
+  exploration: C('exploration', 'Exploration', 'Enchantment', 'You may play an additional land on each of your turns.', { colors: ['G'] }),
+  explore: C('explore', 'Explore', 'Sorcery', 'You may play an additional land this turn.\nDraw a card.', { mana_cost: '{1}{G}', colors: ['G'] }),
   drain: C('drain', 'Shared Pain', 'Sorcery', 'Each player loses 1 life.'),
   infect: cr('infect', 'Plague Stinger', 1, 1, 'Flying\nInfect', { kw: ['Flying', 'Infect'], colors: ['B'] }),
 };
@@ -464,4 +466,60 @@ test('reglas desactivadas: bloqueos ilegales y leyendas solo se avisan', () => {
   assert.ok(warned(st, /bloquea a Bird con Grizzly Bears, que no puede: vuela/));
   assert.equal((st.pendingChoice || []).length, 0);
   assert.equal(st.zones.a.battlefield.filter((i) => st.cards[i].def === 'krenko').length, 2);
+});
+
+// ---------- tierras ----------
+
+// Pasar el turno descartándose si hace falta
+function endTurn(st, pid) {
+  ok(apply(st, pid, { type: 'endTurn' }, ctx));
+  const ch = (st.pendingChoice || []).find((x) => x.kind === 'discard');
+  if (ch) ok(apply(st, pid, { type: 'choose', id: ch.id, iids: st.zones[pid].hand.slice(0, ch.n) }, ctx));
+}
+
+test('tierras: una por turno, en tu turno y en tu fase principal (forzando, se avisa)', () => {
+  const st = setup();
+  const l = () => give(st, 'a', 'mtn', 'hand');
+  no(apply(st, 'a', { type: 'play', iid: l() }, ctx), /fase principal/); // en el mantenimiento
+  ok(apply(st, 'a', { type: 'phase', to: phaseIndex('main1') }, ctx));
+  ok(apply(st, 'a', { type: 'play', iid: l() }, ctx));
+  no(apply(st, 'a', { type: 'play', iid: l() }, ctx), /Ya has jugado una tierra este turno/);
+  no(apply(st, 'b', { type: 'play', iid: give(st, 'b', 'mtn', 'hand') }, ctx), /Solo puedes jugar tierras en tu turno/);
+  ok(apply(st, 'a', { type: 'play', iid: l(), force: true }, ctx));
+  assert.ok(warned(st, /juega más tierras de las que puede este turno \(2 de 1\)/));
+  assert.equal(P(st, 'a').lands, 2);
+  // Con algo en la pila tampoco
+  const st2 = setup();
+  ok(apply(st2, 'a', { type: 'phase', to: phaseIndex('main1') }, ctx));
+  ok(apply(st2, 'a', { type: 'cast', iid: give(st2, 'a', 'bolt', 'hand'), targets: [{ p: 'b' }] }, ctx));
+  no(apply(st2, 'a', { type: 'play', iid: give(st2, 'a', 'mtn', 'hand') }, ctx), /pila vacía/);
+  // El turno siguiente vuelve a poder
+  passAll(st);
+  endTurn(st, 'a');
+  ok(apply(st, 'b', { type: 'phase', to: phaseIndex('main1') }, ctx));
+  ok(apply(st, 'b', { type: 'play', iid: give(st, 'b', 'mtn', 'hand') }, ctx));
+});
+
+test('tierras adicionales: Exploration y Explore', () => {
+  const st = setup();
+  ok(apply(st, 'a', { type: 'phase', to: phaseIndex('main1') }, ctx));
+  give(st, 'a', 'exploration');
+  ok(apply(st, 'a', { type: 'play', iid: give(st, 'a', 'mtn', 'hand') }, ctx));
+  ok(apply(st, 'a', { type: 'play', iid: give(st, 'a', 'mtn', 'hand') }, ctx));
+  no(apply(st, 'a', { type: 'play', iid: give(st, 'a', 'mtn', 'hand') }, ctx), /Ya has jugado 2 tierras/);
+  ok(apply(st, 'a', { type: 'cast', iid: give(st, 'a', 'explore', 'hand') }, ctx));
+  passAll(st);
+  ok(apply(st, 'a', { type: 'play', iid: give(st, 'a', 'mtn', 'hand') }, ctx));
+  assert.equal(P(st, 'a').lands, 3);
+  // Lo de Explore solo dura este turno
+  endTurn(st, 'a');
+  assert.equal(st.turn.active, 'b');
+  assert.equal(P(st, 'a').extraLands, 0);
+});
+
+test('tierras con «Aplicar las reglas» desactivado: se avisa y se deja', () => {
+  const st = setup({ rules: false });
+  ok(apply(st, 'a', { type: 'play', iid: give(st, 'a', 'mtn', 'hand') }, ctx));
+  ok(apply(st, 'a', { type: 'play', iid: give(st, 'a', 'mtn', 'hand') }, ctx));
+  assert.ok(warned(st, /juega una tierra fuera de su fase principal; juega más tierras de las que puede este turno/));
 });

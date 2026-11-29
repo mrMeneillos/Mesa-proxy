@@ -583,6 +583,28 @@ with sync_playwright() as pw:
               + [('Lightning Bolt', 'A la mano')] * 4 + [('Burst Lightning', 'A la mano')] * 2)
         check_views(a, [b])
 
+        step('Tierras: una por turno y solo en tu turno')
+        fetch(a, [('Mountain', 'A la mano'), ('Mountain', 'A la mano')])
+        fetch(b, [('Forest', 'A la mano')])
+        assert 'cant' not in a.locator('.hcard:has(img[alt="Mountain"])').first.get_attribute('class')
+        hand_card(a, 'Mountain')
+        sheet_btn(a, 'Jugar tierra')
+        lands_played = lambda: a.evaluate('window.__mesa.S.room.game.players.reduce((n, p) => n + p.lands, 0)')
+        until(lambda: lands_played() == 1, 5, 'Ana juega una tierra')
+        until(lambda: 'cant' in a.locator('.hcard:has(img[alt="Mountain"])').first.get_attribute('class'), 5, 'las tierras se apagan')
+        hand_card(a, 'Mountain')
+        sheet_btn(a, 'Jugar tierra')
+        t = dialog_text(a)
+        assert 'Ya has jugado tu tierra de este turno' in t and 'solo puedes jugar una tierra' in t, t
+        shot(a, 'r00-tierras')
+        dialog(a, False)
+        assert 'cant' in b.locator('.hcard:has(img[alt="Forest"])').first.get_attribute('class')
+        hand_card(b, 'Forest')
+        sheet_btn(b, 'Jugar tierra')
+        assert 'Solo puedes jugar tierras en tu turno' in dialog_text(b)
+        dialog(b, False)
+        assert lands_played() == 1
+
         step('Prioridad: sin ella se pregunta y, si se fuerza, se avisa a todos')
         cast_at(a, 'Lightning Bolt', 'Luis')
         until(lambda: b.locator('.g-bar [data-a=passPrio]').count(), 8, 'Luis recibe la prioridad')
@@ -842,6 +864,14 @@ with sync_playwright() as pw:
         end_turn(a, a)
         assert active_name(a) == 'Luis'
         fetch(b, [('Forest', 'A la mano')] * 3)
+        # Al principio del turno, «Jugar tierra» ofrece pasar a la fase principal y jugarla
+        assert phase_name(b) == 'Mantenimiento'
+        hand_card(b, 'Forest')
+        sheet_btn(b, 'Jugar tierra')
+        assert 'Aún no estás en tu fase principal' in dialog_text(b)
+        shot(b, 'r14a-ir-y-jugarla')
+        dialog(b, True)
+        until(lambda: phase_name(b) == 'Principal 1' and b.evaluate('window.__mesa.S.room.view.players.find((p) => p.id === window.__mesa.S.room.view.me).lands') == 1, 6, 'Luis en principal 1 con su tierra jugada')
         btn(b, 'Pasar turno')
         b.wait_for_selector('#sheet [data-a=chooseDiscard]', timeout=8000)
         shot(b, 'r14-descarte')

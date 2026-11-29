@@ -248,9 +248,13 @@ with sync_playwright() as pw:
             time.sleep(0.15)
     shot(a, '05-search-lib')
     sheet_btn(a, 'Barajar y cerrar')
-    # jugar tierra
+    # jugar tierra: en el mantenimiento se ofrece pasar a la fase principal y jugarla
     a.locator('.hcard img[alt="Mountain"]').first.click()
     sheet_btn(a, 'Jugar tierra')
+    a.wait_for_selector('#dialog.open')
+    assert 'fase principal' in a.inner_text('#dialog')
+    a.locator('#dialog [data-x="1"]').click()
+    a.wait_for_function("document.querySelector('.phase em')?.textContent === 'Principal 1'", timeout=5000)
     time.sleep(0.2)
     # maná: con una Montaña se puede lanzar Rayo (la app la gira para pagar), pero no los elfos ({G})
     assert 'cant' in a.locator('.hcard:has(img[alt="Llanowar Elves"])').first.get_attribute('class')

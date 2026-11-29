@@ -6,7 +6,7 @@ import { shuffle as shuf, clampInt } from './util.js';
 import { typeOf, nameOf, isPermanentType, loyaltyOf, isLand, isCreature } from './cardinfo.js';
 import { castEffects, activatedAbilities, triggeredAbilities, entersWith, describe, normText, kwName } from './effects.js';
 import { emptyPool, parseCost, manaCostOf, manaSources, planPayment, allocate, costText, manaOptions, convokeApply, MANA } from './mana.js';
-import { rulesOn, fieldCards, fieldStatics, charsOf, sourceOf, canTarget, quality, qualityName, blockIssue, legendDupes, maxHand, spellCost, colorsOf } from './rules.js';
+import { rulesOn, fieldCards, fieldStatics, charsOf, sourceOf, canTarget, quality, qualityName, blockIssue, legendDupes, maxHand, spellCost, colorsOf, landIssues } from './rules.js';
 
 export const PHASES = [
   { k: 'untap', n: 'Enderezar', s: 'enderezar' },
@@ -1190,6 +1190,10 @@ function applyFx(st, it, ctx, from = 0) {
         say(`${who} ${[pt, gains].filter(Boolean).join(' y ')} hasta el final del turno`);
         break;
       }
+      case 'extraLand':
+        P.extraLands = (P.extraLands || 0) + e.n;
+        say(`${P.name} puede jugar ${e.n === 1 ? 'una tierra más' : `${e.n} tierras más`} este turno`);
+        break;
       case 'fog':
         st.fog = st.turn.n;
         say('se previene todo el daño de combate de este turno');
@@ -1285,7 +1289,10 @@ function newTurn(st, ctx) {
   st.turn.active = next;
   st.turn.prio = null;
   st.turn.passed = [];
-  for (const p of st.players) p.lands = 0;
+  for (const p of st.players) {
+    p.lands = 0;
+    p.extraLands = 0;
+  }
   for (const iid of st.zones[next].battlefield) {
     const c = st.cards[iid];
     c.tapped = false;
@@ -1473,6 +1480,9 @@ const ACTIONS = {
     const [c, e] = cardFor(st, P, a.iid);
     if (!c) return err(e);
     if (c.z !== 'hand' || c.zp !== P.id) return err('La tierra tiene que estar en tu mano');
+    // Una tierra por turno (más las que permitan sus cartas), en tu fase principal y con la pila vacía
+    const stop = ruleCheck(st, P, a, landIssues(st, P.id, ctx.getDef, PHASES[st.turn.phase].k));
+    if (stop) return err(stop);
     moveTo(st, c, 'battlefield', ctx, { ctrl: P.id });
     c.sick = false;
     P.lands++;

@@ -250,6 +250,8 @@ const PATTERNS = [
       return s ? { t: 'grant', kw: kwSplit(m[2]), ...s } : null;
     },
   },
+  // Explore: «You may play an additional land this turn»
+  { re: new RegExp(`\\bplay ${NUM} additional lands? this turn\\b`, 'g'), make: (m) => ({ t: 'extraLand', n: num(m[1]) }) },
   // Prevenir daño: niebla y escudos de este turno
   { re: /\bprevent all combat damage that would be dealt this turn\b/g, make: () => ({ t: 'fog' }) },
   {
@@ -577,6 +579,11 @@ export function staticAbilities(d, i = 0) {
         out.push({ k: 'player', kw: m[1] });
         continue;
       }
+      // Exploration, Azusa: «You may play an additional land on each of your turns»
+      if ((m = low.match(new RegExp(`^you may play ${NUM} additional lands? on each of your turns$`)))) {
+        out.push({ k: 'lands', n: num(m[1]) });
+        continue;
+      }
       if (low === 'you have no maximum hand size') {
         out.push({ k: 'hand', none: true });
         continue;
@@ -780,6 +787,8 @@ function describeRaw(e, tgName) {
     }
     case 'sacrifice':
       return 'Sacrifica esta carta';
+    case 'extraLand':
+      return e.n === 1 ? 'Puedes jugar una tierra más este turno' : `Puedes jugar ${N} tierras más este turno`;
     case 'attach':
       return e.equip ? `Equipa a ${tgName || 'una criatura que controles'}` : `Se anexa a ${T}`;
     case 'scry':

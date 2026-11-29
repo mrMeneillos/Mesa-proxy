@@ -135,6 +135,7 @@ test('mantenimiento, lanzar instantáneo y tierras: Arena, Pyromancer, Scute Swa
   passAll(st);
   assert.equal(st.zones[act].battlefield.filter((i) => st.cards[i].tok).length, 1); // elemental
   const mtn = give(st, act, 'mtn', 'hand');
+  ok(apply(st, act, { type: 'phase', to: phaseIndex('main1') }, ctx)); // las tierras, en la fase principal
   ok(apply(st, act, { type: 'play', iid: mtn }, ctx));
   passAll(st);
   assert.equal(P(st, act).life, 21);
@@ -156,7 +157,7 @@ test('entra con contadores (X) y entra girada; +1/+1 y -1/-1 se anulan', () => {
   assert.equal(st.cards[w].ctr['+1/+1'], 3);
   assert.equal(ptOf(st.cards[w], D.walker).p, '3');
   const sh = give(st, 'a', 'shrine', 'hand');
-  ok(apply(st, 'a', { type: 'play', iid: sh }, ctx));
+  ok(apply(st, 'a', { type: 'play', iid: sh, force: true }, ctx)); // aquí no importa el momento
   assert.ok(st.cards[sh].tapped);
   const bear = give(st, 'b', 'bear');
   ok(apply(st, 'a', { type: 'cast', iid: give(st, 'a', 'growth', 'hand'), targets: [{ c: bear }] }, ctx));

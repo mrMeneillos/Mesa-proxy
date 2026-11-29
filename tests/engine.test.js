@@ -94,6 +94,7 @@ test('tierras, planeswalker con lealtad, ataque con vigilancia, fichas y contado
   const land = st.zones[p].library.find((i) => st.cards[i].def === 'mtn');
   ok(apply(st, p, { type: 'move', iid: land, to: 'hand' }, ctx));
   assert.equal(apply(st, p, { type: 'cast', iid: land }, ctx).ok, false);
+  ok(apply(st, p, { type: 'phase', to: phaseIndex('main1') }, ctx)); // las tierras, en la fase principal
   ok(apply(st, p, { type: 'play', iid: land }, ctx));
   assert.equal(st.players.find((x) => x.id === p).lands, 1);
   const jace = any(st, p, 'jace');

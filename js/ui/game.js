@@ -1,7 +1,7 @@
 // Pantalla de partida: mesa, mano, pila, prioridad, jugadores y menús de carta
 import { esc } from '../util.js';
 import * as store from '../store.js';
-import { PHASES, ZONE_NAMES } from '../engine.js';
+import { PHASES, ZONE_NAMES, phaseIndex } from '../engine.js';
 import { cardById, searchTokens } from '../scryfall.js';
 import { imgOf, nameOf, face, boardRow, ptOf, isLand, isCreature, hasKw, abilityLines, typeOf } from '../cardinfo.js';
 import { S, SCREENS, SHEETS, A, go, render, renderSheet, toast, openSheet, closeSheet, topSheet, ask, confirmDlg, icon, symText } from './core.js';
@@ -10,7 +10,7 @@ import { leaveRoom } from './room.js';
 import { castEffects, activatedAbilities, triggeredAbilities, describe, matchTarget, xHint, kwName, castOptions, selfKeywords } from '../effects.js';
 import { bgById, bgUrl, bgPage } from '../backgrounds.js';
 import { MANA, parseCost, manaCostOf, manaSources, planPayment, costText, manaOptions, potential, poolSize, convokeApply } from '../mana.js';
-import { rulesOn, fieldStatics, charsOf, sourceOf, canTarget, blockIssue, spellCost, colorsOf } from '../rules.js';
+import { rulesOn, fieldStatics, charsOf, sourceOf, canTarget, blockIssue, spellCost, colorsOf, landIssues } from '../rules.js';
 
 const R = () => S.room;
 const V = () => S.room?.view;
@@ -214,8 +214,10 @@ function handHtml() {
       const c = v.cards[i];
       if (!c) return '';
       const d = def(c.def);
-      // Apagada si no la puedes pagar ahora con tu reserva y tus fuentes sin girar
-      const cant = manaOn() && d && !isLand(d, c.face) && !castable(c);
+      // Apagada si no la puedes pagar ahora con tu reserva y tus fuentes sin girar; las tierras, si no
+      // puedes jugar más este turno (o no es tu turno)
+      const land = d && isLand(d, c.face);
+      const cant = land ? strict() && landIssues(v, v.me, def, PHASES[v.turn.phase].k, statics()).some((x) => x.code !== 'phase') : manaOn() && d && !castable(c);
       return `<button class="hcard ${cant ? 'cant' : ''}" data-a="cardMenu" data-lp="cardMenu" data-i="${esc(i)}">${cardFace(c)}</button>`;
     })
     .join('');
@@ -692,7 +694,31 @@ const doClose = (a) => {
   act(a);
 };
 A.gTap = (ds) => doClose({ type: 'tap', iid: curIid(ds) });
-A.gPlay = (ds) => doClose({ type: 'play', iid: curIid(ds) });
+// Jugar una tierra: una por turno, en tu fase principal y con la pila vacía. Al principio de tu turno
+// (mantenimiento o robar) se ofrece pasar a la fase principal y jugarla; si no se puede, se pregunta.
+A.gPlay = async (ds) => {
+  const iid = curIid(ds);
+  closeSheet(true);
+  const v = V();
+  const ph = PHASES[v.turn.phase].k;
+  const issues = strict() ? landIssues(v, v.me, def, ph, statics()) : [];
+  if (issues.length && issues.every((x) => x.code === 'phase') && ['upkeep', 'draw'].includes(ph)) {
+    const ok = await confirmDlg('Aún no estás en tu fase principal', `Las tierras se juegan en la fase principal. ¿Pasar a la fase principal 1 y jugarla? (Si te toca robar, robas antes.)`, 'Ir y jugarla');
+    if (!ok) return;
+    act({ type: 'phase', to: phaseIndex('main1') });
+    return act({ type: 'play', iid });
+  }
+  let force = false;
+  if (issues.length) {
+    const count = issues.find((x) => x.code === 'count');
+    const why = issues.filter((x) => x !== count).map((x) => x.me);
+    if (count) why.push(count.max === 1 ? 'En cada turno solo puedes jugar una tierra, salvo que alguna carta te deje jugar más' : `Este turno puedes jugar ${count.max} tierras y ya las has jugado`);
+    const r = await overrule(count ? 'Ya has jugado tu tierra de este turno' : 'Ahora no puedes jugar tierras', why.join('. '));
+    if (!r.go) return;
+    force = r.force;
+  }
+  act({ type: 'play', iid, force });
+};
 A.gCast = (ds) => castFlow(curIid(ds));
 
 // Lanzar: primero la prioridad; después, si la carta tiene estímulo, evocar, convocar o excavar, cómo
