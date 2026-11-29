@@ -253,3 +253,18 @@ test('cartas sin datos: se avisa en el registro', () => {
   assert.ok(st.log.some((e) => e.k === 'warn' && /Ana \(4\)/.test(e.m)));
   assert.ok(!game().log.some((e) => /Faltan los datos/.test(e.m)));
 });
+
+test('quién empieza: el que salió en el sorteo de la sala; si no hay sorteo (o no está), al azar', () => {
+  const deck = { main: [{ id: 'mtn', n: 20 }] };
+  const seats = ['a', 'b', 'c'].map((id) => ({ id, name: id.toUpperCase(), deck }));
+  const make = (first) => createGame({ settings: { life: 20, mana: false }, seats, getDef: (id) => D[id], rng, first });
+  for (let i = 0; i < 4; i++) {
+    const st = make('c');
+    assert.equal(st.turn.active, 'c');
+    assert.equal(st.turn.first, 'c');
+  }
+  assert.match(make('b').log[0].m, /Empieza B \(por sorteo\)/);
+  const st = make('zz'); // el del sorteo ya no está en la partida
+  assert.ok(['a', 'b', 'c'].includes(st.turn.active));
+  assert.doesNotMatch(st.log[0].m, /sorteo/);
+});

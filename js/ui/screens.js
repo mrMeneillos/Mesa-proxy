@@ -589,11 +589,75 @@ SCREENS.lobby = {
       </li>`
         )
         .join('')}</ul>
+      ${!r.offline && L.seats.length > 1 ? drawHtml(L, r) : ''}
       <label class="field"><span>Tu mazo</span><select data-ch="lobbyDeck">${deckOptions(myDeck)}</select><small class="hint deck-status"></small></label>
       ${r.isHost ? `<button class="btn primary block" data-a="startGame" ${r.status !== 'ready' ? 'disabled' : ''}>Empezar partida</button><p class="hint">Los mazos que no cumplen el formato muestran avisos, pero se puede jugar igualmente.</p>` : `<p class="hint pulse">Esperando a que el anfitrión empiece la partida…</p>`}
     </main>`;
   },
 };
+SCREENS.lobby.after = () => tickDraw();
+
+// ---- sorteo de quién empieza ----
+// La animación va pasando por los nombres cada vez más despacio hasta parar en el elegido. Es igual en
+// todos los móviles: el orden y el resultado vienen del anfitrión, y la duración es fija.
+const DRAW_MS = 2600;
+const anim = { n: 0, t0: 0, times: [], L: null, r: null, shown: '' };
+function drawState(d) {
+  if (d.n !== anim.n) {
+    const pickIdx = Math.max(0, d.order.findIndex((o) => o.id === d.pick));
+    const n = d.order.length;
+    const steps = n * Math.max(3, Math.ceil(12 / n)) + pickIdx; // varias vueltas y acaba en el elegido
+    const raw = Array.from({ length: steps }, (_, i) => 1 + 5 * (i / steps) ** 2); // cada vez más despacio
+    const k = DRAW_MS / raw.reduce((a, b) => a + b, 0);
+    let t = 0;
+    anim.times = raw.map((x) => (t += x * k));
+    anim.n = d.n;
+    // Si el sorteo es de antes (al volver a la sala), se enseña el resultado sin animación
+    anim.t0 = performance.now() - (d.ago > DRAW_MS + 2000 ? 1e9 : 0);
+  }
+  const e = performance.now() - anim.t0;
+  let k = 0;
+  while (k < anim.times.length && anim.times[k] <= e) k++;
+  const done = k >= anim.times.length;
+  return { cur: done ? d.pick : d.order[k % d.order.length].id, done, step: k };
+}
+function drawHtml(L, r) {
+  anim.L = L;
+  anim.r = r;
+  const d = L.draw;
+  const a = d ? drawState(d) : null;
+  const winner = d && d.order.find((o) => o.id === d.pick)?.name;
+  return `<section class="draw" id="drawBox">
+    <h3 class="sec">¿Quién empieza?</h3>
+    ${
+      d
+        ? `<div class="draw-names">${d.order.map((o) => `<span class="draw-n ${o.id === a.cur ? (a.done ? 'win' : 'on') : ''}">${esc(o.name)}</span>`).join('')}</div>
+    <p class="draw-res" aria-live="polite">${a.done ? `Empieza <b>${esc(winner)}</b>${d.pick === r.me ? ' (tú)' : ''}` : 'Sorteando…'}</p>`
+        : `<p class="hint">${r.isHost ? 'Puedes sortearlo ahora; si no, se elige al azar al empezar la partida.' : 'El anfitrión puede sortearlo; si no, se elige al azar al empezar la partida.'}</p>`
+    }
+    ${r.isHost ? `<button class="btn block" data-a="drawFirst" ${a && !a.done ? 'disabled' : ''}>${icon('dice')} ${d ? 'Volver a sortear' : 'Sortear quién empieza'}</button>` : ''}
+  </section>`;
+}
+let drawRaf = 0;
+function tickDraw() {
+  cancelAnimationFrame(drawRaf);
+  const box = document.getElementById('drawBox');
+  const d = anim.L?.draw;
+  if (!box || !d || S.screen !== 'lobby') return;
+  const a = drawState(d);
+  const key = `${d.n}:${a.step}:${a.done}`;
+  if (key !== anim.shown) {
+    box.outerHTML = drawHtml(anim.L, anim.r);
+    if (a.done && anim.shown && !anim.shown.endsWith('true')) navigator.vibrate?.(40);
+    anim.shown = key;
+  }
+  if (!a.done) drawRaf = requestAnimationFrame(tickDraw);
+}
+A.drawFirst = () => {
+  const e = S.room?.drawFirst?.();
+  if (e) toast(e, 'err');
+};
+
 A.leave = async () => {
   if (await leaveRoom()) go('home');
 };

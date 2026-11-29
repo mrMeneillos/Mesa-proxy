@@ -38,7 +38,8 @@ const MOVABLE = new Set(['library', 'hand', 'battlefield', 'graveyard', 'exile',
 
 // ---------- creación ----------
 
-export function createGame({ settings, seats, getDef, rng }) {
+// first: quién empieza si se ha sorteado en la sala de espera (si no, se elige al azar aquí)
+export function createGame({ settings, seats, getDef, rng, first: drawn = null }) {
   const st = {
     v: 1,
     settings: { life: 20, autoDraw: true, smooth: true, mana: true, rules: true, ...settings },
@@ -90,10 +91,11 @@ export function createGame({ settings, seats, getDef, rng }) {
     if (miss) missing.push(`${s.name} (${miss})`);
     shuffleForHand(st, s.id, getDef, rng);
   }
-  const first = st.players[Math.floor(rng() * st.players.length)].id;
+  const byDraw = st.players.some((p) => p.id === drawn);
+  const first = byDraw ? drawn : st.players[Math.floor(rng() * st.players.length)].id;
   st.turn = { n: 1, active: first, first, phase: 1, prio: null, passed: [] };
   for (const p of st.players) drawN(st, p.id, 7);
-  log(st, `Empieza la partida. Empieza ${pname(st, first)}.`, { k: 'turn' });
+  log(st, `Empieza la partida. Empieza ${pname(st, first)}${byDraw ? ' (por sorteo)' : ''}.`, { k: 'turn' });
   if (missing.length) log(st, `Faltan los datos de algunas cartas y no se han añadido a la biblioteca: ${missing.join(', ')}.`, { k: 'warn' });
   if (st.settings.smooth) log(st, `Mano suavizada activada (como en MTG Arena): la mano inicial y cada mulligan se eligen entre ${SMOOTH_TRIES} barajados.`);
   log(st, 'Cada jugador roba 7 cartas. Haz mulligan o quédate la mano.');

@@ -301,6 +301,31 @@ export class HostRoom extends Emitter {
     this.changed();
   }
 
+  // Sorteo de quién empieza: lo hace el anfitrión y todos ven la misma animación (mismo orden y resultado).
+  // Vale para la próxima partida mientras no entre ni salga nadie de la sala.
+  drawFirst() {
+    if (this.game) return 'La partida ya ha empezado';
+    const seats = this.lobby.seats;
+    if (seats.length < 2) return 'Hace falta más de un jugador para sortear';
+    const pick = seats[Math.floor(rng() * seats.length)].id;
+    this.lobby.drawN = (this.lobby.drawN || 0) + 1;
+    this.lobby.draw = { n: this.lobby.drawN, ids: seats.map((s) => s.id), pick, at: Date.now() };
+    this.changed();
+    return null;
+  }
+
+  // El sorteo deja de valer si ha entrado o salido alguien
+  validDraw() {
+    const d = this.lobby.draw;
+    if (!d) return null;
+    const now = this.lobby.seats.map((s) => s.id);
+    if (now.length !== d.ids.length || now.some((id) => !d.ids.includes(id))) {
+      this.lobby.draw = null;
+      return null;
+    }
+    return d;
+  }
+
   startGame() {
     const seats = this.lobby.seats.filter((s) => s.deck && s.deck.main.length && (s.connected || s.host));
     if (!seats.length) return 'Nadie tiene mazo';
@@ -328,7 +353,9 @@ export class HostRoom extends Emitter {
       seats: seats.map((s) => ({ id: s.id, name: s.name, deck: s.deck })),
       getDef: (id) => this.defs.get(id),
       rng,
+      first: this.validDraw()?.pick,
     });
+    this.lobby.draw = null; // el sorteo vale para una partida (la revancha se sortea otra vez o al azar)
     this.priv.clear();
     for (const k of this.sent.keys()) this.sent.set(k, new Set());
     this.changed();
@@ -342,10 +369,14 @@ export class HostRoom extends Emitter {
 
   publicLobby() {
     const fmt = this.lobby.settings.format;
+    const d = this.validDraw();
+    const nameOf = (id) => this.lobby.seats.find((s) => s.id === id)?.name || '';
     return {
       code: this.code,
       settings: this.lobby.settings,
       started: !!this.game,
+      // ago: hace cuánto se sorteó (en el reloj del anfitrión): si ya pasó, no se repite la animación
+      draw: d ? { n: d.n, order: d.ids.map((id) => ({ id, name: nameOf(id) })), pick: d.pick, ago: Date.now() - d.at } : null,
       seats: this.lobby.seats.map((s) => {
         if (s.deck && (s._ck?.deck !== s.deck || s._ck?.fmt !== fmt)) {
           const v = validateDeck(s.deck, fmt, (id) => this.defs.get(id));

@@ -463,6 +463,18 @@ with sync_playwright() as pw:
     shot(a, '12-lobby-host2')
     assert 'Luis' in a.inner_text('.seats')
     assert 'aviso' in a.inner_text('.seats')  # el mazo de Luis no es de Commander
+    # Sorteo de quién empieza: solo lo lanza el anfitrión y los dos ven la misma animación y el mismo resultado
+    assert not b.locator('[data-a=drawFirst]').count()
+    assert 'El anfitrión puede sortearlo' in b.inner_text('.draw')
+    tap(a, 'Sortear quién empieza')
+    b.wait_for_selector('.draw-n.on', timeout=5000)
+    shot(b, '12a-draw-anim')
+    a.wait_for_function("document.querySelector('.draw-res')?.textContent.startsWith('Empieza')", timeout=8000)
+    b.wait_for_function("document.querySelector('.draw-res')?.textContent.startsWith('Empieza')", timeout=8000)
+    assert a.inner_text('.draw-res b') == b.inner_text('.draw-res b') in ('Ana', 'Luis')
+    assert a.locator('.draw-n.win').count() == 1 and b.locator('.draw-n.win').count() == 1
+    shot(b, '12a2-draw-guest')
+    assert 'Volver a sortear' in a.inner_text('.draw')
     # Marta entra por el enlace de invitación sin tener mazos y elige un precon en el selector
     m = ctx_page(browser, 'Marta')
     m.goto(BASE + '?sala=' + code)
@@ -476,15 +488,30 @@ with sync_playwright() as pw:
     m.get_by_role('button', name='Unirse').click()
     a.wait_for_selector('.seats li:nth-child(3)', timeout=20000)
     assert 'Marta' in a.inner_text('.seats')
+    # Ha entrado alguien: el sorteo ya no vale
+    a.wait_for_function("!document.querySelector('.draw-res')", timeout=5000)
+    assert 'Sortear quién empieza' in a.inner_text('.draw')
     m.wait_for_selector('.seats li:nth-child(3)', timeout=20000)
     m.get_by_role('button', name='Salir').click()
     m.locator('#dialog button', has_text='Sí').click()
     a.wait_for_selector('.seats li:nth-child(3)', state='detached', timeout=20000)
     m.context.close()
+    a.wait_for_function("!document.querySelector('.draw-res')", timeout=5000)
+    tap(a, 'Sortear quién empieza')
+    a.wait_for_function("document.querySelector('.draw-res')?.textContent.startsWith('Empieza')", timeout=8000)
+    b.wait_for_function("document.querySelector('.draw-res')?.textContent.startsWith('Empieza')", timeout=8000)
+    first = a.inner_text('.draw-res b')
+    assert b.inner_text('.draw-res b') == first
+    shot(a, '12c-draw-host')
     tap(a, 'Empezar partida')
     a.wait_for_selector('.game', timeout=10000)
     b.wait_for_selector('.game', timeout=10000)
     time.sleep(0.5)
+    # Empieza quien salió en el sorteo
+    g_first = a.evaluate("(() => { const g = window.__mesa.S.room.game; return g.players.find((p) => p.id === g.turn.active).name; })()")
+    assert g_first == first, (g_first, first)
+    assert f'Empieza {first} (por sorteo)' in a.evaluate("window.__mesa.S.room.game.log.map((e) => e.m).join(' | ')")
+    assert 'Tu turno' in (a if first == 'Ana' else b).inner_text('.phase')
     # información oculta: Luis ve 7 cartas suyas y no ve la mano de Ana
     assert b.locator('.hand .hcard').count() == 7
     assert a.locator('.hand .hcard').count() == 7
