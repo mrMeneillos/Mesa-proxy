@@ -151,6 +151,9 @@ def handle(route, request):
         col = COLORS.get((base.get('colors') or [''])[0], '#7a7a7a')
         svg = f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 488 680"><rect width="488" height="680" rx="26" fill="#111"/><rect x="18" y="18" width="452" height="644" rx="16" fill="{col}"/><rect x="34" y="34" width="420" height="52" rx="8" fill="#eee"/><text x="48" y="70" font-family="sans-serif" font-size="30" font-weight="bold">{name}</text><rect x="34" y="100" width="420" height="300" fill="#3a3a3a"/><rect x="34" y="420" width="420" height="44" rx="6" fill="#ddd"/><text x="46" y="450" font-family="sans-serif" font-size="22">{base.get('type_line', '')[:34]}</text><rect x="34" y="476" width="420" height="160" fill="#efe9dc"/></svg>'''
         return route.fulfill(status=200, content_type='image/svg+xml', body=svg)
+    if host == 'images.unsplash.com':  # fondos de la mesa: un degradado en lugar de la foto
+        svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 90 160"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5a7fa8"/><stop offset="1" stop-color="#2d4a2a"/></linearGradient></defs><rect width="90" height="160" fill="url(#g)"/><circle cx="60" cy="40" r="18" fill="#f3d27a"/></svg>'
+        return route.fulfill(status=200, content_type='image/svg+xml', body=svg)
     if host == 'svgs.scryfall.io':
         sym = url.path.rsplit('/', 1)[-1].split('.')[0]
         col = {'R': '#e49977', 'U': '#aae0fa', 'G': '#9bd3ae', 'W': '#fffbd5', 'B': '#cbc2bf'}.get(sym, '#ccc')

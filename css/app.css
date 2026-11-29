@@ -436,3 +436,22 @@ body[data-screen='game'] { overflow: hidden; overscroll-behavior: none; }
 .att-h span { color: var(--muted); }
 .att-h small { width: 100%; color: var(--brass); font-size: 13px; }
 .tgc.dim { opacity: 0.5; }
+
+/* ---------- fondo de la mesa ----------
+   Una foto distinta en cada partida, detrás de todo y oscurecida para que las cartas se lean bien.
+   Mientras carga (o sin conexión) se ve el tapete verde de siempre. */
+body[data-screen='game']::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    linear-gradient(180deg, rgba(4, 12, 9, calc(var(--table-dim, 0.6) - 0.08)) 0%, rgba(4, 12, 9, var(--table-dim, 0.6)) 45%, rgba(4, 12, 9, calc(var(--table-dim, 0.6) + 0.12)) 100%),
+    var(--table-bg, none) center / cover no-repeat,
+    radial-gradient(120% 80% at 50% 0%, var(--felt3), var(--felt) 60%);
+}
+body[data-screen='game'] .board { background: none; }
+/* Las cartas destacan un poco más sobre la foto */
+body[data-screen='game'] .board .cd { box-shadow: 0 2px 10px rgba(0, 0, 0, 0.55); }
+.bg-credit a { color: var(--brass); }

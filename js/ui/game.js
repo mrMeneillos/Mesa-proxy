@@ -7,6 +7,7 @@ import { imgOf, nameOf, face, boardRow, ptOf, isLand, isCreature, hasKw, ability
 import { S, SCREENS, SHEETS, A, go, render, renderSheet, toast, openSheet, closeSheet, topSheet, ask, confirmDlg, icon, symText } from './core.js';
 import { leaveRoom } from './room.js';
 import { spellEffects, activatedAbilities, triggeredAbilities, describe, matchTarget, xHint } from '../effects.js';
+import { bgById, bgUrl, bgPage } from '../backgrounds.js';
 import { MANA, parseCost, manaCostOf, manaSources, planPayment, costText, manaOptions, potential, poolSize } from '../mana.js';
 
 const R = () => S.room;
@@ -180,6 +181,19 @@ function handHtml() {
     .join('');
 }
 
+// ---------- fondo de la mesa ----------
+// Va en un elemento fijo detrás de todo (body::before), así no parpadea al redibujar la partida
+function setTableBackground(v) {
+  const b = bgById(v.settings.bg);
+  const portrait = innerHeight >= innerWidth;
+  const key = `${b.id}:${portrait}`;
+  if (S.bgKey === key) return;
+  S.bgKey = key;
+  const st = document.body.style;
+  st.setProperty('--table-bg', `url("${bgUrl(b, portrait)}")`);
+  st.setProperty('--table-dim', String(b.dim));
+}
+
 // ---------- maná ----------
 const manaOn = () => V()?.settings.mana !== false;
 // Fuentes de maná sin girar del jugador (skip: carta que se gira como parte del coste)
@@ -259,6 +273,7 @@ SCREENS.game = {
     }
     S.lastPrioState = `${v.stack.length}:${v.turn.prio}:${v.stack.at(-1)?.sid}`;
     S.lastPrio = v.v;
+    setTableBackground(v);
     const myTrig = (v.pendingTrig || []).find((t) => t.pid === v.me);
     if (myTrig && S.trigAsked !== myTrig.id && !S.sheets.length) {
       S.trigAsked = myTrig.id;
@@ -1326,6 +1341,10 @@ SHEETS.gmenu = {
     </div>
     ${!r.offline ? `<p class="hint">Sala ${esc(r.code)}${r.isHost ? ' · eres el anfitrión: no cierres la app' : ''}</p>` : ''}
     <div class="actions grid2">${B('Rendirse', 'concede', {}, 'danger')}${B('Salir', 'gLeave')}</div>
+    ${(() => {
+      const b = bgById(V()?.settings.bg);
+      return `<p class="hint bg-credit">Fondo: ${esc(b.name)} · foto de <a href="${esc(bgPage(b))}" target="_blank" rel="noopener">${esc(b.author)}</a> en Unsplash</p>`;
+    })()}
     <details class="help"><summary>Cómo se juega</summary><ul>
       <li>Toca una carta para ver su texto y sus acciones. Mantén pulsada cualquier carta para abrir su menú.</li>
       <li>Toca tus tierras para girarlas rápido (si hay varias iguales, gira una cada vez).</li>

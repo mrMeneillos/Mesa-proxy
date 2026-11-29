@@ -7,6 +7,7 @@ import { sanitizeDef } from './scryfall.js';
 import { validateDeck, FORMATS } from './formats.js';
 import { rng, uid } from './util.js';
 import { pack, Joiner } from './wire.js';
+import { pickBackground } from './backgrounds.js';
 import * as store from './store.js';
 
 const PREFIX = 'mesaproxy-';
@@ -319,8 +320,11 @@ export class HostRoom extends Emitter {
       }
     }
     const f = FORMATS[this.lobby.settings.format] || FORMATS.casual;
+    // Fondo de la mesa: uno distinto en cada partida (el anfitrión lo elige y todos ven el mismo)
+    const bg = pickBackground(store.get('lastBg'));
+    store.set('lastBg', bg);
     this.game = createGame({
-      settings: { life: this.lobby.settings.life, format: this.lobby.settings.format, commander: !!f.commander, freeMull: f.freeMull, smooth: this.lobby.settings.smooth !== false, mana: this.lobby.settings.mana !== false, autoDraw: true },
+      settings: { life: this.lobby.settings.life, format: this.lobby.settings.format, commander: !!f.commander, freeMull: f.freeMull, smooth: this.lobby.settings.smooth !== false, mana: this.lobby.settings.mana !== false, autoDraw: true, bg },
       seats: seats.map((s) => ({ id: s.id, name: s.name, deck: s.deck })),
       getDef: (id) => this.defs.get(id),
       rng,

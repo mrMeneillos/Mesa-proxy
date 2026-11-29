@@ -1,9 +1,9 @@
-// Service worker: la app funciona sin conexión una vez abierta; las imágenes de cartas se guardan al verlas.
-const VERSION = 'mesa-proxy-v12';
+// Service worker: la app funciona sin conexión una vez abierta; las imágenes de cartas y los fondos se guardan al verlas.
+const VERSION = 'mesa-proxy-v13';
 const SHELL = [
   './', './index.html', './css/app.css', './manifest.webmanifest', './lib/peerjs.min.js',
   './js/main.js', './js/util.js', './js/cardinfo.js', './js/parser.js', './js/formats.js', './js/scryfall.js',
-  './js/store.js', './js/engine.js', './js/net.js', './js/wire.js', './js/effects.js', './js/mana.js', './js/ui/core.js', './js/ui/room.js', './js/ui/screens.js', './js/ui/game.js', './js/ui/precons.js', './js/ui/importer.js', './js/ui/sealed.js', './js/sealed.js', './data/booster-sets.json', './data/precons.json',
+  './js/store.js', './js/engine.js', './js/net.js', './js/wire.js', './js/effects.js', './js/mana.js', './js/backgrounds.js', './js/ui/core.js', './js/ui/room.js', './js/ui/screens.js', './js/ui/game.js', './js/ui/precons.js', './js/ui/importer.js', './js/ui/sealed.js', './js/sealed.js', './data/booster-sets.json', './data/precons.json',
   './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png',
 ];
 const IMG = 'mesa-proxy-img-v1';
@@ -19,8 +19,8 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET') return;
-  // Imágenes de cartas y símbolos: primero la caché
-  if (/(^|\.)scryfall\.io$/.test(url.hostname)) {
+  // Imágenes de cartas, símbolos y fondos de la mesa: primero la caché
+  if (/(^|\.)scryfall\.io$/.test(url.hostname) || url.hostname === 'images.unsplash.com') {
     e.respondWith(
       caches.open(IMG).then(async (c) => {
         const hit = await c.match(e.request);

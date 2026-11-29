@@ -42,7 +42,7 @@ errors = []
 def ctx_page(browser, name):
     ctx = browser.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2, is_mobile=True, has_touch=True, locale='es-ES')
     ctx.add_init_script(f"localStorage.setItem('mtgprox.settings', JSON.stringify({json.dumps(dict(NET, name=name))}))")
-    ctx.route(lambda u: '.scryfall.' in u or 'fonts.g' in u, handle)
+    ctx.route(lambda u: '.scryfall.' in u or 'fonts.g' in u or 'images.unsplash.com' in u, handle)
     ctx.add_init_script("""window.addEventListener('DOMContentLoaded', () => { window.__toasts = []; new MutationObserver(() => { document.querySelectorAll('#toasts .toast').forEach((t) => { if (!t.dataset.seen) { t.dataset.seen = 1; window.__toasts.push(t.textContent); } }); }).observe(document.getElementById('toasts'), { childList: true }); });""")
     p = ctx.new_page()
     p.on('console', lambda m: m.type in ('error',) and errors.append(f'[{name}] {m.text}'))
@@ -378,7 +378,11 @@ with sync_playwright() as pw:
     tap(a, 'Ir a robar ›')
     time.sleep(0.2)
     shot(a, '08-solo-turn2')
+    # fondo de la mesa: una foto de Unsplash con su autor en el menú
+    bg = a.evaluate("getComputedStyle(document.body).getPropertyValue('--table-bg')")
+    assert 'images.unsplash.com/photo-' in bg, bg
     a.get_by_role('button', name='Menú').click()
+    assert 'en Unsplash' in a.inner_text('#sheet .bg-credit')
     shot(a, '09-menu')
     sheet_btn(a, 'Salir')
     a.locator('#dialog button', has_text='Sí').click()

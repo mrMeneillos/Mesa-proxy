@@ -93,6 +93,7 @@ js/
   cardinfo.js   ayudas para leer cartas (tipo, fuerza/resistencia, habilidades)
   effects.js    lector de efectos: convierte el texto de reglas en efectos que aplica el motor
   mana.js       maná: costes, fuentes de maná, reserva y cómo pagar un coste
+  backgrounds.js fondos de la mesa (fotos de Unsplash) y cuál toca en cada partida
   ui/           pantallas (inicio, mazos, buscador, sala, partida) y componentes
 data/precons.json                          listas de los mazos precon
 tools/precons.py                           genera data/precons.json
@@ -114,6 +115,23 @@ python3 tests/e2e/run.py       # requiere Playwright: pip install playwright
 ```
 
 La prueba completa simula la API de Scryfall, importa mazos, juega una partida en solitario y otra a dos jugadores (pila, prioridad, vidas, reconexión del invitado y recuperación del anfitrión).
+
+## Fondos de la mesa
+
+Cada partida tiene de fondo una foto distinta (la elige el anfitrión y todos ven la misma). Son fotos de [Unsplash](https://unsplash.com) con la [licencia de Unsplash](https://unsplash.com/license): uso gratuito, también sin atribución. Aun así, el menú de la partida muestra el autor de cada una. Se cargan desde Unsplash y se guardan para jugar sin conexión. La lista está en `js/backgrounds.js`.
+
+| Fondo | Autor |
+|---|---|
+| Bosque antiguo | [Martin Katler](https://unsplash.com/photos/x7D2959S-cc) |
+| Acantilados de Islandia | [Gian-Reto Tarnutzer](https://unsplash.com/photos/eTE_LlOhmMg) |
+| Pantano de Luisiana | [Sasha Matveeva](https://unsplash.com/photos/FJBmvR0cJ4I) |
+| Volcán en erupción | [USGS](https://unsplash.com/photos/WQ5HOvrDZ6Y) |
+| Pradera dorada | [Mike Erskine](https://unsplash.com/photos/-rSka4Bw-EU) |
+| Castillo de Eltz | [Tim Rebkavets](https://unsplash.com/photos/B5PNmw5XSpk) |
+| Noche en los Dolomitas | [Marek Piwnicki](https://unsplash.com/photos/ktllNfb9cBs) |
+| Templo de Tikal | [Aaron Thomas](https://unsplash.com/photos/L-DugFVqGFs) |
+| Aurora boreal | [Vincent Guth](https://unsplash.com/photos/uhoILl3HUZM) |
+| Cueva de hielo | [Paulius Dragunas](https://unsplash.com/photos/B58imH8nRHA) |
 
 ## Aviso legal
 
