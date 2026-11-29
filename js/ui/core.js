@@ -251,6 +251,7 @@ const ICONS = {
   lib: '<rect x="6" y="3" width="12" height="18" rx="2"/><path d="M9 7h6"/>',
   grave: '<path d="M7 21V10a5 5 0 0110 0v11M5 21h14M10 13h4M12 11v5"/>',
   exile: '<circle cx="12" cy="12" r="8"/><path d="M8 12h8"/>',
+  help: '<circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.1-2.4 3.6M12 17h.01"/>',
   dice: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8.5 8.5h.01M15.5 8.5h.01M12 12h.01M8.5 15.5h.01M15.5 15.5h.01" stroke-width="3"/>',
   crown: '<path d="M4 18h16l-1.5-9-4.5 4-2-6-2 6-4.5-4z"/>',
   share: '<path d="M12 4v11M8 8l4-4 4 4M5 14v5h14v-5"/>',

@@ -176,6 +176,11 @@ em.bad { color: #ffb4a6; background: rgba(236, 90, 67, 0.15); }
 
 /* ---------- sellado ---------- */
 .hero-gear { position: absolute; top: 6px; right: -6px; z-index: 2; color: var(--ink); background: rgba(5, 14, 11, 0.55); border-radius: 50%; }
+.hero-help { position: absolute; top: 6px; right: 42px; z-index: 2; color: var(--ink); background: rgba(5, 14, 11, 0.55); border-radius: 50%; }
+.helpbox { display: grid; gap: 8px; }
+.helpbox details { border: 1px solid var(--line); border-radius: var(--r); padding: 0 12px; background: rgba(8, 22, 17, 0.6); }
+.helpbox ul { margin: 0 0 12px; padding-left: 18px; display: grid; gap: 6px; }
+.helpbox li b { color: var(--brass); }
 .banner.static { cursor: default; display: grid; gap: 8px; }
 .pack-c { position: relative; }
 .pack-c .cimg { position: relative; display: block; border-radius: 6%; }

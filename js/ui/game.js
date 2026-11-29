@@ -1940,18 +1940,7 @@ SHEETS.gmenu = {
       const b = bgById(V()?.settings.bg);
       return `<p class="hint bg-credit">Fondo: ${esc(b.name)} · foto de <a href="${esc(bgPage(b))}" target="_blank" rel="noopener">${esc(b.author)}</a> en Unsplash</p>`;
     })()}
-    <details class="help"><summary>Cómo se juega</summary><ul>
-      <li>Toca una carta para ver su texto y sus acciones. Mantén pulsada cualquier carta para abrir su menú.</li>
-      <li>Toca tus tierras para girarlas rápido (si hay varias iguales, gira una cada vez).</li>
-      <li>Al lanzar un hechizo va a la pila y los demás reciben la prioridad para responder. Cuando todos pasan, se resuelve lo de arriba.</li>
-      <li>Cuando tengas la prioridad, pulsa «Responder» para ver qué puedes lanzar o activar y elegir a qué responder.</li>
-      <li>Los disparos («When…», «Whenever…», «At the beginning of…») se ponen solos en la pila. Si piden objetivo o son opcionales, se te pregunta.</li>
-      <li>La app lee el texto de las cartas y aplica sola lo que entiende (daño, robar, destruir, contrarrestar, fichas…) al resolverse. Lo que no entiende te lo avisa para que lo hagas a mano.</li>
-      <li>Toca las vidas de cualquier jugador para cambiarlas, añadir veneno o daño de comandante.</li>
-      <li>Toca a un jugador para ver su campo de batalla.</li>
-      <li>Gira el móvil para jugar en horizontal: jugadores a la izquierda, mesa en el centro y botones a la derecha. El botón de pantalla completa de arriba quita las barras y gira la mesa.</li>
-      <li>En el ordenador ves tu campo y el de un rival a la vez (toca a otro jugador para cambiar de rival). Pasa el ratón por una carta para verla en grande, haz clic derecho para su menú completo y pulsa la barra espaciadora para el botón principal (pasar prioridad, siguiente fase…).</li>
-      <li>${rulesOn(V()?.settings) ? 'La app aplica las reglas que entiende: prioridad, objetivos protegidos (antimaleficio, velo, protección, guarda), bloqueos, fin de partida, regla de leyendas, descartarse hasta 7 y costes especiales. Si se equivoca con una carta, puedes hacerlo igualmente: se avisa a todos.' : 'En esta sala las reglas solo se avisan: la app no impide ninguna jugada.'}</li></ul></details>`;
+    <div class="actions">${B(`${icon('help')} Ayuda`, 'help', { close: 1, open: 'turn' })}</div>`;
   },
 };
 A.gTokensFree = () => {

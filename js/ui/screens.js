@@ -81,6 +81,7 @@ SCREENS.home = {
     return `<main class="home">
       <section class="hero">
         <button class="icon-btn hero-gear" data-a="go" data-to="settings" aria-label="Ajustes">${icon('gear')}</button>
+        <button class="icon-btn hero-help" data-a="help" aria-label="Ayuda">${icon('help')}</button>
         <div class="hero-cards" aria-hidden="true"><i></i><i></i><i></i></div>
         <h1>Mesa Proxy</h1>
         <p>Juega a Magic con tus mazos de proxies desde el móvil. Un móvil hace de servidor y los demás se conectan con un código.</p>

@@ -141,6 +141,12 @@ with sync_playwright() as pw:
     a.wait_for_selector('form[data-submit=saveSettings]')
     a.get_by_role('button', name='Volver').click()
     a.wait_for_selector('main.home')
+    # Ayuda: botón «?» de la portada
+    a.get_by_role('button', name='Ayuda').click()
+    a.wait_for_selector('#sheet.open .helpbox details[open]')
+    assert 'Crear sala' in a.inner_text('#sheet') and a.locator('#sheet .helpbox details').count() >= 5
+    shot(a, '01b-ayuda')
+    a.locator('#sheet .sheet-h [data-a=sheetClose]').first.click()
     import_deck(a, DECK_A, '02a')
     body = a.inner_text('main')
     assert 'No se encontraron 1' in body, body[:600]
@@ -316,6 +322,14 @@ with sync_playwright() as pw:
     assert a.locator('.board .slot.tapped img[alt="Llanowar Elves"]').count() == 1
     assert 'Reserva:' in a.inner_text('.manabar')  # el {G} de los elfos
     shot(a, '05e-manabar')
+    # Ayuda desde el menú de la partida: se abre por «Tu turno»
+    a.get_by_role('button', name='Menú').click()
+    sheet_btn(a, 'Ayuda')
+    a.wait_for_selector('#sheet.open .helpbox')
+    assert 'Una por turno' in a.inner_text('#sheet .helpbox details[open]') or 'una por turno' in a.inner_text('#sheet .helpbox details[open]')
+    shot(a, '05f-ayuda-partida')
+    a.locator('#sheet .sheet-h [data-a=sheetClose]').first.click()
+    time.sleep(0.3)
     n_hand = a.locator('.hand .hcard').count()
     a.locator('.board img[alt="Jace Beleren"]').first.click()
     a.locator('#sheet .btn', has_text='Cada jugador roba').first.click()

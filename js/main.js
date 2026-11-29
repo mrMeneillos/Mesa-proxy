@@ -4,6 +4,7 @@ import './ui/screens.js';
 import './ui/game.js';
 import './ui/precons.js';
 import './ui/sealed.js';
+import './ui/help.js';
 
 initEvents();
 
