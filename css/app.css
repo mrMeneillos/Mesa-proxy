@@ -259,7 +259,7 @@ em.bad { color: #ffb4a6; background: rgba(236, 90, 67, 0.15); }
 /* ---------- hojas y diálogos ---------- */
 #sheet, #dialog { position: fixed; inset: 0; z-index: 30; display: none; }
 #sheet.open, #dialog.open { display: block; }
-#dialog { z-index: 40; }
+#dialog { z-index: 60; } /* por encima de los avisos (#toasts), para que no tapen la pregunta */
 .scrim { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.55); }
 .sheet { position: absolute; left: 0; right: 0; bottom: 0; max-height: 88dvh; display: flex; flex-direction: column; background: var(--panel); border-radius: 18px 18px 0 0; border-top: 1px solid var(--line); box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.5); max-width: 640px; margin: 0 auto; }
 @media (prefers-reduced-motion: no-preference) { .sheet { animation: up 0.18s ease-out; } @keyframes up { from { transform: translateY(30px); opacity: 0; } } }

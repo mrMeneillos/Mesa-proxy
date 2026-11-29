@@ -46,6 +46,7 @@ const D = {
   explore: C('explore', 'Explore', 'Sorcery', 'You may play an additional land this turn.\nDraw a card.', { mana_cost: '{1}{G}', colors: ['G'] }),
   drain: C('drain', 'Shared Pain', 'Sorcery', 'Each player loses 1 life.'),
   infect: cr('infect', 'Plague Stinger', 1, 1, 'Flying\nInfect', { kw: ['Flying', 'Infect'], colors: ['B'] }),
+  tapland: C('tapland', 'Thornwood Falls', 'Land', 'This land enters tapped.\nWhen this land enters, you gain 1 life.\n{T}: Add {G} or {U}.'),
   viper: cr('viper', 'Ambush Viper', 2, 1, 'Flash\nDeathtouch', { kw: ['Flash', 'Deathtouch'], mana_cost: '{1}{G}', colors: ['G'] }),
   jace: C('jace', 'Jace Beleren', 'Legendary Planeswalker — Jace', '+2: Each player draws a card.\n−1: Target player draws a card.', { loyalty: '3', colors: ['U'] }),
 };
@@ -580,4 +581,24 @@ test('momento: sin «Aplicar las reglas» solo se avisa', () => {
   const st = setup({ rules: false });
   ok(apply(st, 'b', { type: 'cast', iid: give(st, 'b', 'bear', 'hand') }, ctx));
   assert.ok(warned(st, /lanza Grizzly Bears en el turno de otro jugador/));
+});
+
+test('tierra que entra girada: no se endereza a mano ni da maná hasta tu paso de enderezar', () => {
+  const st = toMain(setup({ mana: true }));
+  const land = give(st, 'a', 'tapland', 'hand');
+  ok(apply(st, 'a', { type: 'play', iid: land }, ctx));
+  assert.equal(st.cards[land].tapped, true);
+  assert.ok(st.log.some((e) => /juega Thornwood Falls \(entra girada: no da maná este turno\)/.test(e.m)));
+  no(apply(st, 'a', { type: 'tap', iid: land, tapped: false }, ctx), /ha entrado girada este turno/);
+  ok(apply(st, 'a', { type: 'untapAll' }, ctx));
+  assert.equal(st.cards[land].tapped, true, '«Enderezar lo mío» la deja girada');
+  // No paga nada: el Rayo no se puede lanzar con ella
+  no(apply(st, 'a', { type: 'cast', iid: give(st, 'a', 'bolt', 'hand'), targets: [{ p: 'b' }] }, ctx), /No tienes maná suficiente/);
+  // Forzándolo, se endereza y se avisa
+  ok(apply(st, 'a', { type: 'tap', iid: land, tapped: false, force: true }, ctx));
+  assert.ok(warned(st, /endereza Thornwood Falls, que entró girada este turno/));
+  // Al turno siguiente es una tierra normal
+  ok(apply(st, 'a', { type: 'tap', iid: land, tapped: true }, ctx));
+  st.turn.n++;
+  ok(apply(st, 'a', { type: 'tap', iid: land, tapped: false }, ctx));
 });

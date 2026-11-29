@@ -157,6 +157,8 @@ export function log(st, m, extra = {}) {
   if (st.log.length > 300) st.log.splice(0, st.log.length - 300);
 }
 
+const enteredTapped = (st, c, ctx) => !!c && c.tapped && c.etbT === st.turn?.n && isLand(ctx.getDef(c.def), c.face);
+
 function nameFor(st, c, ctx) {
   return nameOf(ctx.getDef(c.def), c.face);
 }
@@ -189,6 +191,7 @@ function resetPerm(c) {
   delete c.pump;
   delete c.gain;
   delete c.dtouch;
+  delete c.etbT;
   delete c.attTo;
   delete c.blkOf;
   delete c.blocked;
@@ -241,7 +244,10 @@ function moveTo(st, c, to, ctx, { pos = 'top', ctrl, down = false, x = 0 } = {})
         const n = k.n === 'x' ? x : k.n;
         if (n > 0) c.ctr[k.k] = (c.ctr[k.k] || 0) + n;
       }
-      if (ew.tapped) c.tapped = true;
+      if (ew.tapped) {
+        c.tapped = true;
+        c.etbT = st.turn?.n ?? 0; // entró girada este turno: no da maná hasta enderezarse en su paso
+      }
     }
     raise(st, { type: 'enter', card: c, typeLine: c.down ? '' : typeOf(d, c.face) }, ctx);
   }
@@ -1121,7 +1127,7 @@ function applyFx(st, it, ctx, from = 0) {
       case 'lose':
         for (const p of list) {
           p.life += e.t === 'gain' ? e.n : -e.n;
-          say(`${p.name} ${e.t === 'gain' ? 'gana' : 'pierde'} ${e.n} vidas (vidas: ${p.life})`);
+          say(`${p.name} ${e.t === 'gain' ? 'gana' : 'pierde'} ${e.n === 1 ? '1 vida' : `${e.n} vidas`} (vidas: ${p.life})`);
           if (e.t === 'gain' && e.n > 0) raise(st, { type: 'gain', pid: p.id }, ctx);
         }
         break;
@@ -1491,7 +1497,7 @@ const ACTIONS = {
     moveTo(st, c, 'battlefield', ctx, { ctrl: P.id });
     c.sick = false;
     P.lands++;
-    log(st, `${P.name} juega ${nameFor(st, c, ctx)}.`, { by: P.id });
+    log(st, `${P.name} juega ${nameFor(st, c, ctx)}${c.tapped ? ' (entra girada: no da maná este turno)' : ''}.`, { by: P.id });
   },
 
   cast(st, P, a, ctx) {
@@ -1783,9 +1789,11 @@ const ACTIONS = {
     }
   },
 
-  untapAll(st, P) {
-    for (const iid of st.zones[P.id].battlefield) st.cards[iid].tapped = false;
-    log(st, `${P.name} endereza todos sus permanentes.`, { by: P.id });
+  untapAll(st, P, a, ctx) {
+    // Con las reglas, las tierras que han entrado giradas este turno siguen giradas
+    const keep = rulesOn(st.settings) ? st.zones[P.id].battlefield.filter((i) => enteredTapped(st, st.cards[i], ctx)) : [];
+    for (const iid of st.zones[P.id].battlefield) if (!keep.includes(iid)) st.cards[iid].tapped = false;
+    log(st, `${P.name} endereza todos sus permanentes${keep.length ? ` (menos ${keep.map((i) => nameFor(st, st.cards[i], ctx)).join(', ')}, que ha${keep.length > 1 ? 'n' : ''} entrado girada${keep.length > 1 ? 's' : ''} este turno)` : ''}.`, { by: P.id });
   },
 
   tap(st, P, a, ctx) {
@@ -1793,6 +1801,12 @@ const ACTIONS = {
     const cs = ids.map((i) => st.cards[i]).filter((c) => c && c.z === 'battlefield');
     if (!cs.length) return err('Solo se pueden girar permanentes');
     const val = typeof a.tapped === 'boolean' ? a.tapped : !cs[0].tapped;
+    // Una tierra que ha entrado girada este turno no se endereza a mano (no da maná hasta su paso de enderezar)
+    if (!val) {
+      const early = cs.filter((c) => c.tapped && enteredTapped(st, c, ctx));
+      const stop = ruleCheck(st, P, a, early.map((c) => ({ me: `${nameFor(st, c, ctx)} ha entrado girada este turno: no se endereza ni da maná hasta tu próximo paso de enderezar`, all: `endereza ${nameFor(st, c, ctx)}, que entró girada este turno` })));
+      if (stop) return err(stop);
+    }
     for (const c of cs) c.tapped = val;
     const foreign = cs.filter((c) => c.ctrl !== P.id);
     if (foreign.length) log(st, `${P.name} ${val ? 'gira' : 'endereza'} ${foreign.map((c) => nameFor(st, c, ctx)).join(', ')}.`, { by: P.id });

@@ -43,7 +43,8 @@ DECK_RU = """Deck
 1 Reliquary Tower
 1 Pacifism
 1 Rancor
-13 Mountain
+12 Mountain
+1 Thornwood Falls
 8 Island
 3 Plains
 3 Forest
@@ -634,6 +635,18 @@ def rules_game(host, X, Y, tag):
     assert 'Solo puedes jugar tierras en tu turno' in dialog_text(Y)
     dialog(Y, False)
     assert lands_played() == 1
+
+    step('Tierra que entra girada: no se endereza a mano ni da maná este turno')
+    fetch(X, [('Thornwood Falls', 'Al campo')])
+    until(lambda: cards(host, 'Thornwood Falls', z='battlefield') and cards(host, 'Thornwood Falls', z='battlefield')[0]['tapped'], 5, 'Thornwood Falls entra girada')
+    settle(host, [X, Y])  # su disparo: ganas 1 vida
+    board_card(X, 'Thornwood Falls')
+    t = dialog_text(X)
+    assert 'Esta tierra ha entrado girada' in t and 'no se endereza ni da maná' in t, t
+    shot(X, f'{tag}00a-tierra-girada')
+    dialog(X, False)
+    time.sleep(0.3)
+    assert cards(host, 'Thornwood Falls', z='battlefield')[0]['tapped']
 
     step('Momento: las criaturas, en tu turno; los instantáneos, cuando sea')
     fetch(Y, [('Grizzly Bears', 'A la mano')])

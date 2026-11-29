@@ -77,6 +77,7 @@ CARDS = [
     card('stoke', 'Stoke the Flames', '{2}{R}{R}', 4, 'Instant', 'Convoke (Your creatures can help cast this spell. Each creature you tap while casting this spell pays for {1} or one mana of that creature\'s color.)\nStoke the Flames deals 4 damage to any target.', 'R', kw=['Convoke']),
     card('cruise', 'Treasure Cruise', '{7}{U}', 8, 'Sorcery', 'Delve (Each card you exile from your graveyard while casting this spell pays for {1}.)\nDraw three cards.', 'U', kw=['Delve']),
     card('frog', 'Frogmite', '{4}', 4, 'Artifact Creature — Frog', 'Affinity for artifacts (This spell costs {1} less to cast for each artifact you control.)', p='2', t='2', kw=['Affinity']),
+    card('tfalls', 'Thornwood Falls', '', 0, 'Land', 'This land enters tapped.\nWhen this land enters, you gain 1 life.\n{T}: Add {G} or {U}.'),
     card('thopter', 'Ornithopter', '{0}', 0, 'Artifact Creature — Thopter', 'Flying', p='0', t='2', kw=['Flying']),
     card('electro', 'Goblin Electromancer', '{U}{R}', 2, 'Creature — Goblin Wizard', 'Instant and sorcery spells you cast cost {1} less to cast.', 'UR', p='2', t='2'),
     card('thalia', 'Thalia, Guardian of Thraben', '{1}{W}', 2, 'Legendary Creature — Human Soldier', 'First strike\nNoncreature spells cost {1} more to cast.', 'W', p='2', t='1', kw=['First strike']),

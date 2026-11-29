@@ -584,17 +584,29 @@ A.gLeave = async () => {
 };
 
 // Toque rápido en tus tierras: gira una para añadir su maná (o endereza una si están todas giradas)
-A.landTap = (ds) => {
+A.landTap = async (ds) => {
   const v = V();
   const ids = (ds.ids || ds.i).split(',');
   const cs = ids.map((i) => v.cards[i]).filter(Boolean);
-  const target = cs.find((c) => !c.tapped) || cs[0];
+  // Para enderezar, mejor una que no haya entrado girada este turno
+  const target = cs.find((c) => !c.tapped) || cs.find((c) => !justTapped(c)) || cs[0];
   if (!target) return;
   const d = def(target.def);
   const n = !target.tapped && manaOn() && d && !target.down ? activatedAbilities(d, target.face).findIndex((ab) => ab.mana && ab.cost.tap && !ab.cost.mana && !ab.side) : -1;
   if (n >= 0) return activateFlow(target.iid, n);
-  act({ type: 'tap', iid: target.iid });
+  untapGo(target);
 };
+// Tierra que ha entrado girada este turno: no da maná hasta tu próximo paso de enderezar
+const justTapped = (c) => !!c?.tapped && c.etbT === V().turn.n && isLand(def(c.def), c.face);
+async function untapGo(c, close = false) {
+  let force = false;
+  if (justTapped(c)) {
+    const r = await overrule('Esta tierra ha entrado girada', `${nameOf(def(c.def), c.face)} ha entrado girada este turno: no se endereza ni da maná hasta tu próximo paso de enderezar`);
+    if (!r.go) return;
+    force = r.force;
+  }
+  (close ? doClose : act)({ type: 'tap', iid: c.iid, force });
+}
 
 // ---------- hoja de carta ----------
 A.cardMenu = (ds) => openSheet('gcard', { iid: ds.i });
@@ -731,7 +743,11 @@ const doClose = (a) => {
   closeSheet(true);
   act(a);
 };
-A.gTap = (ds) => doClose({ type: 'tap', iid: curIid(ds) });
+A.gTap = (ds) => {
+  const c = V()?.cards[curIid(ds)];
+  if (c?.tapped) return untapGo(c, true);
+  doClose({ type: 'tap', iid: curIid(ds) });
+};
 // Jugar una tierra: una por turno, en tu fase principal y con la pila vacía. Al principio de tu turno
 // (mantenimiento o robar) se ofrece pasar a la fase principal y jugarla; si no se puede, se pregunta.
 A.gPlay = async (ds) => {

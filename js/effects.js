@@ -752,10 +752,14 @@ function describeRaw(e, tgName) {
       if (e.all) return `${N} de daño a ${allES(e.all).replace('todas las', 'cada una de las').replace('todos los', 'cada uno de los')}${e.who ? ` y a ${e.who === 'opps' ? 'cada oponente' : 'cada jugador'}` : ''}`;
       if (e.who) return `${N} de daño a ${{ you: 'ti', opps: 'cada oponente', each: 'cada jugador' }[e.who]}`;
       return `${N} de daño a ${T}`;
-    case 'gain':
-      return e.tg ? `${T} gana ${N} vidas` : e.who === 'you' ? `Ganas ${N} vidas` : `${who} gana ${N} vidas`;
-    case 'lose':
-      return e.tg ? `${T} pierde ${N} vidas` : e.who === 'you' ? `Pierdes ${N} vidas` : `${who} pierde ${N} vidas`;
+    case 'gain': {
+      const V = N === 1 ? '1 vida' : `${N} vidas`;
+      return e.tg ? `${T} gana ${V}` : e.who === 'you' ? `Ganas ${V}` : `${who} gana ${V}`;
+    }
+    case 'lose': {
+      const V = N === 1 ? '1 vida' : `${N} vidas`;
+      return e.tg ? `${T} pierde ${V}` : e.who === 'you' ? `Pierdes ${V}` : `${who} pierde ${V}`;
+    }
     case 'destroy':
       return e.all ? `Destruye ${allES(e.all)}` : `Destruye ${T}`;
     case 'exile':
