@@ -142,7 +142,7 @@ La prueba completa simula la API de Scryfall, importa mazos (y los pasa del cast
 
 ## Fondos de la mesa
 
-Cada partida tiene de fondo una foto distinta (la elige el anfitrión y todos ven la misma). Son fotos de [Unsplash](https://unsplash.com) con la [licencia de Unsplash](https://unsplash.com/license): uso gratuito, también sin atribución. Aun así, el menú de la partida muestra el autor de cada una. Se cargan desde Unsplash y se guardan para jugar sin conexión. La lista está en `js/backgrounds.js`.
+Cada partida tiene de fondo una foto de fantasía distinta (dragones, castillos, caballeros…; la elige el anfitrión y todos ven la misma). Son fotos de [Unsplash](https://unsplash.com) con la [licencia de Unsplash](https://unsplash.com/license): uso gratuito, también sin atribución. Aun así, el menú de la partida muestra el autor de cada una. Se cargan desde Unsplash y se guardan para jugar sin conexión. La lista está en `js/backgrounds.js`.
 
 | Fondo | Autor |
 |---|---|

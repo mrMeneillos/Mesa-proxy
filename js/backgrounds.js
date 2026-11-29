@@ -1,19 +1,21 @@
 // Fondos de la mesa: una foto distinta en cada partida, elegida por el anfitrión (todos ven la misma).
 // Fotos de Unsplash con la licencia de Unsplash: uso gratuito, también sin atribución. Aun así,
-// en el menú de la partida se muestra el autor. Inspiradas en las cinco tierras básicas y en
-// escenarios de fantasía. dim: cuánto se oscurece la foto para que las cartas se lean bien.
+// en el menú de la partida se muestra el autor. Temática de fantasía: dragones, castillos,
+// caballeros y brujas. dim: cuánto se oscurece la foto para que las cartas se lean bien.
 
 export const BACKGROUNDS = [
-  { id: 'bosque', name: 'Bosque antiguo', photo: '1760705186476-f99676a9d8c9', author: 'Martin Katler', page: 'x7D2959S-cc', dim: 0.6 },
-  { id: 'isla', name: 'Acantilados de Islandia', photo: '1447522996537-6cfa03193770', author: 'Gian-Reto Tarnutzer', page: 'eTE_LlOhmMg', dim: 0.62 },
-  { id: 'pantano', name: 'Pantano de Luisiana', photo: '1767468200552-a106b3a1b6f2', author: 'Sasha Matveeva', page: 'FJBmvR0cJ4I', dim: 0.66 },
-  { id: 'montana', name: 'Volcán en erupción', photo: '1582721478779-0ae163c05a60', author: 'USGS', page: 'WQ5HOvrDZ6Y', dim: 0.58 },
-  { id: 'llanura', name: 'Pradera dorada', photo: '1475656106224-d72c2ab53e8d', author: 'Mike Erskine', page: '-rSka4Bw-EU', dim: 0.62 },
-  { id: 'castillo', name: 'Castillo de Eltz', photo: '1518709268805-4e9042af9f23', author: 'Tim Rebkavets', page: 'B5PNmw5XSpk', dim: 0.68 },
-  { id: 'estrellas', name: 'Noche en los Dolomitas', photo: '1764366795867-a0e7fcbf791e', author: 'Marek Piwnicki', page: 'ktllNfb9cBs', dim: 0.45 },
-  { id: 'ruinas', name: 'Templo de Tikal', photo: '1555566922-aa65db398b62', author: 'Aaron Thomas', page: 'L-DugFVqGFs', dim: 0.66 },
-  { id: 'aurora', name: 'Aurora boreal', photo: '1483086431886-3590a88317fe', author: 'Vincent Guth', page: 'uhoILl3HUZM', dim: 0.5 },
-  { id: 'hielo', name: 'Cueva de hielo', photo: '1682696936116-126db8e073d7', author: 'Paulius Dragunas', page: 'B58imH8nRHA', dim: 0.66 },
+  { id: 'dragon-sol', name: 'Dragón contra el sol', photo: '1752339743600-8227a6cf7321', author: 'Maxim Tolchinskiy', page: 'WCUfzVs_6OY', dim: 0.55 },
+  { id: 'caballero-dragon', name: 'Caballero a lomos de un dragón', photo: '1529981188441-8a2e6fe30103', author: 'Jack B', page: 'hRwrvvZHk70', dim: 0.62 },
+  { id: 'dragon-negro', name: 'Dragón negro y oro', photo: '1604624113787-53ef29da5841', author: 'Sergio Camalich', page: 'Hw7tNYLN_io', dim: 0.56 },
+  { id: 'dragon-oro', name: 'Dragón dorado', photo: '1596583164564-5d6e7a9e0c68', author: 'Brett Garwood', page: 'uvvvKneSp_U', dim: 0.66 },
+  { id: 'castillo-niebla', name: 'Castillo entre la niebla', photo: '1746950642233-088f4d301baa', author: 'Maik Winnecke', page: 'bKa4qlBzpZ4', dim: 0.62 },
+  { id: 'castillo-bosque', name: 'Castillo en el bosque', photo: '1567177729328-d8ce1beef8f0', author: 'Daniela Turcanu', page: 'zXOXzOtqb_s', dim: 0.62 },
+  { id: 'castillo-nieve', name: 'Castillo de cuento nevado', photo: '1767528137321-870256e722b2', author: 'Kevin Woblick', page: 'dw9NVTzGqB8', dim: 0.66 },
+  { id: 'castillo-noche', name: 'Castillo al anochecer', photo: '1754399877291-b54b10fad155', author: 'Zuoranyi', page: 'zsLhReTaRP8', dim: 0.58 },
+  { id: 'armadura', name: 'Armadura de caballero', photo: '1784720528927-eae7c13fd7ae', author: 'martin lea', page: 'UPx773TBluo', dim: 0.6 },
+  { id: 'caballero', name: 'Caballero de piedra', photo: '1755411392183-69d3b40e661c', author: 'Bernardine Cantwell', page: 'PthekNjPbU8', dim: 0.64 },
+  { id: 'bruja', name: 'Bruja en la nieve', photo: '1644430262498-afac0ee30990', author: 'Ksenia Yakovleva', page: 'StA1dXHqXr4', dim: 0.6 },
+  { id: 'ruinas-niebla', name: 'Ruinas entre la niebla', photo: '1641223861461-6d6475d8e325', author: 'Jessica Burnett', page: 'AZZAARa_wsQ', dim: 0.6 },
 ];
 
 export const bgById = (id) => BACKGROUNDS.find((b) => b.id === id) || BACKGROUNDS[0];
