@@ -1067,6 +1067,11 @@ def rules_game(host, X, Y, tag):
     dialog(Y, True)
     until(lambda: player(host, YN)['lib'] == 0, 6, 'biblioteca vacía')
     btn(Y, 'Robar')
+    # No es su paso de robar: se pregunta (como si una carta le hiciera robar) y roba igualmente
+    t = dialog_text(Y)
+    assert 'No te toca robar' in t and 'Robar igualmente' in t, t
+    shot(Y, f'{tag}15c-robar')
+    dialog(Y, True)
     until(lambda: player(host, YN)['out'], 6, f'{YN} pierde por robar')
     assert 'biblioteca vacía' in player(host, YN)['lost']
     assert G(host)['over']['winner'] == xid

@@ -1427,6 +1427,11 @@ const ACTIONS = {
 
   draw(st, P, a, ctx) {
     const n = clampInt(a.n, 1, 1, 60);
+    // Robar a mano: en tu paso de robar (si una carta te hace robar, se fuerza y se avisa a todos)
+    if (!(st.turn.active === P.id && PHASES[st.turn.phase].k === 'draw')) {
+      const stop = ruleCheck(st, P, a, [{ me: st.turn.active === P.id ? 'Solo se roba en tu paso de robar' : 'No es tu turno: solo se roba en tu paso de robar', all: `roba fuera de su paso de robar` }]);
+      if (stop) return err(stop);
+    }
     const k = drawN(st, P.id, n, ctx);
     log(st, `${P.name} roba ${k === 1 ? '1 carta' : k + ' cartas'}.`, { by: P.id });
     if (k < n) log(st, `${P.name} intentó robar con la biblioteca vacía.`, { k: 'warn', by: P.id });

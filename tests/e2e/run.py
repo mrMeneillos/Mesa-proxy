@@ -689,6 +689,9 @@ with sync_playwright() as pw:
     b.wait_for_selector('.netwarn', state='detached', timeout=40000)
     time.sleep(1)
     tap(a, 'Robar', exact=True)
+    if a.locator('#dialog.open').count() or (time.sleep(0.4) or a.locator('#dialog.open').count()):
+        assert 'No te toca robar' in a.inner_text('#dialog')
+        a.locator('#dialog [data-x="1"]').click()
     try:
         b.wait_for_function(f"document.querySelectorAll('.pchip')[1].querySelector('.mini').innerText.trim().startsWith('{hand_a + 1}')", timeout=10000)
     except Exception:

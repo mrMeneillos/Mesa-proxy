@@ -558,7 +558,18 @@ A.viewP = (ds) => {
   S.viewPid = ds.id;
   render();
 };
-A.gDraw = () => act({ type: 'draw', n: 1 });
+// Robar a mano: en tu paso de robar (la app ya roba sola al llegar). Fuera de él se pregunta, porque
+// una carta puede hacerte robar.
+A.gDraw = async () => {
+  const v = V();
+  let force = false;
+  if (strict() && !(v.turn.active === v.me && PHASES[v.turn.phase].k === 'draw')) {
+    const yes = await confirmDlg('No te toca robar', `${v.turn.active === v.me ? 'Solo se roba en tu paso de robar' : 'No es tu turno: solo se roba en tu paso de robar'} (la app ya roba sola al llegar a él). Si una carta te hace robar, puedes robar igualmente: se avisará a todos en el registro.`, 'Robar igualmente', true);
+    if (!yes) return;
+    force = true;
+  }
+  act({ type: 'draw', n: 1, force });
+};
 A.passPrio = () => act({ type: 'pass' });
 A.forceResolve = async () => {
   if (await confirmDlg('¿Resolver ya lo de arriba de la pila?', 'Úsalo si alguien no responde o se ha desconectado.')) act({ type: 'resolve' });

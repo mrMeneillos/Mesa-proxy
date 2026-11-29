@@ -236,7 +236,7 @@ test('fin de partida: 0 vidas, 10 de veneno, 21 de comandante y robar sin biblio
 
   st = setup();
   st.zones.b.library = [];
-  ok(apply(st, 'b', { type: 'draw', n: 1 }, ctx));
+  ok(apply(st, 'b', { type: 'draw', n: 1, force: true }, ctx));
   assert.match(P(st, 'b').lost, /biblioteca vacía/);
   assert.equal(st.over.winner, 'a');
 });
@@ -601,4 +601,16 @@ test('tierra que entra girada: no se endereza a mano ni da maná hasta tu paso d
   ok(apply(st, 'a', { type: 'tap', iid: land, tapped: true }, ctx));
   st.turn.n++;
   ok(apply(st, 'a', { type: 'tap', iid: land, tapped: false }, ctx));
+});
+
+test('robar a mano: solo en tu paso de robar; si no, forzándolo y con aviso', () => {
+  const st = setup(); // mantenimiento de Ana
+  const hand = st.zones.a.hand.length;
+  no(apply(st, 'a', { type: 'draw', n: 1 }, ctx), /Solo se roba en tu paso de robar/);
+  no(apply(st, 'b', { type: 'draw', n: 1 }, ctx), /No es tu turno/);
+  st.turn.phase = phaseIndex('draw');
+  ok(apply(st, 'a', { type: 'draw', n: 1 }, ctx));
+  assert.equal(st.zones.a.hand.length, hand + 1);
+  ok(apply(st, 'b', { type: 'draw', n: 1, force: true }, ctx));
+  assert.ok(warned(st, /Luis roba fuera de su paso de robar/));
 });

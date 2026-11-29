@@ -197,7 +197,7 @@ test('en solitario los disparos se resuelven solos', () => {
 test('robar a mano activa «whenever you draw a card»', () => {
   const st = setup();
   give(st, 'a', 'scribe');
-  ok(apply(st, 'a', { type: 'draw', n: 2 }, ctx));
+  ok(apply(st, 'a', { type: 'draw', n: 2, force: true }, ctx));
   passAll(st);
   assert.equal(P(st, 'a').life, 22);
 });
