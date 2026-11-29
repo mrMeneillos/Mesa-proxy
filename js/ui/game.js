@@ -493,6 +493,7 @@ SCREENS.game = {
     S.lastPrioState = `${v.stack.length}:${v.turn.prio}:${v.stack.at(-1)?.sid}`;
     S.lastPrio = v.v;
     setTableBackground(v);
+    notifyTriggers(v);
     const myTrig = (v.pendingTrig || []).find((t) => t.pid === v.me);
     if (myTrig && S.trigAsked !== myTrig.id && !S.sheets.length) {
       S.trigAsked = myTrig.id;
@@ -513,6 +514,23 @@ SCREENS.game = {
     keepAwake();
   },
 };
+
+// Cuando se cumple el disparo de una carta, todos lo ven en un aviso (y su dueño nota una vibración).
+// Al entrar en la partida no se repiten los de antes.
+function notifyTriggers(v) {
+  const log = v.log || [];
+  const last = log.length ? log[log.length - 1].i : 0;
+  if (S.trigSeenGame !== v.gid || S.trigSeen == null) {
+    S.trigSeenGame = v.gid;
+    S.trigSeen = last;
+    return;
+  }
+  const fresh = log.filter((e) => e.trig && e.i > S.trigSeen);
+  S.trigSeen = Math.max(S.trigSeen, last);
+  if (!fresh.length) return;
+  for (const e of fresh.slice(-3)) toast(e.m.replace(/^Disparo de /, ''), 'trig');
+  if (fresh.some((e) => e.trig === v.me)) navigator.vibrate?.([20, 30, 20]);
+}
 
 function overMsg(v) {
   const w = pl(v.over?.winner);

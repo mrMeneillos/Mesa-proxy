@@ -96,15 +96,15 @@ export function renderSheet(opts = {}) {
 export function toast(msg, kind = '') {
   const t = { id: Math.random(), msg, kind };
   S.toasts.push(t);
-  if (S.toasts.length > 2) S.toasts.shift();
+  if (S.toasts.length > 3) S.toasts.shift();
   renderToasts();
   setTimeout(() => {
     S.toasts = S.toasts.filter((x) => x !== t);
     renderToasts();
-  }, kind === 'err' ? 4000 : 2800);
+  }, kind === 'err' ? 4000 : kind === 'trig' ? 4500 : 2800);
 }
 function renderToasts() {
-  $('#toasts').innerHTML = S.toasts.map((t) => `<div class="toast ${t.kind}">${esc(t.msg)}</div>`).join('');
+  $('#toasts').innerHTML = S.toasts.map((t) => `<div class="toast ${t.kind}">${t.kind === 'trig' ? '<b>⚡ Disparo</b> ' : ''}${esc(t.msg)}</div>`).join('');
 }
 
 // ---------- diálogos (sustituyen a prompt/confirm) ----------

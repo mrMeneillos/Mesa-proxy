@@ -126,6 +126,8 @@ pages = {}
 def ctx_page(browser, name):
     ctx = browser.new_context(viewport={'width': 360, 'height': 780}, device_scale_factor=2, is_mobile=True, has_touch=True, locale='es-ES')
     ctx.add_init_script(f"localStorage.setItem('mtgprox.settings', JSON.stringify({json.dumps(dict(NET, name=name))}))")
+    # Guarda los avisos que van saliendo (duran unos segundos en pantalla)
+    ctx.add_init_script("""window.addEventListener('DOMContentLoaded', () => { window.__toasts = []; new MutationObserver(() => { document.querySelectorAll('#toasts .toast').forEach((t) => { if (!t.dataset.seen) { t.dataset.seen = 1; window.__toasts.push(t.textContent); } }); }).observe(document.getElementById('toasts'), { childList: true }); });""")
     ctx.route(lambda u: '.scryfall.' in u or 'fonts.g' in u or 'images.unsplash.com' in u, handle)
     p = ctx.new_page()
     p.on('console', lambda m: m.type == 'error' and 'Failed to load resource' not in m.text and errors.append(f'[{name}] {m.text}'))
@@ -746,6 +748,9 @@ def rules_game(host, X, Y, tag):
     assert 'graveyard' in zs and 'battlefield' not in zs, zs
     assert player(host, XN)['hand'] == hand_n - 1 + 2
     assert 'Se sacrifica (evocar)' in logs(host)
+    # El disparo de Mulldrifter («al entrar, roba dos») sale como aviso en los dos móviles
+    for p in (X, Y):
+        until(lambda: any(t.startswith('⚡ Disparo') and 'Mulldrifter' in t for t in p.evaluate('window.__toasts')), 6, f'aviso del disparo en el móvil de {p.name}')
 
     step('Retrospectiva y Goblin Electromancer (abarata)')
     untap_all(X)

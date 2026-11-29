@@ -42,6 +42,7 @@ const MOVABLE = new Set(['library', 'hand', 'battlefield', 'graveyard', 'exile',
 export function createGame({ settings, seats, getDef, rng, first: drawn = null }) {
   const st = {
     v: 1,
+    gid: Date.now().toString(36), // identifica la partida (para no repetir avisos de otra anterior)
     settings: { life: 20, autoDraw: true, smooth: true, mana: true, rules: true, ...settings },
     players: [],
     cards: {},
@@ -146,6 +147,7 @@ export function log(st, m, extra = {}) {
     return;
   }
   const e = { i: st.nid++, t: Date.now(), m, k: extra.k || '', by: extra.by || null };
+  if (extra.trig) e.trig = extra.trig; // disparo de una carta: los móviles lo notifican
   if (extra.merge) {
     e.merge = extra.merge;
     e.sum = extra.d;
@@ -967,7 +969,7 @@ function raise(st, ev, ctx) {
 function pushTrigger(st, q, t, a, ctx) {
   const b = bindFx(st, t, a, ctx);
   st.stack.push({ sid: 's' + st.nid++, kind: 'trigger', src: q.src, srcName: q.srcName, ctrl: q.ctrl, text: t.text, fx: b.fx, rest: b.rest, fxText: b.text, obj: q.obj, ...(a.force ? { forced: true } : {}) });
-  log(st, `Disparo de ${q.srcName}: ${b.text || short(t.text)}.`, { k: 'stack', by: q.ctrl });
+  log(st, `Disparo de ${q.srcName}: ${b.text || short(t.text)}.`, { k: 'stack', by: q.ctrl, trig: q.ctrl });
 }
 
 function flushTriggers(st, ctx) {
@@ -978,7 +980,7 @@ function flushTriggers(st, ctx) {
     const t = d && triggeredAbilities(d, q.face)[q.tidx];
     if (!t) continue;
     if (!t.fx.length) {
-      log(st, `Disparo de ${q.srcName} (${pname(st, q.ctrl)}): hazlo a mano — «${short(t.text)}»`, { k: 'warn' });
+      log(st, `Disparo de ${q.srcName} (${pname(st, q.ctrl)}): hazlo a mano — «${short(t.text)}»`, { k: 'warn', trig: q.ctrl });
       continue;
     }
     // Con objetivo, opcional, condicional, modal o con X: decide su dueño
@@ -988,7 +990,7 @@ function flushTriggers(st, ctx) {
         continue;
       }
       (st.pendingTrig ||= []).push({ id: 't' + st.nid++, pid: q.ctrl, src: q.src, def: q.def, face: q.face, srcName: q.srcName, tidx: q.tidx, obj: q.obj });
-      log(st, `Disparo de ${q.srcName}: ${pname(st, q.ctrl)} tiene que ${t.optional || t.cond ? 'decidir si lo usa' : 'elegir'}.`, { k: 'stack', by: q.ctrl });
+      log(st, `Disparo de ${q.srcName}: ${pname(st, q.ctrl)} tiene que ${t.optional || t.cond ? 'decidir si lo usa' : 'elegir'}.`, { k: 'stack', by: q.ctrl, trig: q.ctrl });
       continue;
     }
     pushTrigger(st, q, t, {}, ctx);
@@ -1373,6 +1375,7 @@ export function viewFor(st, pid) {
     turn: st.turn,
     combat: st.combat || null,
     pendingTrig: st.pendingTrig || [],
+    gid: st.gid,
     // Elecciones pendientes (regla de leyendas, descartarse): del descarte no se envía qué cartas hay
     pendingChoice: (st.pendingChoice || []).map((x) => (x.kind === 'discard' ? { id: x.id, kind: x.kind, pid: x.pid, n: x.n, max: x.max } : x)),
     log: st.log.slice(-120),
