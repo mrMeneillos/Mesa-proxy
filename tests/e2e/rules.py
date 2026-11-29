@@ -1,6 +1,6 @@
 """Prueba completa de las reglas en Chrome: partidas reales entre móviles conectados por WebRTC.
 
-1. A dos jugadores con «Aplicar las reglas»: prioridad, objetivos protegidos, guarda, responder con
+1. A dos jugadores con «Aplicar las reglas» (y 5: la misma partida jugando el invitado): prioridad, objetivos protegidos, guarda, responder con
    antimaleficio, estímulo, evocar, retrospectiva, convocar, excavar, afinidad, cartas que abaratan o
    encarecen, señores, equipar, auras, Pacifismo, bloqueos ilegales, niebla, regla de leyendas,
    Furnace of Rath, limpieza, fin de partida (vidas, veneno, biblioteca vacía) y devolver a la partida.
@@ -9,7 +9,7 @@
 4. Seis jugadores con mazos distintos: varias rondas, combate entre varios, prioridad entre seis,
    un jugador eliminado; todas las vistas coherentes y sin errores.
 
-Requiere el servidor PeerJS local y el servidor web (ver README). Uso: python3 tests/e2e/rules.py [1234]
+Requiere el servidor PeerJS local y el servidor web (ver README). Uso: python3 tests/e2e/rules.py [12345]
 """
 import json, os, re, sys, time
 from playwright.sync_api import sync_playwright
@@ -20,7 +20,7 @@ BASE = 'http://localhost:8080/'
 SHOTS = '/tmp/shots-rules'
 os.makedirs(SHOTS, exist_ok=True)
 NET = {'peerHost': '127.0.0.1', 'peerPort': '9000', 'peerPath': '/myapp', 'peerSecure': False}
-ONLY = sys.argv[1] if len(sys.argv) > 1 else '1234'
+ONLY = sys.argv[1] if len(sys.argv) > 1 else '12345'
 
 DECK_RU = """Deck
 4 Lightning Bolt
@@ -503,7 +503,8 @@ def join(p, code, deck_label=None, precon=False):
     p.fill('input[name=code]', code)
     if precon:
         p.wait_for_selector('select[name=deck] option[value^="precon:"]', state='attached', timeout=10000)
-        p.select_option('select[name=deck]', index=1)
+        first = p.eval_on_selector('select[name=deck] option[value^="precon:"]', 'o => o.value')
+        p.select_option('select[name=deck]', value=first)
         p.wait_for_function("document.querySelector('.deck-status')?.textContent.includes('guardado en tus mazos')", timeout=30000)
     elif deck_label:
         p.select_option('select[name=deck]', label=deck_label)
@@ -535,7 +536,7 @@ def leave(a, guests):
         p.goto(BASE)
 
 
-def import_deck(p, text):
+def import_deck(p, text, name=None):
     p.goto(BASE)
     btn(p, 'Mis mazos', exact=False)
     btn(p, 'Nuevo mazo', exact=False)
@@ -544,14 +545,473 @@ def import_deck(p, text):
     p.wait_for_selector('.check', timeout=15000)
     p.wait_for_function("!document.querySelector('[data-a=doImport]')?.disabled", timeout=20000)
     time.sleep(0.4)
+    if name:
+        p.fill('[data-ch=deckName]', name)
+        p.press('[data-ch=deckName]', 'Tab')
+        time.sleep(0.3)
     p.goto(BASE)
 
 
-def tap_until_changes(a, who, selector, key):
+def tap_until_changes(p, host, who, selector, key):
     """Pulsa un botón de la hoja de vidas/contadores y espera a que cambie el valor en el anfitrión (no se pierde ningún toque)."""
-    before = player(a, who)
-    a.locator(selector).first.click()
-    until(lambda: player(a, who)[key] != before[key] or player(a, who)['out'] != before['out'], 4, f'cambia {key} de {who}')
+    before = player(host, who)
+    p.locator(selector).first.click()
+    until(lambda: player(host, who)[key] != before[key] or player(host, who)['out'] != before['out'], 4, f'cambia {key} de {who}')
+
+
+def revive(host, X, Y, yid):
+    """Devolver a la partida a quien ha perdido: solo puede el anfitrión (aunque sea él quien ha perdido)."""
+    if host is X:
+        X.wait_for_selector('#sheet [data-a=revive]')
+        sheet_btn(X, 'Ha sido un error: devolver a la partida')
+    else:
+        # El invitado ve que ha perdido, pero no puede devolverlo
+        until(lambda: 'Ha perdido' in X.inner_text('#sheet'), 5, 'el invitado ve «Ha perdido»')
+        assert not X.locator('#sheet [data-a=revive]').count()
+        close_sheets(X)
+        close_sheets(host)
+        host.locator(f'.life[data-id="{yid}"]').click()
+        host.wait_for_selector('#sheet [data-a=revive]')
+        sheet_btn(host, 'Ha sido un error: devolver a la partida')
+    dialog(host, True)
+
+
+def rules_game(host, X, Y, tag):
+    """Partida de reglas: X juega (rojo-azul) y Y defiende (verde-blanco-negro). host: el móvil anfitrión."""
+    XN, YN = X.name, Y.name
+    make_active(host, XN, [X, Y])
+    xid, yid = pid_of(host, XN), pid_of(host, YN)
+    fetch(Y, [('Gladecover Scout', 'Al campo'), ('Paladin en-Vec', 'Al campo'), ('Tolarian Terror', 'Al campo'), ('Grizzly Bears', 'Al campo'), ('Grizzly Bears', 'Al campo'),
+              ('Giant Spider', 'Al campo'), ('Llanowar Elves', 'Al campo'), ('Forest', 'Al campo'), ('Forest', 'Al campo'), ('Plains', 'Al campo'),
+              ('Blossoming Defense', 'A la mano'), ('Fog', 'A la mano')])
+    fetch(X, [('Mountain', 'Al campo')] * 7 + [('Island', 'Al campo')] * 3 + [('Plains', 'Al campo')] * 2 + [('Forest', 'Al campo'), ('Reliquary Tower', 'Al campo')]
+          + [('Lightning Bolt', 'A la mano')] * 4 + [('Burst Lightning', 'A la mano')] * 2)
+    check_views(host, [X, Y])
+
+    step('Tierras: una por turno y solo en tu turno')
+    fetch(X, [('Mountain', 'A la mano'), ('Mountain', 'A la mano')])
+    fetch(Y, [('Forest', 'A la mano')])
+    assert 'cant' not in X.locator('.hcard:has(img[alt="Mountain"])').first.get_attribute('class')
+    hand_card(X, 'Mountain')
+    sheet_btn(X, 'Jugar tierra')
+    lands_played = lambda: host.evaluate('window.__mesa.S.room.game.players.reduce((n, p) => n + p.lands, 0)')
+    until(lambda: lands_played() == 1, 5, f'{XN} juega una tierra')
+    until(lambda: 'cant' in X.locator('.hcard:has(img[alt="Mountain"])').first.get_attribute('class'), 5, 'las tierras se apagan')
+    hand_card(X, 'Mountain')
+    sheet_btn(X, 'Jugar tierra')
+    t = dialog_text(X)
+    assert 'Ya has jugado tu tierra de este turno' in t and 'solo puedes jugar una tierra' in t, t
+    shot(X, f'{tag}00-tierras')
+    dialog(X, False)
+    assert 'cant' in Y.locator('.hcard:has(img[alt="Forest"])').first.get_attribute('class')
+    hand_card(Y, 'Forest')
+    sheet_btn(Y, 'Jugar tierra')
+    assert 'Solo puedes jugar tierras en tu turno' in dialog_text(Y)
+    dialog(Y, False)
+    assert lands_played() == 1
+
+    step('Prioridad: sin ella se pregunta y, si se fuerza, se avisa a todos')
+    cast_at(X, 'Lightning Bolt', YN)
+    until(lambda: Y.locator('.g-bar [data-a=passPrio]').count(), 8, f'{YN} recibe la prioridad')
+    hand_card(X, 'Lightning Bolt')
+    sheet_btn(X, 'Lanzar')
+    assert 'No tienes la prioridad' in dialog_text(X)
+    shot(X, f'{tag}01-prioridad')
+    dialog(X, True)
+    X.wait_for_selector('#sheet .fxl')
+    assert 'No tienes la prioridad' in X.inner_text('#sheet')
+    chip(X, YN).click()
+    sheet_btn(X, 'Lanzar')
+    until(lambda: G(host)['stack'] == 2, 6, 'dos rayos en la pila')
+    assert f'{XN} lanza Lightning Bolt sin tener la prioridad' in logs(host)
+    settle(host, [X, Y])
+    assert player(host, YN)['life'] == 14
+
+    step('Objetivos protegidos: antimaleficio, protección y guarda')
+    hand_card(X, 'Lightning Bolt')
+    sheet_btn(X, 'Lanzar')
+    X.wait_for_selector('#sheet .fxl')
+    g = chip(X, 'Gladecover Scout')
+    assert 'dim' in g.get_attribute('class') and 'antimaleficio' in g.inner_text(), g.inner_text()
+    pal = chip(X, 'Paladin en-Vec')
+    assert 'dim' in pal.get_attribute('class') and 'protección contra el rojo' in pal.inner_text(), pal.inner_text()
+    assert 'guarda' in chip(X, 'Tolarian Terror').inner_text()
+    shot(X, f'{tag}02-objetivos')
+    g.click()
+    sheet_btn(X, 'Lanzar')
+    assert 'tiene antimaleficio' in dialog_text(X)
+    shot(X, f'{tag}03-objetivo-protegido')
+    dialog(X, False)
+    tapped = lambda: len([c for c in cards(host, owner=xid, z='battlefield') if c['tapped']])
+    before = tapped()
+    chip(X, 'Tolarian Terror').click()
+    sheet_btn(X, 'Lanzar')
+    until(lambda: G(host)['stack'] == 1, 6, 'rayo a Tolarian Terror')
+    assert tapped() - before == 3, 'el rayo y la guarda {2} se pagan girando tres tierras'
+    settle(host, [X, Y])
+    assert cards(host, 'Tolarian Terror', z='battlefield')[0]['dmg'] == 3
+
+    step('Responder con antimaleficio: el hechizo no se resuelve')
+    hand_card(X, 'Burst Lightning')
+    sheet_btn(X, 'Lanzar')
+    X.wait_for_selector('#sheet [data-ch=payKick]')
+    shot(X, f'{tag}04-pago-estimulo')
+    sheet_btn(X, 'Seguir')
+    X.wait_for_selector('#sheet .fxl')
+    chip(X, 'Grizzly Bears').click()
+    sheet_btn(X, 'Lanzar')
+    until(lambda: Y.locator('.g-bar [data-a=respond]').count(), 8, f'{YN} puede responder')
+    btn(Y, 'Responder')
+    Y.locator('#sheet [data-a=respCast]:has(img[alt="Blossoming Defense"])').first.click()
+    Y.wait_for_selector('#sheet .fxl')
+    chip(Y, 'Grizzly Bears').click()
+    sheet_btn(Y, 'Lanzar')
+    settle(host, [X, Y])
+    assert 'Burst Lightning no se resuelve' in logs(host), logs(host)[-600:]
+    assert len(cards(host, 'Grizzly Bears', z='battlefield')) == 2
+    until(lambda: pt_badge(Y, 'Grizzly Bears') == '4/4', 5, f'Grizzly Bears 4/4 en el móvil de {YN}')
+
+    step('Estímulo: {4} más')
+    untap_all(X)
+    hand_card(X, 'Burst Lightning')
+    sheet_btn(X, 'Lanzar')
+    X.locator('#sheet [data-ch=payKick]').check()
+    time.sleep(0.2)
+    assert 'girando' in X.inner_text('#sheet .check')
+    sheet_btn(X, 'Seguir')
+    X.wait_for_selector('#sheet .fxl')
+    assert 'estímulo' in X.inner_text('#sheet')
+    chip(X, YN).click()
+    sheet_btn(X, 'Lanzar')
+    settle(host, [X, Y])
+    assert f'{XN} lanza Burst Lightning con estímulo {{4}}' in logs(host)
+    assert player(host, YN)['life'] == 12
+    assert 'If Burst Lightning was kicked' in logs(host)  # el «si se pagó el estímulo» se hace a mano
+
+    step('Evocar: entra, roba dos y se sacrifica')
+    untap_all(X)
+    fetch(X, [('Mulldrifter', 'A la mano')])
+    hand_n = player(host, XN)['hand']
+    hand_card(X, 'Mulldrifter')
+    sheet_btn(X, 'Lanzar')
+    X.locator('#sheet [data-ch=payEvoke]').check()
+    time.sleep(0.2)
+    shot(X, f'{tag}05-evocar')
+    sheet_btn(X, 'Seguir')
+    settle(host, [X, Y])
+    zs = [c['z'] for c in cards(host, 'Mulldrifter')]
+    assert 'graveyard' in zs and 'battlefield' not in zs, zs
+    assert player(host, XN)['hand'] == hand_n - 1 + 2
+    assert 'Se sacrifica (evocar)' in logs(host)
+
+    step('Retrospectiva y Goblin Electromancer (abarata)')
+    untap_all(X)
+    fetch(X, [('Think Twice', 'A la mano'), ('Goblin Electromancer', 'Al campo')])
+    hand_card(X, 'Think Twice')
+    sheet_btn(X, 'Lanzar')
+    X.wait_for_selector('#sheet .fxl')
+    assert 'Goblin Electromancer −1' in X.inner_text('#sheet'), X.inner_text('#sheet')
+    sheet_btn(X, 'Lanzar')
+    settle(host, [X, Y])
+    X.locator('[data-a=zone][data-z=graveyard]').first.click()
+    X.locator('#sheet .gcard:has(img[alt="Think Twice"])').first.click()
+    sheet_btn(X, 'Lanzar')
+    X.wait_for_selector('#sheet .fxl')
+    assert 'retrospectiva' in X.inner_text('#sheet')
+    shot(X, f'{tag}06-retrospectiva')
+    sheet_btn(X, 'Lanzar')
+    settle(host, [X, Y])
+    assert 'exile' in [c['z'] for c in cards(host, 'Think Twice')]
+
+    step('Convocar: dos criaturas pagan {R}{R}')
+    untap_all(X)
+    fetch(X, [('Stoke the Flames', 'A la mano'), ('Goblin Guide', 'Al campo'), ('Boggart Brute', 'Al campo')])
+    hand_card(X, 'Stoke the Flames')
+    sheet_btn(X, 'Lanzar')
+    X.wait_for_selector('#sheet [data-a=payConv]')
+    chip(X, 'Goblin Guide').click()
+    chip(X, 'Boggart Brute').click()
+    time.sleep(0.2)
+    assert 'convocando con Goblin Guide, Boggart Brute' in X.inner_text('#sheet .check'), X.inner_text('#sheet .check')
+    shot(X, f'{tag}07-convocar')
+    sheet_btn(X, 'Seguir')
+    X.wait_for_selector('#sheet .fxl')
+    chip(X, YN).click()
+    sheet_btn(X, 'Lanzar')
+    settle(host, [X, Y])
+    assert cards(host, 'Goblin Guide', z='battlefield')[0]['tapped'] and cards(host, 'Boggart Brute', z='battlefield')[0]['tapped']
+    assert player(host, YN)['life'] == 8
+
+    step('Excavar: el cementerio paga el genérico')
+    untap_all(X)
+    fetch(X, [('Treasure Cruise', 'A la mano')])
+    exiled = len(cards(host, z='exile', owner=xid))
+    hand_card(X, 'Treasure Cruise')
+    sheet_btn(X, 'Lanzar')
+    X.wait_for_selector('#sheet [data-a=payDelve]')
+    for i in range(X.locator('#sheet [data-a=payDelve]').count()):
+        X.locator('#sheet [data-a=payDelve]').nth(i).click()
+        time.sleep(0.08)
+    shot(X, f'{tag}08-excavar')
+    sheet_btn(X, 'Seguir')
+    X.wait_for_selector('#sheet .fxl')
+    sheet_btn(X, 'Lanzar')
+    settle(host, [X, Y])
+    assert len(cards(host, z='exile', owner=xid)) - exiled >= 4
+    assert 'excava' in logs(host)
+
+    step('Afinidad por los artefactos')
+    fetch(X, [('Ornithopter', 'Al campo'), ('Ornithopter', 'Al campo'), ('Sol Ring', 'Al campo'), ('Bonesplitter', 'Al campo'), ('Frogmite', 'A la mano')])
+    assert 'cant' not in X.locator('.hcard:has(img[alt="Frogmite"])').first.get_attribute('class')
+    hand_card(X, 'Frogmite')
+    sheet_btn(X, 'Lanzar')
+    settle(host, [X, Y])
+    assert 'afinidad −4' in logs(host)
+    assert cards(host, 'Frogmite', z='battlefield')
+
+    step('Thalia encarece; Electromancer abarata')
+    fetch(Y, [('Thalia, Guardian of Thraben', 'Al campo')])
+    untap_all(X)
+    hand_card(X, 'Lightning Bolt')
+    sheet_btn(X, 'Lanzar')
+    X.wait_for_selector('#sheet .fxl')
+    txt = X.inner_text('#sheet')
+    assert 'Thalia, Guardian of Thraben +1' in txt and 'Goblin Electromancer −1' in txt, txt
+    close_sheets(X)
+
+    step('Señores, Glorious Anthem, equipar y auras')
+    fetch(X, [('Goblin King', 'Al campo'), ('Krenko, Mob Boss', 'Al campo'), ('Rancor', 'A la mano'), ('Pacifism', 'A la mano'), ('Serra Angel', 'Al campo')])
+    until(lambda: pt_badge(X, 'Goblin Guide') == '3/3', 5, 'Goblin Guide 3/3 con Goblin King')
+    assert pt_badge(X, 'Boggart Brute') == '4/3'
+    fetch(Y, [('Glorious Anthem', 'Al campo')])
+    until(lambda: pt_badge(Y, 'Grizzly Bears', 1) == '3/3', 5, 'Grizzly Bears 3/3 con Glorious Anthem')
+    untap_all(X)
+    board_card(X, 'Bonesplitter')
+    X.locator('#sheet [data-a=gAct]').first.click()
+    X.wait_for_selector('#sheet .fxl')
+    chip(X, 'Goblin Guide').click()
+    sheet_btn(X, 'Activar')
+    settle(host, [X, Y])
+    assert cards(host, 'Bonesplitter', z='battlefield')[0]['attach'] == cards(host, 'Goblin Guide', z='battlefield')[0]['iid']
+    until(lambda: pt_badge(X, 'Goblin Guide') == '5/3', 5, 'Goblin Guide 5/3 equipada')
+    assert 'Goblin Guide' in X.locator('.board .cd:has(img[alt="Bonesplitter"]) .on').inner_text()
+    cast_at(X, 'Rancor', 'Krenko, Mob Boss')
+    settle(host, [X, Y])
+    assert cards(host, 'Rancor', owner=xid, z='battlefield')[0]['attach'] == cards(host, 'Krenko, Mob Boss', z='battlefield')[0]['iid']
+    until(lambda: pt_badge(X, 'Krenko, Mob Boss') == '6/4', 5, 'Krenko 6/4 (rey y Rancor)')
+    board_card(X, 'Krenko, Mob Boss')
+    det = X.inner_text('#sheet')
+    assert 'arrollar' in det and 'Rancor' in det, det
+    shot(X, f'{tag}09-krenko')
+    close_sheets(X)
+    cast_at(X, 'Pacifism', 'Giant Spider')
+    settle(host, [X, Y])
+    shot(X, f'{tag}10-mesa')
+
+    step('Combate: bloqueos ilegales (volar, amenaza, Pacifismo) y niebla')
+    untap_all(X)
+    goto_phase(X, 'Declarar atacantes')
+    for nm in ('Serra Angel', 'Boggart Brute', 'Goblin Guide'):
+        board_card(X, nm)
+        sheet_btn(X, 'Atacar')
+        time.sleep(0.25)
+    cast_at(Y, 'Fog')
+    settle(host, [X, Y])
+    btn(X, 'Ir a bloqueos ›')
+    Y.wait_for_selector('#sheet .att-h', timeout=8000)
+    bears_vs_angel = chip(Y, 'Grizzly Bears', 'Serra Angel').inner_text()
+    assert 'no puede' in bears_vs_angel and 'vuela' in bears_vs_angel, bears_vs_angel
+    assert 'no puede bloquear' in chip(Y, 'Giant Spider', 'Goblin Guide').inner_text()
+    shot(Y, f'{tag}11-bloqueos')
+    chip(Y, 'Grizzly Bears', 'Boggart Brute').click()
+    time.sleep(0.2)
+    assert 'amenaza' in Y.inner_text('#sheet')
+    sheet_btn(Y, 'Confirmar bloqueos')
+    assert 'amenaza' in dialog_text(Y)
+    shot(Y, f'{tag}12-bloqueo-ilegal')
+    dialog(Y, False)
+    chip(Y, 'Llanowar Elves', 'Boggart Brute').click()
+    chip(Y, 'Paladin en-Vec', 'Goblin Guide').click()
+    chip(Y, 'Gladecover Scout', 'Serra Angel').click()
+    sheet_btn(Y, 'Confirmar bloqueos')
+    assert 'vuela' in dialog_text(Y)
+    dialog(Y, True)
+    until(lambda: 'Daño' in phase_name(X), 8, 'daño de combate')
+    L = logs(host)
+    assert 'bloquea a Serra Angel con Gladecover Scout, que no puede: vuela' in L, L[-800:]
+    assert 'se previene todo (niebla)' in L
+    assert player(host, YN)['life'] == 8
+    assert len(cards(host, 'Grizzly Bears', z='battlefield')) == 2
+
+    step('Regla de leyendas: el Rancor de la que se va también se va')
+    goto_phase(X, 'Principal 2')
+    fetch(X, [('Krenko, Mob Boss', 'Al campo')])
+    until(lambda: X.locator('.g-bar [data-a=openChoice]').count() or X.locator('#sheet [data-a=chooseKeep]').count(), 6, 'elección de leyenda')
+    if not X.locator('#sheet [data-a=chooseKeep]').count():
+        X.locator('.g-bar [data-a=openChoice]').click()
+    assert 'Regla de leyendas' in X.inner_text('#sheet')
+    shot(X, f'{tag}13-leyendas')
+    X.locator('#sheet [data-a=chooseKeep]').nth(1).click()
+    until(lambda: len(cards(host, 'Krenko, Mob Boss', z='battlefield')) == 1, 6, 'una sola Krenko')
+    assert [c['z'] for c in cards(host, 'Rancor', owner=xid)] == ['graveyard']
+    assert 'Rancor va al cementerio' in logs(host)
+
+    step('Furnace of Rath dobla el daño')
+    fetch(X, [('Furnace of Rath', 'Al campo')])
+    untap_all(X)
+    cast_at(X, 'Lightning Bolt', YN)
+    settle(host, [X, Y])
+    assert player(host, YN)['life'] == 2
+
+    step(f'Limpieza: Reliquary Tower no obliga a descartarse; {YN} sí')
+    fetch(X, [('Mountain', 'A la mano')] * 3)
+    assert player(host, XN)['hand'] > 7
+    end_turn(host, X)
+    assert active_name(host) == YN
+    fetch(Y, [('Forest', 'A la mano')] * 3)
+    # Al principio del turno, «Jugar tierra» ofrece pasar a la fase principal y jugarla
+    assert phase_name(Y) == 'Mantenimiento'
+    hand_card(Y, 'Forest')
+    sheet_btn(Y, 'Jugar tierra')
+    assert 'Aún no estás en tu fase principal' in dialog_text(Y)
+    shot(Y, f'{tag}14a-ir-y-jugarla')
+    dialog(Y, True)
+    until(lambda: phase_name(Y) == 'Principal 1' and Y.evaluate('window.__mesa.S.room.view.players.find((p) => p.id === window.__mesa.S.room.view.me).lands') == 1, 6, f'{YN} en principal 1 con su tierra jugada')
+    btn(Y, 'Pasar turno')
+    Y.wait_for_selector('#sheet [data-a=chooseDiscard]', timeout=8000)
+    shot(Y, f'{tag}14-descarte')
+    if host is X:
+        # El invitado no decide: el anfitrión sigue sin esperar y se descarta solo de las últimas que robó
+        close_sheets(Y)
+        until(lambda: X.locator('.g-bar [data-a=forceChoice]').count(), 6, 'botón Seguir del anfitrión')
+        assert 'se descarte' in X.inner_text('.g-bar')
+        X.locator('.g-bar [data-a=forceChoice]').click()
+        dialog(X, True)
+    else:
+        # El que se descarta es el anfitrión: el invitado, que no juega este turno, solo espera
+        until(lambda: 'se descarte' in X.inner_text('.g-bar'), 6, f'{XN} espera el descarte')
+        assert not X.locator('.g-bar [data-a=forceChoice]').count()
+        discard(Y)
+    until(lambda: active_name(host) == XN, 6, f'turno de {XN}')
+    assert player(host, YN)['hand'] == 7
+    assert 'se descarta de' in logs(host)
+    check_views(host, [X, Y])
+    goto_phase(X, 'Principal 1')
+
+    step('Jugador con antimaleficio (Leyline of Sanctity)')
+    fetch(Y, [('Leyline of Sanctity', 'Al campo')])
+    fetch(X, [('Burst Lightning', 'A la mano'), ('Stoke the Flames', 'A la mano')])
+    hand_card(X, 'Burst Lightning')
+    sheet_btn(X, 'Lanzar')
+    sheet_btn(X, 'Seguir')  # hoja de pago (estímulo)
+    X.wait_for_selector('#sheet .fxl')
+    lc = chip(X, YN)
+    assert 'dim' in lc.get_attribute('class') and 'antimaleficio (Leyline of Sanctity)' in lc.inner_text(), lc.inner_text()
+    close_sheets(X)
+
+    step('Habilidad activada sin la prioridad: se pregunta')
+    hand_card(X, 'Stoke the Flames')
+    sheet_btn(X, 'Lanzar')
+    sheet_btn(X, 'Seguir')  # hoja de pago (convocar), sin convocar
+    X.wait_for_selector('#sheet .fxl')
+    chip(X, 'Llanowar Elves').click()
+    sheet_btn(X, 'Lanzar')
+    until(lambda: Y.locator('.g-bar [data-a=passPrio]').count(), 8, f'prioridad de {YN}')
+    board_card(X, 'Krenko, Mob Boss')
+    X.locator('#sheet [data-a=gAct]').first.click()
+    assert 'No tienes la prioridad' in dialog_text(X)
+    dialog(X, False)
+    close_sheets(X)
+    settle(host, [X, Y])
+    assert cards(host, 'Llanowar Elves', z='graveyard')
+
+    step('Anexar a mano: Bonesplitter pasa a Boggart Brute')
+    board_card(X, 'Bonesplitter')
+    sheet_btn(X, 'Anexar a otra…')
+    chip(X, 'Boggart Brute').click()
+    until(lambda: cards(host, 'Bonesplitter', z='battlefield')[0]['attach'] == cards(host, 'Boggart Brute', z='battlefield')[0]['iid'], 6, 'Bonesplitter en Boggart Brute')
+    assert 'anexa Bonesplitter a Boggart Brute' in logs(host)
+
+    step('Protección contra el rojo previene el daño de combate')
+    board_card(X, 'Furnace of Rath')  # sin Furnace, para que Krenko aguante el golpe del paladín
+    sheet_btn(X, 'Al cementerio')
+    goto_phase(X, 'Declarar atacantes')
+    board_card(X, 'Krenko, Mob Boss')
+    sheet_btn(X, 'Atacar')
+    time.sleep(0.3)
+    btn(X, 'Ir a bloqueos ›')
+    Y.wait_for_selector('#sheet .att-h', timeout=8000)
+    chip(Y, 'Paladin en-Vec', 'Krenko').click()
+    sheet_btn(Y, 'Confirmar bloqueos')
+    until(lambda: 'Daño' in phase_name(X), 8, 'daño')
+    assert cards(host, 'Paladin en-Vec', z='battlefield')[0]['dmg'] == 0
+    assert cards(host, 'Krenko, Mob Boss', z='battlefield')[0]['dmg'] == 3
+    assert 'Paladin en-Vec tiene protección contra el rojo' in logs(host), logs(host)[-500:]
+    end_turn(host, X)
+
+    step('Infectar en combate da veneno (con el +1/+1 del himno); Pacifismo no deja atacar (se avisa)')
+    fetch(Y, [('Plague Stinger', 'Al campo')])
+    goto_phase(Y, 'Declarar atacantes')
+    board_card(Y, 'Plague Stinger')
+    sheet_btn(Y, 'Atacar')
+    time.sleep(0.3)
+    board_card(Y, 'Giant Spider')
+    sheet_btn(Y, 'Atacar')
+    time.sleep(0.3)
+    assert 'Giant Spider no puede atacar' in logs(host)
+    board_card(Y, 'Giant Spider')
+    sheet_btn(Y, 'Retirar del ataque')
+    life_before = player(host, XN)['life']
+    btn(Y, 'Ir a bloqueos ›')
+    X.wait_for_selector('#sheet .att-h', timeout=8000)
+    sheet_btn(X, 'No bloquear: recibir el daño')
+    until(lambda: player(host, XN)['poison'] == 2, 8, f'{XN} con 2 de veneno (Plague Stinger 2/2 con Glorious Anthem)')
+    assert player(host, XN)['life'] == life_before
+    end_turn(host, Y)
+    check_views(host, [X, Y])
+
+    step('Fin de partida por vidas y devolver a la partida')
+    close_sheets(X)
+    X.locator(f'.life[data-id="{yid}"]').click()
+    X.locator('#sheet [data-a=pAdj][data-k=life][data-d="-5"]').click()
+    until(lambda: player(host, YN)['out'], 6, f'{YN} pierde')
+    assert '0 vidas' in player(host, YN)['lost'] or 'vidas' in player(host, YN)['lost']
+    until(lambda: '¡Has ganado la partida!' in X.inner_text('.over'), 6, f'banner de {XN}')
+    until(lambda: f'{XN} gana la partida' in Y.inner_text('.over'), 6, f'banner de {YN}')
+    shot(X, f'{tag}15-ganado')
+    shot(Y, f'{tag}15-perdido')
+    revive(host, X, Y, yid)
+    until(lambda: not player(host, YN)['out'] and not G(host)['over'], 6, f'{YN} vuelve')
+    assert player(host, YN)['life'] == 1
+    until(lambda: not Y.locator('.over').count(), 6, 'sin banner')
+
+    step('Fin de partida por veneno')
+    close_sheets(X)
+    X.locator(f'.life[data-id="{yid}"]').click()
+    for _ in range(10):
+        tap_until_changes(X, host, YN, '#sheet [data-a=pAdj][data-k=poison][data-d="1"]', 'poison')
+    until(lambda: player(host, YN)['out'], 6, f'{YN} pierde por veneno')
+    assert 'veneno' in player(host, YN)['lost']
+    revive(host, X, Y, yid)
+    until(lambda: not player(host, YN)['out'], 6, f'{YN} vuelve')
+    close_sheets(X)
+    close_sheets(host)
+
+    step('Fin de partida por robar con la biblioteca vacía')
+    Y.locator('.zone.lib').first.click()
+    sheet_btn(Y, 'Moler…')
+    Y.fill('#dialog input', '99')
+    dialog(Y, True)
+    until(lambda: player(host, YN)['lib'] == 0, 6, 'biblioteca vacía')
+    btn(Y, 'Robar')
+    until(lambda: player(host, YN)['out'], 6, f'{YN} pierde por robar')
+    assert 'biblioteca vacía' in player(host, YN)['lost']
+    assert G(host)['over']['winner'] == xid
+    until(lambda: 'gana la partida' in Y.inner_text('.over'), 6, f'{YN} ve que ha perdido')
+    assert 'Partida terminada' in Y.inner_text('.g-bar') and not Y.locator('.g-bar .btn').count()
+    shot(Y, f'{tag}16-biblioteca')
+
+
 
 
 def step(msg):
@@ -563,446 +1023,30 @@ with sync_playwright() as pw:
     browser = pw.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--disable-features=WebRtcHideLocalIpsWithMdns', '--no-sandbox'])
     a = ctx_page(browser, 'Ana')
     b = ctx_page(browser, 'Luis')
-    import_deck(a, DECK_RU)
+    import_deck(a, DECK_RU, 'Rojo-azul')
+    import_deck(a, DECK_GWB, 'Verde-blanco-negro')
     import_deck(a, DECK_CMD)
-    import_deck(b, DECK_GWB)
+    import_deck(b, DECK_GWB, 'Verde-blanco-negro')
+    import_deck(b, DECK_RU, 'Rojo-azul')
 
-    # ---------------------------------------------------------------- 1. A dos con reglas
+    # ---------------------------------------------------------------- 1. A dos con reglas (juega el anfitrión)
     if '1' in ONLY:
-        step('Partida 1: Ana (rojo-azul) contra Luis (verde-blanco-negro), con reglas')
-        code = create_room(a, 'Mazo nuevo (60)')
-        join(b, code, 'Mazo nuevo (60)')
+        step('Partida 1: Ana (anfitriona, rojo-azul) juega contra Luis (invitado, verde-blanco-negro), con reglas')
+        code = create_room(a, 'Rojo-azul (60)')
+        join(b, code, 'Verde-blanco-negro (60)')
         assert 'reglas aplicadas' in a.inner_text('main')
         start(a, [a, b])
-        make_active(a, 'Ana', [a, b])
-        ana, luis = pid_of(a, 'Ana'), pid_of(a, 'Luis')
-        fetch(b, [('Gladecover Scout', 'Al campo'), ('Paladin en-Vec', 'Al campo'), ('Tolarian Terror', 'Al campo'), ('Grizzly Bears', 'Al campo'), ('Grizzly Bears', 'Al campo'),
-                  ('Giant Spider', 'Al campo'), ('Llanowar Elves', 'Al campo'), ('Forest', 'Al campo'), ('Forest', 'Al campo'), ('Plains', 'Al campo'),
-                  ('Blossoming Defense', 'A la mano'), ('Fog', 'A la mano')])
-        fetch(a, [('Mountain', 'Al campo')] * 7 + [('Island', 'Al campo')] * 3 + [('Plains', 'Al campo')] * 2 + [('Forest', 'Al campo'), ('Reliquary Tower', 'Al campo')]
-              + [('Lightning Bolt', 'A la mano')] * 4 + [('Burst Lightning', 'A la mano')] * 2)
-        check_views(a, [b])
-
-        step('Tierras: una por turno y solo en tu turno')
-        fetch(a, [('Mountain', 'A la mano'), ('Mountain', 'A la mano')])
-        fetch(b, [('Forest', 'A la mano')])
-        assert 'cant' not in a.locator('.hcard:has(img[alt="Mountain"])').first.get_attribute('class')
-        hand_card(a, 'Mountain')
-        sheet_btn(a, 'Jugar tierra')
-        lands_played = lambda: a.evaluate('window.__mesa.S.room.game.players.reduce((n, p) => n + p.lands, 0)')
-        until(lambda: lands_played() == 1, 5, 'Ana juega una tierra')
-        until(lambda: 'cant' in a.locator('.hcard:has(img[alt="Mountain"])').first.get_attribute('class'), 5, 'las tierras se apagan')
-        hand_card(a, 'Mountain')
-        sheet_btn(a, 'Jugar tierra')
-        t = dialog_text(a)
-        assert 'Ya has jugado tu tierra de este turno' in t and 'solo puedes jugar una tierra' in t, t
-        shot(a, 'r00-tierras')
-        dialog(a, False)
-        assert 'cant' in b.locator('.hcard:has(img[alt="Forest"])').first.get_attribute('class')
-        hand_card(b, 'Forest')
-        sheet_btn(b, 'Jugar tierra')
-        assert 'Solo puedes jugar tierras en tu turno' in dialog_text(b)
-        dialog(b, False)
-        assert lands_played() == 1
-
-        step('Prioridad: sin ella se pregunta y, si se fuerza, se avisa a todos')
-        cast_at(a, 'Lightning Bolt', 'Luis')
-        until(lambda: b.locator('.g-bar [data-a=passPrio]').count(), 8, 'Luis recibe la prioridad')
-        hand_card(a, 'Lightning Bolt')
-        sheet_btn(a, 'Lanzar')
-        assert 'No tienes la prioridad' in dialog_text(a)
-        shot(a, 'r01-prioridad')
-        dialog(a, True)
-        a.wait_for_selector('#sheet .fxl')
-        assert 'No tienes la prioridad' in a.inner_text('#sheet')
-        chip(a, 'Luis').click()
-        sheet_btn(a, 'Lanzar')
-        until(lambda: G(a)['stack'] == 2, 6, 'dos rayos en la pila')
-        assert 'Ana lanza Lightning Bolt sin tener la prioridad' in logs(a)
-        settle(a, [a, b])
-        assert player(a, 'Luis')['life'] == 14
-
-        step('Objetivos protegidos: antimaleficio, protección y guarda')
-        hand_card(a, 'Lightning Bolt')
-        sheet_btn(a, 'Lanzar')
-        a.wait_for_selector('#sheet .fxl')
-        g = chip(a, 'Gladecover Scout')
-        assert 'dim' in g.get_attribute('class') and 'antimaleficio' in g.inner_text(), g.inner_text()
-        pal = chip(a, 'Paladin en-Vec')
-        assert 'dim' in pal.get_attribute('class') and 'protección contra el rojo' in pal.inner_text(), pal.inner_text()
-        assert 'guarda' in chip(a, 'Tolarian Terror').inner_text()
-        shot(a, 'r02-objetivos')
-        g.click()
-        sheet_btn(a, 'Lanzar')
-        assert 'tiene antimaleficio' in dialog_text(a)
-        shot(a, 'r03-objetivo-protegido')
-        dialog(a, False)
-        tapped = lambda: len([c for c in cards(a, owner=ana, z='battlefield') if c['tapped']])
-        before = tapped()
-        chip(a, 'Tolarian Terror').click()
-        sheet_btn(a, 'Lanzar')
-        until(lambda: G(a)['stack'] == 1, 6, 'rayo a Tolarian Terror')
-        assert tapped() - before == 3, 'el rayo y la guarda {2} se pagan girando tres tierras'
-        settle(a, [a, b])
-        assert cards(a, 'Tolarian Terror', z='battlefield')[0]['dmg'] == 3
-
-        step('Responder con antimaleficio: el hechizo no se resuelve')
-        hand_card(a, 'Burst Lightning')
-        sheet_btn(a, 'Lanzar')
-        a.wait_for_selector('#sheet [data-ch=payKick]')
-        shot(a, 'r04-pago-estimulo')
-        sheet_btn(a, 'Seguir')
-        a.wait_for_selector('#sheet .fxl')
-        chip(a, 'Grizzly Bears').click()
-        sheet_btn(a, 'Lanzar')
-        until(lambda: b.locator('.g-bar [data-a=respond]').count(), 8, 'Luis puede responder')
-        btn(b, 'Responder')
-        b.locator('#sheet [data-a=respCast]:has(img[alt="Blossoming Defense"])').first.click()
-        b.wait_for_selector('#sheet .fxl')
-        chip(b, 'Grizzly Bears').click()
-        sheet_btn(b, 'Lanzar')
-        settle(a, [a, b])
-        assert 'Burst Lightning no se resuelve' in logs(a), logs(a)[-600:]
-        assert len(cards(a, 'Grizzly Bears', z='battlefield')) == 2
-        until(lambda: pt_badge(b, 'Grizzly Bears') == '4/4', 5, 'Grizzly Bears 4/4 en el móvil de Luis')
-
-        step('Estímulo: {4} más')
-        untap_all(a)
-        hand_card(a, 'Burst Lightning')
-        sheet_btn(a, 'Lanzar')
-        a.locator('#sheet [data-ch=payKick]').check()
-        time.sleep(0.2)
-        assert 'girando' in a.inner_text('#sheet .check')
-        sheet_btn(a, 'Seguir')
-        a.wait_for_selector('#sheet .fxl')
-        assert 'estímulo' in a.inner_text('#sheet')
-        chip(a, 'Luis').click()
-        sheet_btn(a, 'Lanzar')
-        settle(a, [a, b])
-        assert 'Ana lanza Burst Lightning con estímulo {4}' in logs(a)
-        assert player(a, 'Luis')['life'] == 12
-        assert 'If Burst Lightning was kicked' in logs(a)  # el «si se pagó el estímulo» se hace a mano
-
-        step('Evocar: entra, roba dos y se sacrifica')
-        untap_all(a)
-        fetch(a, [('Mulldrifter', 'A la mano')])
-        hand_n = player(a, 'Ana')['hand']
-        hand_card(a, 'Mulldrifter')
-        sheet_btn(a, 'Lanzar')
-        a.locator('#sheet [data-ch=payEvoke]').check()
-        time.sleep(0.2)
-        shot(a, 'r05-evocar')
-        sheet_btn(a, 'Seguir')
-        settle(a, [a, b])
-        zs = [c['z'] for c in cards(a, 'Mulldrifter')]
-        assert 'graveyard' in zs and 'battlefield' not in zs, zs
-        assert player(a, 'Ana')['hand'] == hand_n - 1 + 2
-        assert 'Se sacrifica (evocar)' in logs(a)
-
-        step('Retrospectiva y Goblin Electromancer (abarata)')
-        untap_all(a)
-        fetch(a, [('Think Twice', 'A la mano'), ('Goblin Electromancer', 'Al campo')])
-        hand_card(a, 'Think Twice')
-        sheet_btn(a, 'Lanzar')
-        a.wait_for_selector('#sheet .fxl')
-        assert 'Goblin Electromancer −1' in a.inner_text('#sheet'), a.inner_text('#sheet')
-        sheet_btn(a, 'Lanzar')
-        settle(a, [a, b])
-        a.locator('[data-a=zone][data-z=graveyard]').first.click()
-        a.locator('#sheet .gcard:has(img[alt="Think Twice"])').first.click()
-        sheet_btn(a, 'Lanzar')
-        a.wait_for_selector('#sheet .fxl')
-        assert 'retrospectiva' in a.inner_text('#sheet')
-        shot(a, 'r06-retrospectiva')
-        sheet_btn(a, 'Lanzar')
-        settle(a, [a, b])
-        assert 'exile' in [c['z'] for c in cards(a, 'Think Twice')]
-
-        step('Convocar: dos criaturas pagan {R}{R}')
-        untap_all(a)
-        fetch(a, [('Stoke the Flames', 'A la mano'), ('Goblin Guide', 'Al campo'), ('Boggart Brute', 'Al campo')])
-        hand_card(a, 'Stoke the Flames')
-        sheet_btn(a, 'Lanzar')
-        a.wait_for_selector('#sheet [data-a=payConv]')
-        chip(a, 'Goblin Guide').click()
-        chip(a, 'Boggart Brute').click()
-        time.sleep(0.2)
-        assert 'convocando con Goblin Guide, Boggart Brute' in a.inner_text('#sheet .check'), a.inner_text('#sheet .check')
-        shot(a, 'r07-convocar')
-        sheet_btn(a, 'Seguir')
-        a.wait_for_selector('#sheet .fxl')
-        chip(a, 'Luis').click()
-        sheet_btn(a, 'Lanzar')
-        settle(a, [a, b])
-        assert cards(a, 'Goblin Guide', z='battlefield')[0]['tapped'] and cards(a, 'Boggart Brute', z='battlefield')[0]['tapped']
-        assert player(a, 'Luis')['life'] == 8
-
-        step('Excavar: el cementerio paga el genérico')
-        untap_all(a)
-        fetch(a, [('Treasure Cruise', 'A la mano')])
-        exiled = len(cards(a, z='exile', owner=ana))
-        hand_card(a, 'Treasure Cruise')
-        sheet_btn(a, 'Lanzar')
-        a.wait_for_selector('#sheet [data-a=payDelve]')
-        for i in range(a.locator('#sheet [data-a=payDelve]').count()):
-            a.locator('#sheet [data-a=payDelve]').nth(i).click()
-            time.sleep(0.08)
-        shot(a, 'r08-excavar')
-        sheet_btn(a, 'Seguir')
-        a.wait_for_selector('#sheet .fxl')
-        sheet_btn(a, 'Lanzar')
-        settle(a, [a, b])
-        assert len(cards(a, z='exile', owner=ana)) - exiled >= 4
-        assert 'excava' in logs(a)
-
-        step('Afinidad por los artefactos')
-        fetch(a, [('Ornithopter', 'Al campo'), ('Ornithopter', 'Al campo'), ('Sol Ring', 'Al campo'), ('Bonesplitter', 'Al campo'), ('Frogmite', 'A la mano')])
-        assert 'cant' not in a.locator('.hcard:has(img[alt="Frogmite"])').first.get_attribute('class')
-        hand_card(a, 'Frogmite')
-        sheet_btn(a, 'Lanzar')
-        settle(a, [a, b])
-        assert 'afinidad −4' in logs(a)
-        assert cards(a, 'Frogmite', z='battlefield')
-
-        step('Thalia encarece; Electromancer abarata')
-        fetch(b, [('Thalia, Guardian of Thraben', 'Al campo')])
-        untap_all(a)
-        hand_card(a, 'Lightning Bolt')
-        sheet_btn(a, 'Lanzar')
-        a.wait_for_selector('#sheet .fxl')
-        txt = a.inner_text('#sheet')
-        assert 'Thalia, Guardian of Thraben +1' in txt and 'Goblin Electromancer −1' in txt, txt
-        close_sheets(a)
-
-        step('Señores, Glorious Anthem, equipar y auras')
-        fetch(a, [('Goblin King', 'Al campo'), ('Krenko, Mob Boss', 'Al campo'), ('Rancor', 'A la mano'), ('Pacifism', 'A la mano'), ('Serra Angel', 'Al campo')])
-        until(lambda: pt_badge(a, 'Goblin Guide') == '3/3', 5, 'Goblin Guide 3/3 con Goblin King')
-        assert pt_badge(a, 'Boggart Brute') == '4/3'
-        fetch(b, [('Glorious Anthem', 'Al campo')])
-        until(lambda: pt_badge(b, 'Grizzly Bears', 1) == '3/3', 5, 'Grizzly Bears 3/3 con Glorious Anthem')
-        untap_all(a)
-        board_card(a, 'Bonesplitter')
-        a.locator('#sheet [data-a=gAct]').first.click()
-        a.wait_for_selector('#sheet .fxl')
-        chip(a, 'Goblin Guide').click()
-        sheet_btn(a, 'Activar')
-        settle(a, [a, b])
-        assert cards(a, 'Bonesplitter', z='battlefield')[0]['attach'] == cards(a, 'Goblin Guide', z='battlefield')[0]['iid']
-        until(lambda: pt_badge(a, 'Goblin Guide') == '5/3', 5, 'Goblin Guide 5/3 equipada')
-        assert 'Goblin Guide' in a.locator('.board .cd:has(img[alt="Bonesplitter"]) .on').inner_text()
-        cast_at(a, 'Rancor', 'Krenko, Mob Boss')
-        settle(a, [a, b])
-        assert cards(a, 'Rancor', owner=ana, z='battlefield')[0]['attach'] == cards(a, 'Krenko, Mob Boss', z='battlefield')[0]['iid']
-        until(lambda: pt_badge(a, 'Krenko, Mob Boss') == '6/4', 5, 'Krenko 6/4 (rey y Rancor)')
-        board_card(a, 'Krenko, Mob Boss')
-        det = a.inner_text('#sheet')
-        assert 'arrollar' in det and 'Rancor' in det, det
-        shot(a, 'r09-krenko')
-        close_sheets(a)
-        cast_at(a, 'Pacifism', 'Giant Spider')
-        settle(a, [a, b])
-        shot(a, 'r10-mesa')
-
-        step('Combate: bloqueos ilegales (volar, amenaza, Pacifismo) y niebla')
-        untap_all(a)
-        goto_phase(a, 'Declarar atacantes')
-        for nm in ('Serra Angel', 'Boggart Brute', 'Goblin Guide'):
-            board_card(a, nm)
-            sheet_btn(a, 'Atacar')
-            time.sleep(0.25)
-        cast_at(b, 'Fog')
-        settle(a, [a, b])
-        btn(a, 'Ir a bloqueos ›')
-        b.wait_for_selector('#sheet .att-h', timeout=8000)
-        bears_vs_angel = chip(b, 'Grizzly Bears', 'Serra Angel').inner_text()
-        assert 'no puede' in bears_vs_angel and 'vuela' in bears_vs_angel, bears_vs_angel
-        assert 'no puede bloquear' in chip(b, 'Giant Spider', 'Goblin Guide').inner_text()
-        shot(b, 'r11-bloqueos')
-        chip(b, 'Grizzly Bears', 'Boggart Brute').click()
-        time.sleep(0.2)
-        assert 'amenaza' in b.inner_text('#sheet')
-        sheet_btn(b, 'Confirmar bloqueos')
-        assert 'amenaza' in dialog_text(b)
-        shot(b, 'r12-bloqueo-ilegal')
-        dialog(b, False)
-        chip(b, 'Llanowar Elves', 'Boggart Brute').click()
-        chip(b, 'Paladin en-Vec', 'Goblin Guide').click()
-        chip(b, 'Gladecover Scout', 'Serra Angel').click()
-        sheet_btn(b, 'Confirmar bloqueos')
-        assert 'vuela' in dialog_text(b)
-        dialog(b, True)
-        until(lambda: 'Daño' in phase_name(a), 8, 'daño de combate')
-        L = logs(a)
-        assert 'bloquea a Serra Angel con Gladecover Scout, que no puede: vuela' in L, L[-800:]
-        assert 'se previene todo (niebla)' in L
-        assert player(a, 'Luis')['life'] == 8
-        assert len(cards(a, 'Grizzly Bears', z='battlefield')) == 2
-
-        step('Regla de leyendas: el Rancor de la que se va también se va')
-        goto_phase(a, 'Principal 2')
-        fetch(a, [('Krenko, Mob Boss', 'Al campo')])
-        until(lambda: a.locator('.g-bar [data-a=openChoice]').count() or a.locator('#sheet [data-a=chooseKeep]').count(), 6, 'elección de leyenda')
-        if not a.locator('#sheet [data-a=chooseKeep]').count():
-            a.locator('.g-bar [data-a=openChoice]').click()
-        assert 'Regla de leyendas' in a.inner_text('#sheet')
-        shot(a, 'r13-leyendas')
-        a.locator('#sheet [data-a=chooseKeep]').nth(1).click()
-        until(lambda: len(cards(a, 'Krenko, Mob Boss', z='battlefield')) == 1, 6, 'una sola Krenko')
-        assert [c['z'] for c in cards(a, 'Rancor', owner=ana)] == ['graveyard']
-        assert 'Rancor va al cementerio' in logs(a)
-
-        step('Furnace of Rath dobla el daño')
-        fetch(a, [('Furnace of Rath', 'Al campo')])
-        untap_all(a)
-        cast_at(a, 'Lightning Bolt', 'Luis')
-        settle(a, [a, b])
-        assert player(a, 'Luis')['life'] == 2
-
-        step('Limpieza: Reliquary Tower no obliga a descartarse; Luis sí')
-        fetch(a, [('Mountain', 'A la mano')] * 3)
-        assert player(a, 'Ana')['hand'] > 7
-        end_turn(a, a)
-        assert active_name(a) == 'Luis'
-        fetch(b, [('Forest', 'A la mano')] * 3)
-        # Al principio del turno, «Jugar tierra» ofrece pasar a la fase principal y jugarla
-        assert phase_name(b) == 'Mantenimiento'
-        hand_card(b, 'Forest')
-        sheet_btn(b, 'Jugar tierra')
-        assert 'Aún no estás en tu fase principal' in dialog_text(b)
-        shot(b, 'r14a-ir-y-jugarla')
-        dialog(b, True)
-        until(lambda: phase_name(b) == 'Principal 1' and b.evaluate('window.__mesa.S.room.view.players.find((p) => p.id === window.__mesa.S.room.view.me).lands') == 1, 6, 'Luis en principal 1 con su tierra jugada')
-        btn(b, 'Pasar turno')
-        b.wait_for_selector('#sheet [data-a=chooseDiscard]', timeout=8000)
-        shot(b, 'r14-descarte')
-        # Luis no decide: el anfitrión sigue sin esperar y se descarta solo de las últimas que robó
-        close_sheets(b)
-        until(lambda: a.locator('.g-bar [data-a=forceChoice]').count(), 6, 'botón Seguir del anfitrión')
-        assert 'se descarte' in a.inner_text('.g-bar')
-        a.locator('.g-bar [data-a=forceChoice]').click()
-        dialog(a, True)
-        until(lambda: active_name(a) == 'Ana', 6, 'turno de Ana')
-        assert player(a, 'Luis')['hand'] == 7
-        assert 'se descarta de' in logs(a)
-        check_views(a, [b])
-        goto_phase(a, 'Principal 1')
-
-        step('Jugador con antimaleficio (Leyline of Sanctity)')
-        fetch(b, [('Leyline of Sanctity', 'Al campo')])
-        fetch(a, [('Burst Lightning', 'A la mano'), ('Stoke the Flames', 'A la mano')])
-        hand_card(a, 'Burst Lightning')
-        sheet_btn(a, 'Lanzar')
-        sheet_btn(a, 'Seguir')  # hoja de pago (estímulo)
-        a.wait_for_selector('#sheet .fxl')
-        lc = chip(a, 'Luis')
-        assert 'dim' in lc.get_attribute('class') and 'antimaleficio (Leyline of Sanctity)' in lc.inner_text(), lc.inner_text()
-        close_sheets(a)
-
-        step('Habilidad activada sin la prioridad: se pregunta')
-        hand_card(a, 'Stoke the Flames')
-        sheet_btn(a, 'Lanzar')
-        sheet_btn(a, 'Seguir')  # hoja de pago (convocar), sin convocar
-        a.wait_for_selector('#sheet .fxl')
-        chip(a, 'Llanowar Elves').click()
-        sheet_btn(a, 'Lanzar')
-        until(lambda: b.locator('.g-bar [data-a=passPrio]').count(), 8, 'prioridad de Luis')
-        board_card(a, 'Krenko, Mob Boss')
-        a.locator('#sheet [data-a=gAct]').first.click()
-        assert 'No tienes la prioridad' in dialog_text(a)
-        dialog(a, False)
-        close_sheets(a)
-        settle(a, [a, b])
-        assert cards(a, 'Llanowar Elves', z='graveyard')
-
-        step('Anexar a mano: Bonesplitter pasa a Boggart Brute')
-        board_card(a, 'Bonesplitter')
-        sheet_btn(a, 'Anexar a otra…')
-        chip(a, 'Boggart Brute').click()
-        until(lambda: cards(a, 'Bonesplitter', z='battlefield')[0]['attach'] == cards(a, 'Boggart Brute', z='battlefield')[0]['iid'], 6, 'Bonesplitter en Boggart Brute')
-        assert 'anexa Bonesplitter a Boggart Brute' in logs(a)
-
-        step('Protección contra el rojo previene el daño de combate')
-        board_card(a, 'Furnace of Rath')  # sin Furnace, para que Krenko aguante el golpe del paladín
-        sheet_btn(a, 'Al cementerio')
-        goto_phase(a, 'Declarar atacantes')
-        board_card(a, 'Krenko, Mob Boss')
-        sheet_btn(a, 'Atacar')
-        time.sleep(0.3)
-        btn(a, 'Ir a bloqueos ›')
-        b.wait_for_selector('#sheet .att-h', timeout=8000)
-        chip(b, 'Paladin en-Vec', 'Krenko').click()
-        sheet_btn(b, 'Confirmar bloqueos')
-        until(lambda: 'Daño' in phase_name(a), 8, 'daño')
-        assert cards(a, 'Paladin en-Vec', z='battlefield')[0]['dmg'] == 0
-        assert cards(a, 'Krenko, Mob Boss', z='battlefield')[0]['dmg'] == 3
-        assert 'Paladin en-Vec tiene protección contra el rojo' in logs(a), logs(a)[-500:]
-        end_turn(a, a)
-
-        step('Infectar en combate da veneno (con el +1/+1 del himno); Pacifismo no deja atacar (se avisa)')
-        fetch(b, [('Plague Stinger', 'Al campo')])
-        goto_phase(b, 'Declarar atacantes')
-        board_card(b, 'Plague Stinger')
-        sheet_btn(b, 'Atacar')
-        time.sleep(0.3)
-        board_card(b, 'Giant Spider')
-        sheet_btn(b, 'Atacar')
-        time.sleep(0.3)
-        assert 'Giant Spider no puede atacar' in logs(a)
-        board_card(b, 'Giant Spider')
-        sheet_btn(b, 'Retirar del ataque')
-        life_before = player(a, 'Ana')['life']
-        btn(b, 'Ir a bloqueos ›')
-        a.wait_for_selector('#sheet .att-h', timeout=8000)
-        sheet_btn(a, 'No bloquear: recibir el daño')
-        until(lambda: player(a, 'Ana')['poison'] == 2, 8, 'Ana con 2 de veneno (Plague Stinger 2/2 con Glorious Anthem)')
-        assert player(a, 'Ana')['life'] == life_before
-        end_turn(a, b)
-        check_views(a, [b])
-
-        step('Fin de partida por vidas y devolver a la partida')
-        close_sheets(a)
-        a.locator(f'.pchip:has-text("Luis") .life').click()
-        a.locator('#sheet [data-a=pAdj][data-k=life][data-d="-5"]').click()
-        until(lambda: player(a, 'Luis')['out'], 6, 'Luis pierde')
-        assert '0 vidas' in player(a, 'Luis')['lost'] or 'vidas' in player(a, 'Luis')['lost']
-        until(lambda: '¡Has ganado la partida!' in a.inner_text('.over'), 6, 'banner de Ana')
-        until(lambda: 'Ana gana la partida' in b.inner_text('.over'), 6, 'banner de Luis')
-        shot(a, 'r15-ganado')
-        shot(b, 'r15-perdido')
-        a.wait_for_selector('#sheet [data-a=revive]')
-        sheet_btn(a, 'Ha sido un error: devolver a la partida')
-        dialog(a, True)
-        until(lambda: not player(a, 'Luis')['out'] and not G(a)['over'], 6, 'Luis vuelve')
-        assert player(a, 'Luis')['life'] == 1
-        until(lambda: not b.locator('.over').count(), 6, 'sin banner')
-
-        step('Fin de partida por veneno')
-        close_sheets(a)
-        a.locator('.pchip:has-text("Luis") .life').click()
-        for _ in range(10):
-            tap_until_changes(a, 'Luis', '#sheet [data-a=pAdj][data-k=poison][data-d="1"]', 'poison')
-        until(lambda: player(a, 'Luis')['out'], 6, 'Luis pierde por veneno')
-        assert 'veneno' in player(a, 'Luis')['lost']
-        sheet_btn(a, 'Ha sido un error: devolver a la partida')
-        dialog(a, True)
-        until(lambda: not player(a, 'Luis')['out'], 6, 'Luis vuelve')
-        close_sheets(a)
-
-        step('Fin de partida por robar con la biblioteca vacía')
-        b.locator('.zone.lib').first.click()
-        sheet_btn(b, 'Moler…')
-        b.fill('#dialog input', '99')
-        dialog(b, True)
-        until(lambda: player(a, 'Luis')['lib'] == 0, 6, 'biblioteca vacía')
-        btn(b, 'Robar')
-        until(lambda: player(a, 'Luis')['out'], 6, 'Luis pierde por robar')
-        assert 'biblioteca vacía' in player(a, 'Luis')['lost']
-        assert G(a)['over']['winner'] == ana
-        until(lambda: 'gana la partida' in b.inner_text('.over'), 6, 'Luis ve que ha perdido')
-        assert 'Partida terminada' in b.inner_text('.g-bar') and not b.locator('.g-bar .btn').count()
-        shot(b, 'r16-biblioteca')
+        rules_game(a, a, b, 'r')
         leave(a, [b])
 
+    # ---------------------------------------------------------------- 5. Lo mismo, jugando el invitado
+    if '5' in ONLY:
+        step('Partida 5: los papeles al revés: Luis (invitado, rojo-azul) juega contra Ana (anfitriona)')
+        code = create_room(a, 'Verde-blanco-negro (60)')
+        join(b, code, 'Rojo-azul (60)')
+        start(a, [a, b])
+        rules_game(a, b, a, 'g')
+        leave(a, [b])
     # ---------------------------------------------------------------- 2. Commander
     if '2' in ONLY:
         step('Partida 2: Commander, Ana (Krenko) contra Luis (precon)')
@@ -1029,7 +1073,7 @@ with sync_playwright() as pw:
         close_sheets(a)
         a.locator('.pchip:has-text("Luis") .life').click()
         for _ in range(18):
-            tap_until_changes(a, 'Luis', '#sheet [data-a=cmdAdj][data-d="1"]', 'life')
+            tap_until_changes(a, a, 'Luis', '#sheet [data-a=cmdAdj][data-d="1"]', 'life')
         until(lambda: player(a, 'Luis')['out'], 6, 'Luis pierde por daño de comandante')
         assert 'comandante' in player(a, 'Luis')['lost'] and player(a, 'Luis')['life'] == 19
         shot(a, 'r17-comandante')
@@ -1038,8 +1082,8 @@ with sync_playwright() as pw:
     # ---------------------------------------------------------------- 3. Reglas desactivadas
     if '3' in ONLY:
         step('Partida 3: sin «Aplicar las reglas»: todo se avisa y se deja hacer')
-        code = create_room(a, 'Mazo nuevo (60)', rules=False)
-        join(b, code, 'Mazo nuevo (60)')
+        code = create_room(a, 'Rojo-azul (60)', rules=False)
+        join(b, code, 'Verde-blanco-negro (60)')
         assert 'reglas solo avisadas' in a.inner_text('main')
         start(a, [a, b])
         make_active(a, 'Ana', [a, b])
@@ -1070,7 +1114,7 @@ with sync_playwright() as pw:
         close_sheets(a)
         a.locator('.pchip:has-text("Luis") .life').click()
         for _ in range(4):
-            tap_until_changes(a, 'Luis', '#sheet [data-a=pAdj][data-k=life][data-d="-5"]', 'life')
+            tap_until_changes(a, a, 'Luis', '#sheet [data-a=pAdj][data-k=life][data-d="-5"]', 'life')
         until(lambda: player(a, 'Luis')['life'] <= 0, 6, 'Luis a 0')
         time.sleep(0.4)
         assert not player(a, 'Luis')['out']
@@ -1086,8 +1130,8 @@ with sync_playwright() as pw:
             import_deck(p, deck)
             others.append(p)
         iker = ctx_page(browser, 'Iker')
-        code = create_room(a, 'Mazo nuevo (60)')
-        join(b, code, 'Mazo nuevo (60)')
+        code = create_room(a, 'Rojo-azul (60)')
+        join(b, code, 'Verde-blanco-negro (60)')
         for p in others:
             join(p, code, 'Mazo nuevo (60)')
         join(iker, code, precon=True)
