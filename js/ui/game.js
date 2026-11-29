@@ -202,7 +202,9 @@ function barHtml() {
   // Elecciones de las reglas (leyendas, descartarse en la limpieza): van antes que nada
   const choices = v.pendingChoice || [];
   const myCh = choices.find((x) => x.pid === v.me);
-  if (myCh) return `<button class="btn primary grow" data-a="openChoice">${myCh.kind === 'discard' ? `Descartarte ${myCh.n === 1 ? 'una carta' : `${myCh.n} cartas`}` : `Elegir con qué ${esc(myCh.name)} te quedas`}</button>`;
+  if (myCh) return `<button class="btn primary grow" data-a="openChoice">${myCh.kind === 'discard' ? `Descartarte ${myCh.n === 1 ? 'una carta' : `${myCh.n} cartas`}` : myCh.kind === 'counter' ? `¿Contrarrestar ${esc(myCh.name)}?` : `Elegir con qué ${esc(myCh.name)} te quedas`}</button>`;
+  const otherCounter = choices.find((x) => x.kind === 'counter');
+  if (otherCounter) return `<span class="bar-msg">Esperando a que ${esc(pl(otherCounter.pid)?.name || '')} decida si contrarresta ${esc(otherCounter.name)}…</span>${myTurn || R().isHost ? '<button class="btn" data-a="forceChoice">Seguir</button>' : ''}`;
   if (v.stack.length && v.turn.prio === v.me)
     return `<button class="btn" data-a="respond">Responder</button><button class="btn primary grow" data-a="passPrio">Pasar prioridad</button>`;
   if (v.stack.length) return `<button class="btn" data-a="gDraw">Robar</button><span class="bar-msg">Esperando a ${esc(pl(v.turn.prio)?.name || '—')}…</span>`;
@@ -1552,19 +1554,23 @@ A.openChoice = () => {
   if (ch) openSheet('choice', { id: ch.id, sel: [] });
 };
 A.forceChoice = async () => {
-  if (await confirmDlg('¿Seguir sin esperar?', 'Úsalo si el otro jugador no responde: se queda la última leyenda que entró o se descarta de las últimas cartas que robó.')) act({ type: 'settle' });
+  if (await confirmDlg('¿Seguir sin esperar?', 'Úsalo si el otro jugador no responde: se queda la última leyenda que entró, se descarta de las últimas cartas que robó o se contrarresta lo que estaba pendiente.')) act({ type: 'settle' });
 };
 SHEETS.choice = {
   title(sh) {
     const ch = (V()?.pendingChoice || []).find((x) => x.id === sh.id);
     if (!ch) return 'Elección';
-    return ch.kind === 'discard' ? `Descártate ${ch.n === 1 ? 'una carta' : `${ch.n} cartas`}` : 'Regla de leyendas';
+    return ch.kind === 'discard' ? `Descártate ${ch.n === 1 ? 'una carta' : `${ch.n} cartas`}` : ch.kind === 'counter' ? '¿Contrarrestar?' : 'Regla de leyendas';
   },
   wide: true,
   html(sh) {
     const v = V();
     const ch = (v.pendingChoice || []).find((x) => x.id === sh.id);
     if (!ch) return '<p class="empty">Ya está hecho.</p>';
+    if (ch.kind === 'counter')
+      return `<p>Se va a resolver <b>${esc(ch.src)}</b>. ¿Contrarrestas <b>${esc(ch.name)}</b>?</p>
+        <p class="hint">Si dices que no, ${esc(ch.src)} se resuelve sin contrarrestar (y hace lo demás que diga).</p>
+        <div class="actions grid2">${B('No, dejarlo', 'chooseCounter', { y: 0 })}${B('Sí, contrarrestar', 'chooseCounter', { y: 1 }, 'primary')}</div>`;
     if (ch.kind === 'legend')
       return `<p class="hint">Controlas varios permanentes legendarios llamados <b>${esc(ch.name)}</b>. Elige con cuál te quedas: los demás van al cementerio.</p>
         <div class="grid">${ch.iids.map((i) => (v.cards[i] ? `<button class="gcard" data-a="chooseKeep" data-i="${esc(i)}">${cardFace(v.cards[i])}<span>Quedármela</span></button>` : '')).join('')}</div>`;
@@ -1575,6 +1581,7 @@ SHEETS.choice = {
   },
 };
 A.chooseKeep = (ds) => doClose({ type: 'choose', id: topSheet().id, keep: ds.i });
+A.chooseCounter = (ds) => doClose({ type: 'choose', id: topSheet().id, yes: ds.y === '1' });
 A.chooseSel = (ds) => {
   const sh = topSheet();
   const ch = (V()?.pendingChoice || []).find((x) => x.id === sh.id);

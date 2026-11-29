@@ -538,7 +538,22 @@ function afterStackAdd(st, pid, ctx) {
   giveNext(st, pid, ctx);
 }
 
+// Antes de resolverse algo que contrarresta (Counterspell, «counter target activated ability»...), su
+// dueño confirma si lo hace: puede que ya no le interese. Mientras decide, la pila espera.
+function askCounter(st, it, ctx) {
+  const e = it.fx?.find((x) => x.t === 'counter' && !x.unless && x.ref?.s);
+  if (!e || !st.stack.some((x) => x.sid === e.ref.s) || !isConnected(ctx, it.ctrl)) return false;
+  if ((st.pendingChoice || []).some((x) => x.kind === 'counter' && x.sid === it.sid)) return true;
+  const src = it.kind === 'spell' && st.cards[it.iid] ? nameFor(st, st.cards[it.iid], ctx) : it.srcName || 'la habilidad';
+  const name = refName(st, e.ref, ctx);
+  (st.pendingChoice ||= []).push({ id: 'h' + st.nid++, kind: 'counter', pid: it.ctrl, sid: it.sid, name, src });
+  log(st, `Se va a resolver ${src}: ${pname(st, it.ctrl)} decide si contrarresta ${name}.`, { k: 'stack', by: it.ctrl });
+  return true;
+}
+
 function resolveTop(st, ctx) {
+  const top = st.stack[st.stack.length - 1];
+  if (top && top.counterOk === undefined && askCounter(st, top, ctx)) return;
   const it = st.stack.pop();
   if (!it) return;
   if (it.kind === 'spell') {
@@ -845,9 +860,20 @@ function cleanupHand(st, ctx) {
 // entró y se descarta las últimas cartas que robó.
 function autoChoice(st, ch, ctx) {
   st.pendingChoice = (st.pendingChoice || []).filter((x) => x !== ch);
+  if (ch.kind === 'counter') return counterDecided(st, ch, true, ctx); // si no decide, se contrarresta
   if (ch.kind === 'legend') return keepLegend(st, ch.pid, ch.iids, ch.iids[ch.iids.length - 1], ctx);
   const hand = st.zones[ch.pid].hand;
   discard(st, player(st, ch.pid), hand.slice(-ch.n), ctx);
+}
+
+function counterDecided(st, ch, yes, ctx) {
+  const it = st.stack.find((x) => x.sid === ch.sid);
+  if (!it) return;
+  it.counterOk = !!yes;
+  if (!yes) log(st, `${pname(st, ch.pid)} decide no contrarrestar ${ch.name}.`, { k: 'stack', by: ch.pid });
+  if (st.stack[st.stack.length - 1] === it) {
+    resolveTop(st, ctx);
+  }
 }
 
 function discard(st, P, iids, ctx) {
@@ -1142,6 +1168,10 @@ function applyFx(st, it, ctx, from = 0) {
       }
       case 'counter': {
         const nm = refName(st, e.ref, ctx);
+        if (it.counterOk === false) {
+          say(`no contrarresta ${nm} (${P.name} ha decidido no hacerlo)`);
+          break;
+        }
         if (e.unless) {
           warn(`si su controlador no paga ${e.unless}, retirad ${nm} de la pila (tócalo en la pila).`);
           break;
@@ -1715,6 +1745,11 @@ const ACTIONS = {
     if (!st.stack.length) return err('La pila está vacía');
     if (!ctx.isHost(P.id) && isConnected(ctx, st.turn.prio)) return err('Solo el anfitrión puede forzar la resolución');
     log(st, `${P.name} fuerza la resolución.`, { k: 'stack', by: P.id });
+    // Si alguien tenía que decidir si contrarresta, se contrarresta
+    const top = st.stack[st.stack.length - 1];
+    const ch = (st.pendingChoice || []).find((x) => x.kind === 'counter' && x.sid === top.sid);
+    if (ch) st.pendingChoice = st.pendingChoice.filter((x) => x !== ch);
+    if (top.counterOk === undefined) top.counterOk = true;
     resolveTop(st, ctx);
   },
 
@@ -2100,6 +2135,10 @@ const ACTIONS = {
     const ch = (st.pendingChoice || []).find((x) => x.id === a.id);
     if (!ch) return err('Esa elección ya no está pendiente');
     if (ch.pid !== P.id) return err('Esa elección es de otro jugador');
+    if (ch.kind === 'counter') {
+      st.pendingChoice = st.pendingChoice.filter((x) => x !== ch);
+      return counterDecided(st, ch, a.yes !== false, ctx);
+    }
     if (ch.kind === 'legend') {
       if (!ch.iids.includes(a.keep)) return err('Elige con cuál de tus leyendas te quedas');
       st.pendingChoice = st.pendingChoice.filter((x) => x !== ch);
@@ -2165,7 +2204,7 @@ function settleChoices(st, P, a, ctx) {
   if (!left.length) return null;
   if (!a.force) {
     const ch = left[0];
-    return `Falta que ${pname(st, ch.pid)} ${ch.kind === 'discard' ? `se descarte hasta quedarse con ${ch.max} cartas` : `elija con qué ${ch.name} se queda`}`;
+    return `Falta que ${pname(st, ch.pid)} ${ch.kind === 'discard' ? `se descarte hasta quedarse con ${ch.max} cartas` : ch.kind === 'counter' ? `decida si contrarresta ${ch.name}` : `elija con qué ${ch.name} se queda`}`;
   }
   log(st, `${P.name} sigue sin esperar: las elecciones pendientes se hacen solas.`, { k: 'warn', by: P.id });
   for (const ch of [...left]) autoChoice(st, ch, ctx);

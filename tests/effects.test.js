@@ -137,10 +137,44 @@ test('motor: responder con Contrarrestar quita el hechizo de la pila', () => {
   const sid = st.stack[0].sid;
   ok(apply(st, 'b', { type: 'cast', iid: cs, targets: [{ s: sid }] }, ctx));
   passAll(st);
+  // Antes de resolverse, Luis confirma si contrarresta
+  const ch = st.pendingChoice.find((x) => x.kind === 'counter');
+  assert.equal(ch.pid, 'b');
+  assert.equal(st.stack.length, 2);
+  ok(apply(st, 'b', { type: 'choose', id: ch.id, yes: true }, ctx));
+  passAll(st);
   assert.equal(st.stack.length, 0);
   assert.equal(st.cards[div].z, 'graveyard');
   assert.equal(st.zones.a.hand.length, handA - 1); // Adivinación no llegó a robar
   assert.ok(st.log.some((e) => /contrarresta Divination/.test(e.m)));
+});
+
+test('motor: al resolverse un contrarrestar se pregunta; si dice que no, el hechizo sigue y se resuelve', () => {
+  const st = setup();
+  const div = give(st, 'a', 'div', 'hand');
+  const cs = give(st, 'b', 'cspell', 'hand');
+  const handA = st.zones.a.hand.length;
+  ok(apply(st, 'a', { type: 'cast', iid: div }, ctx));
+  ok(apply(st, 'b', { type: 'cast', iid: cs, targets: [{ s: st.stack[0].sid }] }, ctx));
+  passAll(st);
+  const ch = st.pendingChoice.find((x) => x.kind === 'counter');
+  assert.match(ch.name, /Divination/);
+  assert.equal(apply(st, 'a', { type: 'choose', id: ch.id, yes: false }, ctx).ok, false, 'decide el dueño del contrarrestar');
+  ok(apply(st, 'b', { type: 'choose', id: ch.id, yes: false }, ctx));
+  assert.equal(st.cards[cs].z, 'graveyard'); // Counterspell se resuelve sin contrarrestar
+  assert.ok(st.log.some((e) => /no contrarresta Divination/.test(e.m)));
+  passAll(st);
+  assert.equal(st.stack.length, 0);
+  assert.equal(st.zones.a.hand.length, handA - 1 + 2); // Adivinación sí roba
+  // Si quien decide no responde, el anfitrión sigue y se contrarresta
+  const div2 = give(st, 'a', 'div', 'hand');
+  const cs2 = give(st, 'b', 'cspell', 'hand');
+  ok(apply(st, 'a', { type: 'cast', iid: div2 }, ctx));
+  ok(apply(st, 'b', { type: 'cast', iid: cs2, targets: [{ s: st.stack[0].sid }] }, ctx));
+  passAll(st);
+  ok(apply(st, 'a', { type: 'settle' }, ctx));
+  assert.equal(st.cards[div2].z, 'graveyard');
+  assert.equal(st.stack.length, 0);
 });
 
 test('motor: Mana Leak avisa en vez de contrarrestar', () => {
