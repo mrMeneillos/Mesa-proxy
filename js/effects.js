@@ -105,6 +105,48 @@ const COLORS = ['white', 'blue', 'black', 'red', 'green', 'colorless'];
 const ES_COLOR = { white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' };
 const KW_TOKEN = 'flying|haste|vigilance|lifelink|deathtouch|trample|reach|menace|defender|first strike';
 
+// Habilidades que un efecto puede dar («gains flying until end of turn», «have hexproof»)
+const GKW = 'flying|first strike|double strike|deathtouch|lifelink|trample|vigilance|haste|hexproof|indestructible|menace|reach|shroud|infect|wither|fear|intimidate|shadow|skulk|(?:plains|island|swamp|mountain|forest)walk|protection from [a-z]+';
+const GKWS = `(?:${GKW})(?:(?:,|,? and) (?:${GKW}))*`;
+// «flying, first strike and lifelink» → ['flying', 'first strike', 'lifelink']
+export function kwSplit(s) {
+  return String(s || '')
+    .replace(/protection from ([a-z]+) and from ([a-z]+)/g, 'protection from $1, protection from $2')
+    .split(/,? and |, /)
+    .map((w) => w.trim())
+    .filter(Boolean);
+}
+
+// Nombres en castellano de las habilidades (para mostrarlas)
+const PROT_ES = { white: 'el blanco', blue: 'el azul', black: 'el negro', red: 'el rojo', green: 'el verde', creatures: 'las criaturas', everything: 'todo', artifacts: 'los artefactos', enchantments: 'los encantamientos', instants: 'los instantáneos', sorceries: 'los conjuros', multicolored: 'lo multicolor', monocolored: 'lo monocolor', planeswalkers: 'los planeswalkers' };
+export const KW_ES = {
+  flying: 'volar', reach: 'alcance', trample: 'arrollar', 'first strike': 'dañar primero', 'double strike': 'dañar dos veces', deathtouch: 'toque mortal', lifelink: 'vínculo vital',
+  menace: 'amenaza', vigilance: 'vigilancia', indestructible: 'indestructible', haste: 'prisa', hexproof: 'antimaleficio', shroud: 'velo', infect: 'infectar', wither: 'marchitar',
+  defender: 'defensor', ward: 'guarda', fear: 'miedo', intimidate: 'intimidar', shadow: 'sombra', horsemanship: 'equitación', skulk: 'merodear', toxic: 'tóxico',
+};
+export const kwName = (k) => {
+  const w = String(k).toLowerCase();
+  const p = w.match(/^protection from (.+)$/);
+  if (p) return `protección contra ${PROT_ES[p[1]] || p[1]}`;
+  return KW_ES[w] || w;
+};
+const kwListES = (kws) => {
+  const n = kws.map(kwName);
+  return n.length > 1 ? `${n.slice(0, -1).join(', ')} y ${n[n.length - 1]}` : n[0] || '';
+};
+
+// Sujeto de «X gets +N/+N / gains flying until end of turn»
+const SUBJ = "up to one target [a-z' ]+?|target [a-z' ]+?|~|it|that creature|permanents you control|creatures you control|other creatures you control";
+function subjectOf(s) {
+  if (s === '~') return { self: true };
+  if (s === 'it' || s === 'that creature') return { it: true };
+  if (s === 'permanents you control') return { all: { types: ['permanent'], not: [], ctrl: 'you' } };
+  if (s.endsWith('creatures you control')) return { all: { types: ['creature'], not: [], ctrl: 'you', other: s.startsWith('other') } };
+  const opt = s.startsWith('up to one ');
+  const tg = targetSpec(s.replace(/^up to one /, ''));
+  return tg ? { tg, opt } : null;
+}
+
 // Cada patrón devuelve un efecto (o null si al final no encaja). Se buscan en el texto en minúsculas.
 const PATTERNS = [
   {
@@ -192,13 +234,30 @@ const PATTERNS = [
     },
   },
   {
-    re: /(?<![a-z])(target [a-z' ]+?|~|it|that creature|creatures you control|other creatures you control) gets? ([+-](?:\d+|x))\/([+-](?:\d+|x)) until end of turn/g,
+    // «Target creature gets +2/+2 (and gains flying) until end of turn»
+    re: new RegExp(`(?<![a-z])(${SUBJ}) gets? ([+-](?:\\d+|x))\\/([+-](?:\\d+|x))(?: and gains? (${GKWS}))? until end of turn`, 'g'),
     make: (m) => {
-      const e = { t: 'pump', p: m[2], tt: m[3] };
-      if (m[1] === '~') return { ...e, self: true };
-      if (m[1] === 'it' || m[1] === 'that creature') return { ...e, it: true };
-      if (m[1].endsWith('you control')) return { ...e, all: { types: ['creature'], not: [], ctrl: 'you', other: m[1].startsWith('other') } };
-      const tg = targetSpec(m[1]);
+      const s = subjectOf(m[1]);
+      return s ? { t: 'pump', p: m[2], tt: m[3], kw: kwSplit(m[4]), ...s } : null;
+    },
+  },
+  {
+    // «Creatures you control gain hexproof and indestructible until end of turn»
+    re: new RegExp(`(?<![a-z])(${SUBJ}) gains? (${GKWS}) until end of turn`, 'g'),
+    make: (m) => {
+      const s = subjectOf(m[1]);
+      return s ? { t: 'grant', kw: kwSplit(m[2]), ...s } : null;
+    },
+  },
+  // Prevenir daño: niebla y escudos de este turno
+  { re: /\bprevent all combat damage that would be dealt this turn\b/g, make: () => ({ t: 'fog' }) },
+  {
+    re: new RegExp(`\\bprevent (all|the next ${NUM}) damage that would be dealt to (any target|target [a-z' ]+?|~|you) this turn`, 'g'),
+    make: (m) => {
+      const e = { t: 'shield', n: m[1] === 'all' ? 'all' : num(m[2]) };
+      if (m[3] === '~') return { ...e, self: true };
+      if (m[3] === 'you') return { ...e, who: 'you' };
+      const tg = targetSpec(m[3]);
       return tg ? { ...e, tg } : null;
     },
   },
@@ -314,6 +373,14 @@ function readActivated(d, i) {
     out.push({ text: `{T}: Add ${mana}.`, costText: '{T}', effText: `Add ${mana}.`, cost: parseCost('{T}'), mana: true, side: false, sorcery: false, fx: [{ t: 'mana', mana }], rest: [], modal: false, intrinsic: true });
   }
   for (const line of normText(d, i).split('\n')) {
+    // Equipar: «Equip {2}», «Equip legendary creature {1}», «Equip—Pay 3 life.» (solo como un conjuro)
+    const eq = line.trim().match(/^Equip(?: ([a-z][a-z ]*?))? ((?:\{[^}]+\})+)$/) || line.trim().match(/^Equip—(Pay \d+ life)\.?$/);
+    if (eq) {
+      const cost = parseCost(eq[2] || eq[1]);
+      const what = eq[2] ? eq[1] || 'creature' : 'creature';
+      if (cost) out.push({ text: line, costText: eq[2] || eq[1], effText: 'Equip', cost, mana: false, side: false, sorcery: true, equip: true, fx: [{ t: 'attach', equip: true, tg: targetSpec(`${what} you control`) || targetSpec('creature you control') }], rest: [], modal: false });
+      continue;
+    }
     const m = line.match(/^([^:"]{1,90}):\s+(.+)$/);
     if (!m) continue;
     const cost = parseCost(m[1]);
@@ -453,6 +520,197 @@ export function entersWith(d, i = 0) {
   });
 }
 
+// ---------- habilidades estáticas ----------
+// Lo que una carta hace mientras está en el campo: «señores» («Other Goblins you control get +1/+1»),
+// equipos y auras («Equipped creature gets +2/+2»), prevenir o multiplicar daño, abaratar hechizos...
+// k: 'lord' | 'attached' | 'player' | 'hand' | 'cost' | 'prevent' | 'amp'
+
+const TYPE_WORDS = ['creature', 'artifact', 'enchantment', 'planeswalker', 'land', 'instant', 'sorcery', 'battle'];
+
+// «Gets +1/+1 and has flying», «have hexproof», «can't attack or block»
+function predicate(s) {
+  let m;
+  const out = { p: 0, t: 0, kw: [] };
+  if ((m = s.match(new RegExp(`^gets? ([+-]\\d+)/([+-]\\d+)(?: and (?:have|has) (${GKWS}))?$`)))) return { ...out, p: Number(m[1]), t: Number(m[2]), kw: kwSplit(m[3]) };
+  if ((m = s.match(new RegExp(`^(?:have|has) (${GKWS})$`)))) return { ...out, kw: kwSplit(m[1]) };
+  if (s === "can't attack or block") return { ...out, noAttack: true, noBlock: true };
+  if (s === "can't block") return { ...out, noBlock: true };
+  if (s === "can't attack") return { ...out, noAttack: true };
+  return null;
+}
+
+// «other white Elf creatures you control» → filtro de permanentes
+function lordFilter(other, adjs, noun, ctrl) {
+  const f = { types: [], sub: null, colors: [], other: !!other, ctrl };
+  for (const w of adjs) {
+    if (ES_COLOR[w]) f.colors.push(ES_COLOR[w]);
+    else if (['attacking', 'blocking', 'token', 'nontoken', 'tapped', 'untapped'].includes(w)) f[w] = true;
+    else if (['artifact', 'legendary', 'enchantment'].includes(w)) (f.need ||= []).push(w);
+    else if (w !== 'all') f.sub = w;
+  }
+  if (noun === 'creatures' || noun === 'creature tokens') f.types.push('creature');
+  if (noun === 'creature tokens' || noun === 'tokens') f.token = true;
+  if (!['creatures', 'creature tokens', 'tokens'].includes(noun)) f.sub = noun; // «Goblins», «Elves», «Merfolk»: un tipo de criatura
+  return f;
+}
+
+export function staticAbilities(d, i = 0) {
+  return cached('static', d, i, () => {
+    const out = [];
+    for (const raw of normText(d, i).split('\n')) {
+      const low = raw.trim().toLowerCase().replace(/\.$/, '');
+      if (!low || low.includes(':') || /^(when|whenever|at) /.test(low)) continue;
+      let m;
+      // Multiplicar daño: «If a source you control would deal damage to a permanent or player, it deals double that damage...»
+      if ((m = low.match(/^if a (?:([a-z]+) )?source (you control )?would deal (noncombat )?damage to (a permanent or player|an opponent or a permanent an opponent controls), it deals (double that damage|triple that damage|that much damage plus (\w+))(?: to that [a-z ]+?)? instead$/))) {
+        if (m[1] && !ES_COLOR[m[1]]) continue;
+        out.push({ k: 'amp', color: m[1] ? ES_COLOR[m[1]] : null, mine: !!m[2], noncombat: !!m[3], opp: m[4].startsWith('an opponent'), mult: m[5].startsWith('double') ? 2 : m[5].startsWith('triple') ? 3 : 1, plus: m[6] ? num(m[6]) : 0 });
+        continue;
+      }
+      if (/\b(until end of turn|as long as|for each|where x|if |unless)\b/.test(low)) continue;
+      if ((m = low.match(/^prevent all (combat )?damage that would be dealt to (~|you)$/))) {
+        out.push({ k: 'prevent', combat: !!m[1], to: m[2] === '~' ? 'self' : 'you' });
+        continue;
+      }
+      if ((m = low.match(/^you have (hexproof|shroud)$/))) {
+        out.push({ k: 'player', kw: m[1] });
+        continue;
+      }
+      if (low === 'you have no maximum hand size') {
+        out.push({ k: 'hand', none: true });
+        continue;
+      }
+      if ((m = low.match(new RegExp(`^your maximum hand size is increased by ${NUM}$`)))) {
+        out.push({ k: 'hand', n: num(m[1]) });
+        continue;
+      }
+      // «Instant and sorcery spells you cast cost {1} less to cast», «Noncreature spells cost {1} more to cast»
+      if ((m = low.match(/^((?:[a-z]+ (?:and |or )?)*?)spells( you cast| your opponents cast)? cost \{(\d+)\} (less|more) to cast$/))) {
+        const words = m[1].split(/ (?:and |or )?/).map((w) => w.trim()).filter(Boolean);
+        const f = { any: [], not: [], colors: [], subs: [] };
+        for (const w of words) {
+          if (TYPE_WORDS.includes(w)) f.any.push(w);
+          else if (w.startsWith('non') && TYPE_WORDS.includes(w.slice(3))) f.not.push(w.slice(3));
+          else if (ES_COLOR[w]) f.colors.push(ES_COLOR[w]);
+          else f.subs.push(w);
+        }
+        const n = parseInt(m[3], 10);
+        out.push({ k: 'cost', who: m[2] === ' you cast' ? 'you' : m[2] ? 'opps' : 'all', filter: f, n: m[4] === 'less' ? -n : n });
+        continue;
+      }
+      // Equipo y aura: «Equipped creature gets +2/+2 and has trample», «Enchanted creature can't attack or block»
+      if ((m = low.match(/^(equipped|enchanted) creature (.+)$/))) {
+        const p = predicate(m[2]);
+        if (p) out.push({ k: 'attached', on: m[1], ...p });
+        continue;
+      }
+      // Señores: «Other Goblins you control get +1/+1 and have haste», «Creatures your opponents control get -1/-1»
+      if ((m = low.match(/^(other )?((?:[a-z]+ )*?)(creature tokens|creatures|tokens|[a-z]+)( you control| your opponents control)? (gets? .+|have .+|has .+|can't block|can't attack)$/))) {
+        const noun = m[3];
+        if (!m[1] && !m[4] && !m[2].includes('all ') && noun !== 'creatures') continue; // sin «other», «you control» ni «all»: no es un señor
+        if (['creature', 'it', 'you', 'each', 'enchanted', 'equipped'].includes(noun) || noun.length < 3) continue;
+        const p = predicate(m[5]);
+        if (!p) continue;
+        const adjs = m[2].trim().split(' ').filter(Boolean);
+        if (adjs.some((w) => ['each', 'target', 'that', 'this', 'enchanted', 'equipped'].includes(w))) continue;
+        const ctrl = m[4] === ' you control' ? 'you' : m[4] ? 'opp' : null;
+        out.push({ k: 'lord', filter: lordFilter(m[1], adjs, noun, ctrl), ...p });
+      }
+    }
+    return out;
+  });
+}
+
+// Habilidades propias que no son solo una palabra: protección, antimaleficio contra..., guarda, no poder bloquear
+// kw: las palabras clave que la cara tiene de verdad (Scryfall también lista las que la carta da a otras,
+// como el «Hexproof» de «Creatures you control have hexproof»): las de sus líneas de palabras clave.
+export function selfKeywords(d, i = 0) {
+  return cached('selfkw', d, i, () => {
+    const out = { kw: [], prot: [], hexFrom: [], ward: null, unblockable: false, noBlock: false, noAttack: false };
+    const parts = [];
+    const lines = normText(d, i).split('\n');
+    for (const raw of lines) {
+      const low = raw.trim().toLowerCase().replace(/\.$/, '');
+      if (low && !/[.:"]/.test(low)) parts.push(...low.split(/, |; /).map((p) => p.trim()));
+    }
+    const all = (d?.kw || []).map((k) => k.toLowerCase());
+    // Sin texto de reglas (fichas antiguas, datos incompletos): se usan las de Scryfall tal cual
+    // («Hexproof from black» no es antimaleficio completo)
+    const isKw = (p, k) => p === k || ((p.startsWith(k + ' ') || p.startsWith(k + '—')) && !(k === 'hexproof' && p.startsWith('hexproof from')));
+    out.kw = lines.join('').trim() ? all.filter((k) => parts.some((p) => isKw(p, k))) : all;
+    for (const p of parts) if (new RegExp(`^(?:${GKW})$`).test(p) && !out.kw.includes(p)) out.kw.push(p);
+    for (const raw of lines) {
+      const low = raw.trim().toLowerCase().replace(/\.$/, '');
+      if (low === "~ can't be blocked") out.unblockable = true;
+      else if (low === "~ can't block") out.noBlock = true;
+      else if (low === "~ can't attack") out.noAttack = true;
+      else if (low === "~ can't attack or block") out.noAttack = out.noBlock = true;
+      if (/[.:"]/.test(low)) continue; // las líneas de palabras clave no son frases
+      for (const part of low.split(/, /)) {
+        let m;
+        if ((m = part.match(/^protection from (.+)$/))) out.prot.push(...m[1].split(/ and from |, and from | and /).map((q) => q.trim()));
+        else if ((m = part.match(/^hexproof from (.+)$/))) out.hexFrom.push(...m[1].split(/ and from | and /).map((q) => q.trim()));
+        else if ((m = part.match(/^ward ((?:\{[^}]+\})+)$/))) out.ward = { mana: m[1].toUpperCase() };
+        else if ((m = part.match(/^ward—pay (\d+) life$/))) out.ward = { life: parseInt(m[1], 10) };
+        else if ((m = part.match(/^ward—(.+)$/))) out.ward = { other: m[1] };
+      }
+    }
+    return out;
+  });
+}
+
+// Formas especiales de lanzar o pagar: estímulo (kicker), evocar, retrospectiva, convocar, excavar, afinidad
+// y «This spell costs {1} less to cast for each artifact you control».
+export function castOptions(d, i = 0) {
+  return cached('castopt', d, i, () => {
+    const out = { kicker: null, evoke: null, flashback: null, convoke: false, delve: false, affinity: null, perEach: [] };
+    const kws = (d?.kw || []).map((k) => k.toLowerCase());
+    out.convoke = kws.includes('convoke');
+    out.delve = kws.includes('delve');
+    const manaPart = (s) => (s.match(/\{[^}]+\}/g) || []).join('').toUpperCase();
+    for (const raw of normText(d, i).split('\n')) {
+      const line = raw.trim().replace(/\.$/, '');
+      const low = line.toLowerCase();
+      let m;
+      if (low === 'convoke') out.convoke = true;
+      else if (low === 'delve') out.delve = true;
+      else if ((m = low.match(/^kicker ((?:\{[^}]+\})+)(?: and\/or ((?:\{[^}]+\})+))?$/))) out.kicker = { mana: manaPart(m[1]), other: m[2] ? [`estímulo adicional ${m[2].toUpperCase()}`] : [] };
+      else if ((m = low.match(/^kicker—(.+)$/))) out.kicker = { mana: '', other: [line.slice(7)] };
+      else if ((m = low.match(/^evoke ((?:\{[^}]+\})+)$/))) out.evoke = { mana: manaPart(m[1]), other: [] };
+      else if ((m = low.match(/^evoke—(.+)$/))) out.evoke = { mana: '', other: [line.slice(6)] };
+      else if ((m = low.match(/^flashback ((?:\{[^}]+\})+)$/))) out.flashback = { mana: manaPart(m[1]), other: [] };
+      else if ((m = low.match(/^flashback—(.+)$/))) {
+        const parts = line.slice(10).split(/,\s*/);
+        out.flashback = { mana: manaPart(parts.filter((p) => /^(\{[^}]+\})+$/.test(p)).join('')), other: parts.filter((p) => !/^(\{[^}]+\})+$/.test(p)) };
+      } else if ((m = low.match(/^affinity for ([a-z]+)$/))) out.affinity = m[1];
+      else if ((m = low.match(/^~ costs \{(\d+)\} less to cast for each ([a-z ]+?) you control$/))) out.perEach.push({ n: parseInt(m[1], 10), what: m[2] });
+    }
+    return out;
+  });
+}
+
+// Auras: a qué se pueden anexar («Enchant creature», «Enchant land you control», «Enchant player»)
+export function auraSpec(d, i = 0) {
+  if (!/\bAura\b/.test(typeOf(d, i))) return null;
+  for (const raw of normText(d, i).split('\n')) {
+    const m = raw.trim().toLowerCase().replace(/\.$/, '').match(/^enchant (.+)$/);
+    if (!m) continue;
+    if (/\b(card|graveyard|spell)\b/.test(m[1])) return null;
+    if (m[1] === 'player') return { players: true, types: [], not: [], ctrl: null, label: 'jugador' };
+    if (m[1] === 'opponent') return { players: 'opp', types: [], not: [], ctrl: null, label: 'oponente' };
+    return targetSpec(m[1]);
+  }
+  return null;
+}
+
+// Efectos al lanzar: los de un instantáneo o conjuro, o elegir a qué se anexa un aura
+export function castEffects(d, i = 0) {
+  const sp = spellEffects(d, i);
+  if (sp) return sp;
+  const tg = auraSpec(d, i);
+  return tg ? { fx: [{ t: 'attach', tg }], rest: [], modal: false } : null;
+}
+
 // ¿Pide este efecto elegir un objetivo?
 export const needsTarget = (e) => !!e.tg;
 
@@ -475,14 +733,15 @@ export function describe(e, tgName = null) {
 
 function describeRaw(e, tgName) {
   const T = tgName || (e.tg ? `${e.tg.label}${e.tg.label === 'cualquier objetivo' ? '' : ' objetivo'}` : '');
-  const allES = (a) => (a ? `todas las ${a.types.map((t) => ES_TYPE[t] + 's').join(' y ')}${a.ctrl === 'you' ? ' que controlas' : a.ctrl === 'opp' ? ' de tus oponentes' : ''}${a.other ? ' (salvo esta)' : ''}` : '');
+  const masc = (a) => a.types.some((t) => !['creature', 'land', 'battle'].includes(t));
+  const allES = (a) => (a ? `${masc(a) ? 'todos los' : 'todas las'} ${a.types.map((t) => ES_TYPE[t] + 's').join(' y ')}${a.ctrl === 'you' ? ' que controlas' : a.ctrl === 'opp' ? ' de tus oponentes' : ''}${a.other ? ' (salvo esta)' : ''}` : '');
   const N = e.n === 'x' ? 'X' : e.n;
   const who = { you: 'Tú', each: 'Cada jugador', opps: 'Cada oponente' }[e.who];
   switch (e.t) {
     case 'draw':
       return e.tg ? `${T} roba ${pl(e.n, 'una carta', 'cartas')}` : e.who === 'you' ? `Robas ${pl(e.n, 'una carta', 'cartas')}` : `${who} roba ${pl(e.n, 'una carta', 'cartas')}`;
     case 'damage':
-      if (e.all) return `${N} de daño a ${allES(e.all).replace('todas las', 'cada una de las')}${e.who ? ` y a ${e.who === 'opps' ? 'cada oponente' : 'cada jugador'}` : ''}`;
+      if (e.all) return `${N} de daño a ${allES(e.all).replace('todas las', 'cada una de las').replace('todos los', 'cada uno de los')}${e.who ? ` y a ${e.who === 'opps' ? 'cada oponente' : 'cada jugador'}` : ''}`;
       if (e.who) return `${N} de daño a ${{ you: 'ti', opps: 'cada oponente', each: 'cada jugador' }[e.who]}`;
       return `${N} de daño a ${T}`;
     case 'gain':
@@ -500,13 +759,28 @@ function describeRaw(e, tgName) {
     case 'token':
       return `Crea ${pl(e.n, 'una ficha', 'fichas')} de ${e.name}${e.pt ? ` ${e.pt}` : ''}${e.kw.length ? ` con ${e.kw.join(', ')}` : ''}${e.tapped ? (e.n === 1 ? ' girada' : ' giradas') : ''}`;
     case 'counters':
-      return `Pon ${pl(e.n, `un contador ${ctrES(e.k)}`, `contadores ${ctrES(e.k)}`)} en ${e.self ? 'esta carta' : e.it ? 'esa criatura' : e.all ? allES(e.all).replace('todas las', 'cada una de las') : T}`;
+      return `Pon ${pl(e.n, `un contador ${ctrES(e.k)}`, `contadores ${ctrES(e.k)}`)} en ${e.self ? 'esta carta' : e.it ? 'esa criatura' : e.all ? allES(e.all).replace('todas las', 'cada una de las').replace('todos los', 'cada uno de los') : T}`;
     case 'tap':
       return e.all ? `Gira ${allES(e.all)}` : `Gira ${T}`;
     case 'untap':
       return e.all ? `Endereza ${allES(e.all)}` : `Endereza ${T}`;
     case 'pump':
-      return `${e.self ? 'Esta carta' : e.it ? 'Esa criatura' : e.all ? allES(e.all).replace(/^todas las/, 'Las') : T} obtiene ${e.p}/${e.tt} hasta el final del turno`;
+    case 'grant': {
+      const subj = e.self ? 'Esta carta' : e.it ? 'Esa criatura' : e.all ? allES(e.all).replace(/^todas las/, 'Las').replace(/^todos los/, 'Los') : T;
+      const gains = e.kw?.length ? `gana${e.all ? 'n' : ''} ${kwListES(e.kw)}` : '';
+      if (e.t === 'grant') return `${subj} ${gains} hasta el final del turno`;
+      return `${subj} obtiene${e.all ? 'n' : ''} ${e.p}/${e.tt}${gains ? ` y ${gains}` : ''} hasta el final del turno`;
+    }
+    case 'fog':
+      return 'Previene todo el daño de combate de este turno';
+    case 'shield': {
+      const to = e.self ? 'esta carta' : e.who === 'you' ? 'ti' : T;
+      return e.n === 'all' ? `Previene todo el daño que se haría a ${to} este turno` : `Previene los próximos ${N} de daño que se harían a ${to} este turno`;
+    }
+    case 'sacrifice':
+      return 'Sacrifica esta carta';
+    case 'attach':
+      return e.equip ? `Equipa a ${tgName || 'una criatura que controles'}` : `Se anexa a ${T}`;
     case 'scry':
       return `Adivina ${N}`;
     case 'surveil':

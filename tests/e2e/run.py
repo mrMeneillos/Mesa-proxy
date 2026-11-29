@@ -1,5 +1,5 @@
 """Prueba de extremo a extremo: importar mazos, solitario y partida a dos móviles por WebRTC."""
-import json, os, sys, time
+import json, os, re, sys, time
 from playwright.sync_api import sync_playwright, expect
 sys.path.insert(0, os.path.dirname(__file__))
 from mock_scryfall import handle
@@ -88,6 +88,23 @@ def cast_something(p, is_ana):
     p.locator('.hcard img:not([alt="Mountain"]):not([alt="Island"]):not([alt="Flametongue Kavu"]):not([alt="Elvish Visionary"])').first.click()
     sheet_btn(p, 'Lanzar')
     pay_or_skip(p)
+
+
+def discard_if_asked(p, tag=None):
+    """Limpieza: con más de 7 cartas se abre sola la hoja para descartarse; se descarta de las primeras."""
+    time.sleep(0.4)
+    btn = p.locator('#sheet [data-a=chooseDiscard]')
+    if not btn.count():
+        return False
+    n = int(re.search(r'/(\d+)\)', btn.inner_text()).group(1))
+    assert btn.is_disabled()
+    for i in range(n):
+        p.locator('#sheet [data-a=chooseSel]').nth(i).click()
+    if tag:
+        shot(p, tag)
+    sheet_btn(p, f'Descartar ({n}/{n})')
+    time.sleep(0.3)
+    return True
 
 
 def pay_or_skip(p):
@@ -371,8 +388,10 @@ with sync_playwright() as pw:
     sheet_btn(a, 'Poner en la pila')
     time.sleep(0.4)
     assert a.locator('.board .flag.tok').count() == n_tok - 1
-    # fases y turno
+    # fases y turno (en la limpieza hay que descartarse hasta 7)
     tap(a, 'Pasar turno')
+    discard_if_asked(a, '07c-discard')
+    assert a.locator('.hand .hcard').count() <= 7
     time.sleep(0.2)
     assert a.locator('.brow.lands .slot.tapped').count() == 0
     tap(a, 'Ir a robar ›')
@@ -479,6 +498,18 @@ with sync_playwright() as pw:
         shot(a, 'FAIL-a'); shot(b, 'FAIL-b'); print('ERR', errors); print('TOASTS A', a.evaluate('window.__toasts')); print('TOASTS B', b.evaluate('window.__toasts')); raise
     shot(other, '14-priority')
     shot(act, '14-waiting')
+    # sin la prioridad no se pone nada en la pila: se pregunta si hacerlo igualmente (y se cancela)
+    act.get_by_role('button', name='Menú').first.click()
+    sheet_btn(act, 'Efecto a la pila')
+    act.fill('#sheet textarea[name=t]', 'Prueba')
+    sheet_btn(act, 'Poner en la pila')
+    act.wait_for_selector('#dialog.open', timeout=5000)
+    assert 'No tienes la prioridad' in act.inner_text('#dialog'), act.inner_text('#dialog')
+    shot(act, '14c-no-priority')
+    act.locator('#dialog [data-x="0"]').click()
+    act.locator('#sheet .sheet-h [data-a=sheetClose]').first.click()
+    time.sleep(0.2)
+    assert act.locator('.stackp li').count() == 1
     # el otro abre «Responder», ve a qué responde y decide no responder
     tap(other, 'Responder')
     other.wait_for_selector('#sheet .resp-top')

@@ -521,6 +521,8 @@ function roomForm(mode) {
       <p class="hint">La mano inicial y cada mulligan se eligen entre 3 barajados, el que tenga las tierras más acordes al mazo. Casi no salen manos sin tierras o solo con tierras. Se aplica a todos los jugadores.</p></div>
       <div><label class="check-l"><input type="checkbox" name="mana" ${store.get('manaCheck') !== false ? 'checked' : ''}> Comprobar el maná</label>
       <p class="hint">Solo se puede lanzar lo que se puede pagar: la app gira tus tierras para pagar y apaga las cartas que no te llegan. Siempre se puede lanzar igualmente, avisando a todos.</p></div>
+      <div><label class="check-l"><input type="checkbox" name="rules" ${store.get('rulesCheck') !== false ? 'checked' : ''}> Aplicar las reglas</label>
+      <p class="hint">No deja hacer jugadas ilegales: lanzar sin la prioridad, elegir objetivos con antimaleficio o protección, bloqueos imposibles… Quien pierde (0 vidas, veneno, comandante, robar sin cartas) sale de la partida. Si la app lee mal una carta, siempre se puede hacer igualmente, avisando a todos.</p></div>
       <p class="hint">${mode === 'create' ? 'Al crear la sala, tu móvil hará de servidor: mantén la app abierta durante la partida.' : 'Juegas tú solo: ideal para probar manos y el mazo.'}</p>`
           : '<p class="hint">Pide el código de 6 letras al anfitrión. Funciona en la misma WiFi y por internet.</p>'
       }
@@ -547,9 +549,11 @@ A.roomSubmit = (f) => {
   if (mode === 'join') return joinRoom({ code: e.code.value, name, deckId });
   const smooth = !!e.smooth?.checked;
   const mana = !!e.mana?.checked;
+  const rules = !!e.rules?.checked;
   store.set('smoothHand', smooth);
   store.set('manaCheck', mana);
-  hostRoom({ name, deckId, format: e.format.value, life: parseInt(e.life.value, 10) || 20, smooth, mana, solo: mode === 'solo' });
+  store.set('rulesCheck', rules);
+  hostRoom({ name, deckId, format: e.format.value, life: parseInt(e.life.value, 10) || 20, smooth, mana, rules, solo: mode === 'solo' });
 };
 
 // ===================== SALA DE ESPERA =====================
@@ -573,7 +577,7 @@ SCREENS.lobby = {
           : `<section class="code-box"><small>Código de la sala</small><p class="code-big">${esc(L.code)}</p>
         <div class="row"><button class="btn" data-a="shareRoom" data-link="${esc(link)}" data-code="${esc(L.code)}">${icon('share')} Invitar</button><button class="btn" data-a="copyCode" data-code="${esc(L.code)}">${icon('copy')} Copiar código</button></div></section>`
       }
-      <p class="meta">${esc(fmt.name)} · ${L.settings.life} vidas · ${L.settings.smooth !== false ? 'mano suavizada' : 'mano al azar'} · ${L.settings.mana !== false ? 'maná comprobado' : 'maná libre'} · ${L.seats.length}/${L.settings.max} jugadores</p>
+      <p class="meta">${esc(fmt.name)} · ${L.settings.life} vidas · ${L.settings.smooth !== false ? 'mano suavizada' : 'mano al azar'} · ${L.settings.mana !== false ? 'maná comprobado' : 'maná libre'} · ${L.settings.rules !== false ? 'reglas aplicadas' : 'reglas solo avisadas'} · ${L.seats.length}/${L.settings.max} jugadores</p>
       <ul class="seats">${L.seats
         .map(
           (s) => `<li class="${s.connected ? '' : 'off'}">

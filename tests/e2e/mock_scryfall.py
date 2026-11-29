@@ -53,6 +53,11 @@ CARDS = [
     card('tgob', 'Goblin', '', 0, 'Token Creature — Goblin', '', 'R', p='1', t='1', layout='token', setc='tm13'),
     card('visionary', 'Elvish Visionary', '{1}{G}', 2, 'Creature — Elf Shaman', 'When Elvish Visionary enters the battlefield, draw a card.', 'G', p='1', t='1'),
     card('kavu', 'Flametongue Kavu', '{3}{R}', 4, 'Creature — Kavu', 'When Flametongue Kavu enters the battlefield, it deals 4 damage to target creature.', 'R', p='4', t='2'),
+    # Para probar las reglas: estímulo, evocar, antimaleficio y amenaza
+    card('burst', 'Burst Lightning', '{R}', 1, 'Instant', 'Kicker {4} (You may pay an additional {4} as you cast this spell.)\nBurst Lightning deals 2 damage to any target. If this spell was kicked, it deals 4 damage instead.', 'R', kw=['Kicker']),
+    card('drifter', 'Mulldrifter', '{4}{U}', 5, 'Creature — Elemental', 'Flying\nWhen Mulldrifter enters, draw two cards.\nEvoke {2}{U} (You may cast this spell for its evoke cost. If you do, it\'s sacrificed when it enters.)', 'U', p='2', t='2', kw=['Flying', 'Evoke']),
+    card('scout', 'Gladecover Scout', '{G}', 1, 'Creature — Elf Scout', 'Hexproof (This creature can\'t be the target of spells or abilities your opponents control.)', 'G', p='1', t='1', kw=['Hexproof']),
+    card('split', 'Bonesplitter', '{1}', 1, 'Artifact — Equipment', 'Equipped creature gets +2/+0.\nEquip {1} ({1}: Attach to target creature you control. Equip only as a sorcery.)', kw=['Equip']),
     card('ring', 'Sol Ring', '{1}', 1, 'Artifact', '{T}: Add {C}{C}.', legal=leg(modern='not_legal', pioneer='not_legal', standard='not_legal', legacy='banned', vintage='restricted', pauper='not_legal')),
 ]
 # Carta de doble cara (transformar): las imágenes están en cada cara

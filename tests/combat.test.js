@@ -142,7 +142,7 @@ test('daño de comandante y ataque a un planeswalker', () => {
   assert.equal(st.cards[jace].ctr.loyalty, 1);
 });
 
-test('avisos: volar, amenaza y atacar con mareo (avisa, no bloquea)', () => {
+test('volar: el bloqueo ilegal no se deja (salvo forzándolo, con aviso); atacar con mareo se avisa', () => {
   const { st, P, O } = setup();
   const angel = give(st, P, 'angel');
   const gob = give(st, P, 'goblin', { sick: true });
@@ -152,7 +152,11 @@ test('avisos: volar, amenaza y atacar con mareo (avisa, no bloquea)', () => {
   ok(apply(st, P, { type: 'attack', iid: gob }, ctx));
   assert.ok(st.log.some((e) => e.k === 'warn' && /mareo/.test(e.m)));
   ok(apply(st, P, { type: 'next' }, ctx));
-  ok(apply(st, O, { type: 'blocks', assign: { [bear]: angel } }, ctx));
+  const r = apply(st, O, { type: 'blocks', assign: { [bear]: angel } }, ctx);
+  assert.equal(r.ok, false);
+  assert.match(r.err, /Grizzly Bears no puede bloquear a Serra Angel: vuela/);
+  assert.equal(st.cards[bear].blk, false);
+  ok(apply(st, O, { type: 'blocks', assign: { [bear]: angel }, force: true }, ctx));
   assert.ok(st.log.some((e) => e.k === 'warn' && /vuela/.test(e.m)));
 });
 

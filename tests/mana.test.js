@@ -115,6 +115,7 @@ test('motor: elegir color, ritual, X, habilidad con coste y lanzar sin pagar', (
   assert.equal(apply(st, 'a', { type: 'activate', iid: stone, idx: 1 }, ctx).ok, false);
   ok(apply(st, 'a', { type: 'activate', iid: stone, idx: 1, free: true }, ctx));
   assert.ok(st.log.some((e) => e.k === 'warn' && /sin pagar/.test(e.m)));
+  for (let k = 0; k < 4 && st.stack.length; k++) ok(apply(st, st.turn.prio, { type: 'pass' }, ctx));
   // Lanzar igualmente: se avisa a todos
   ok(apply(st, 'a', { type: 'cast', iid: give(st, 'a', 'ogre', 'hand'), free: true }, ctx));
   assert.ok(st.log.some((e) => e.k === 'warn' && /Hill Giant sin pagar/.test(e.m)));

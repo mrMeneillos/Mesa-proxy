@@ -31,7 +31,7 @@ La **fase 5** (asistente de reglas) está empezada:
 - Cada permanente muestra botones con sus habilidades activadas, que pagan los costes que la app entiende: girar, lealtad, sacrificarlo, vidas y contadores.
 - Con la prioridad, el botón **Responder** muestra a qué respondes y lo que puedes lanzar o activar en ese momento.
 - **Maná**: cada jugador tiene una reserva. Las tierras (por su tipo básico) y los permanentes que dicen «Add…» son fuentes de maná: tocar una tierra la gira y añade su maná. Al lanzar o activar, la app paga con la reserva y gira las fuentes que hagan falta (como MTG Arena). Si no llega, no deja lanzar, aunque siempre se puede «lanzar igualmente» avisando a todos. Las cartas que no puedes pagar salen apagadas en la mano y la reserva se vacía al cambiar de paso. Se puede desactivar al crear la sala («Comprobar el maná»).
-- **Combate**: al atacar se elige a quién (jugador, planeswalker o batalla). Al pasar a «Declarar bloqueadores», a cada defensor con criaturas sin girar se le abre una hoja para bloquear o recibir el daño, con la previsión de daño. Cuando todos deciden, el daño de combate se hace solo: daño letal en orden, arrollar, dañar primero y dos veces, toque mortal, vínculo vital, daño de comandante y planeswalkers. Volar, alcance, amenaza, defensor y mareo se avisan.
+- **Combate**: al atacar se elige a quién (jugador, planeswalker o batalla). Al pasar a «Declarar bloqueadores», a cada defensor con criaturas sin girar se le abre una hoja para bloquear o recibir el daño, con la previsión de daño. Cuando todos deciden, el daño de combate se hace solo: daño letal en orden, arrollar, dañar primero y dos veces, toque mortal, vínculo vital, infectar, marchitar, tóxico, daño de comandante y planeswalkers. Defensor y mareo se avisan.
 - **Disparos**: la app detecta los disparos más habituales y los pone solos en la pila:
   - entrar, morir o salir del campo
   - atacar, bloquear o hacer daño de combate a un jugador
@@ -41,7 +41,16 @@ La **fase 5** (asistente de reglas) está empezada:
 
   Si piden objetivo o son opcionales, a su dueño se le abre una hoja para decidir. Los que no entiende se avisan para hacerlos a mano.
 - **Contadores**: los hechizos, habilidades y disparos que ponen contadores lo hacen solos, también «entra con N contadores» y «entra girada». Los +1/+1 y −1/−1 se suman a la fuerza y resistencia (y al daño de combate) y se anulan entre sí.
-- Las reglas se avisan, no se bloquean: lo que la app no entiende se indica para hacerlo a mano.
+- **Efectos continuos**: los «señores» («Other Goblins you control get +1/+1 and have haste», «Creatures you control get +1/+1»), los equipos (la habilidad «Equipar» los anexa) y las auras (al lanzarlas se elige a qué se anexan; si esa criatura se va, el aura va al cementerio) cambian la fuerza, la resistencia y las habilidades de verdad. También «gana volar hasta el final del turno», los contadores de habilidad, la niebla («Prevent all combat damage…»), los escudos de este turno, «Prevent all damage that would be dealt to ~», los multiplicadores de daño (Furnace of Rath, Torbran) y la protección.
+- **Costes especiales**: estímulo, evocar (se sacrifica al entrar), retrospectiva (desde el cementerio y al exilio), convocar (girar criaturas), excavar (exiliar del cementerio), afinidad, «This spell costs {1} less to cast for each…» y los permanentes que abaratan o encarecen hechizos (Goblin Electromancer, Thalia). Si la carta tiene alguna de estas formas de pago, al lanzarla se abre una hoja para elegir cómo pagas.
+- **Reglas que se aplican** (con «Aplicar las reglas», activado por defecto al crear la sala):
+  - Prioridad: con algo en la pila, solo lanza o activa quien tiene la prioridad (las habilidades de maná y los disparos no la necesitan).
+  - Objetivos: no se pueden elegir objetivos con antimaleficio, velo o protección (tampoco a un jugador con «You have hexproof»). La guarda de maná o de vidas se paga junto al coste. Si un objetivo deja de ser legal antes de resolverse (p. ej. gana antimaleficio en respuesta), el hechizo no hace nada sobre él.
+  - Bloqueos: volar y alcance, amenaza, protección, sombra, miedo, intimidar, merodear, cruzar tierras, «can't be blocked», «can't block» (Pacifismo) y criaturas giradas.
+  - Fin de partida: pierde quien llega a 0 vidas, a 10 contadores de veneno, a 21 de daño de un mismo comandante o roba con la biblioteca vacía. Si fue un error, el anfitrión puede devolverlo a la partida desde sus vidas.
+  - Regla de leyendas: con dos permanentes legendarios del mismo nombre, su controlador elige con cuál se queda.
+  - Limpieza: al final del turno hay que descartarse hasta 7 cartas (salvo Reliquary Tower y similares).
+- Las reglas nunca dejan la partida atascada: si la app lee mal una carta, siempre se puede hacer la jugada igualmente y se avisa a todos en el registro. Con «Aplicar las reglas» desactivado, todo esto solo se avisa. Lo que la app no entiende se indica para hacerlo a mano.
 
 ## Cómo funciona la conexión
 
@@ -98,6 +107,8 @@ js/
   wire.js       troceado de los mensajes grandes (PeerJS no admite mensajes JSON de 16 KB o más)
   cardinfo.js   ayudas para leer cartas (tipo, fuerza/resistencia, habilidades)
   effects.js    lector de efectos: convierte el texto de reglas en efectos que aplica el motor
+  rules.js      reglas que comparten el motor y la interfaz: fuerza y habilidades de ahora, objetivos,
+                bloqueos, regla de leyendas, mano máxima y coste final de un hechizo
   mana.js       maná: costes, fuentes de maná, reserva y cómo pagar un coste
   backgrounds.js fondos de la mesa (fotos de Unsplash) y cuál toca en cada partida
   layout.js     cómo se coloca la mesa según la pantalla (móvil en vertical, en horizontal u ordenador)
@@ -107,7 +118,7 @@ tools/precons.py                           genera data/precons.json
 data/booster-sets.json                     ediciones con sobres para Sellado
 tools/booster-sets.py                      genera data/booster-sets.json
 tests/
-  *.test.js       pruebas del lector de listas, la validación y el motor (npm test)
+  *.test.js       pruebas del lector de listas, la validación, el motor y las reglas (npm test)
   e2e/            prueba completa en Chrome con dos jugadores conectados por WebRTC
 ```
 

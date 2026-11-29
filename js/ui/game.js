@@ -7,9 +7,10 @@ import { imgOf, nameOf, face, boardRow, ptOf, isLand, isCreature, hasKw, ability
 import { S, SCREENS, SHEETS, A, go, render, renderSheet, toast, openSheet, closeSheet, topSheet, ask, confirmDlg, icon, symText } from './core.js';
 import { shownOpponent } from '../layout.js';
 import { leaveRoom } from './room.js';
-import { spellEffects, activatedAbilities, triggeredAbilities, describe, matchTarget, xHint } from '../effects.js';
+import { castEffects, activatedAbilities, triggeredAbilities, describe, matchTarget, xHint, kwName, castOptions, selfKeywords } from '../effects.js';
 import { bgById, bgUrl, bgPage } from '../backgrounds.js';
-import { MANA, parseCost, manaCostOf, manaSources, planPayment, costText, manaOptions, potential, poolSize } from '../mana.js';
+import { MANA, parseCost, manaCostOf, manaSources, planPayment, costText, manaOptions, potential, poolSize, convokeApply } from '../mana.js';
+import { rulesOn, fieldStatics, charsOf, sourceOf, canTarget, blockIssue, spellCost, colorsOf } from '../rules.js';
 
 const R = () => S.room;
 const V = () => S.room?.view;
@@ -18,6 +19,32 @@ const act = (a) => R()?.do(a);
 const pl = (id) => V()?.players.find((p) => p.id === id);
 const me = () => pl(V()?.me);
 
+// Reglas: las mismas comprobaciones que hace el anfitrión, para avisar antes de actuar.
+// Las estáticas (señores, equipos...) se calculan una vez por cada vista que llega.
+let statMemo = { v: null, s: [] };
+function statics() {
+  const v = V();
+  if (statMemo.v !== v) statMemo = { v, s: v ? fieldStatics(v, def) : [] };
+  return statMemo.s;
+}
+const chars = (c) => charsOf(V(), c, def, statics());
+const ptN = (c) => {
+  const r = chars(c);
+  return r.p == null ? null : { p: r.p, t: r.t, changed: r.changed };
+};
+const strict = () => rulesOn(V()?.settings);
+// Si una jugada no cumple las reglas: con «Aplicar las reglas» se pregunta si hacerla igualmente
+// (por si la app lee mal una carta) y se avisa a todos. Devuelve true si se sigue (y si hay que forzar).
+async function overrule(title, why) {
+  if (!strict()) return { go: true, force: false };
+  const yes = await confirmDlg(title, `${why}. Si la app se equivoca con alguna carta, puedes hacerlo igualmente: se avisará a todos en el registro.`, 'Hacerlo igualmente', true);
+  return { go: !!yes, force: !!yes };
+}
+const needPrio = () => {
+  const v = V();
+  return !!v.stack.length && v.turn.prio !== v.me;
+};
+
 // ---------- piezas ----------
 function cardFace(c, size = 'small') {
   const d = c.def ? def(c.def) : null;
@@ -25,7 +52,7 @@ function cardFace(c, size = 'small') {
   if (hidden) return `<span class="back" aria-label="Carta boca abajo"></span>`;
   const src = imgOf(d, c.face || 0, size);
   const nm = nameOf(d, c.face || 0);
-  const pt = ptOf(c, d);
+  const pt = ptN(c);
   const body = src
     ? `<img src="${esc(src)}" alt="${esc(nm)}" loading="lazy" draggable="false">`
     : `<span class="txtcard"><b>${esc(nm)}</b><i>${esc(typeOf(d, c.face || 0))}</i>${pt ? `<em>${esc(pt.p)}/${esc(pt.t)}</em>` : ''}</span>`;
@@ -39,10 +66,13 @@ function badges(c) {
     if (k === '+1/+1' || k === '-1/-1') continue;
     out.push(`<b class="ctr ${k === 'loyalty' ? 'loy' : ''}">${k === 'loyalty' ? v : `${esc(k)} ${v}`}</b>`);
   }
-  const pt = c.z === 'battlefield' && d && isCreature(d, c.face) ? ptOf(c, d) : null;
+  const ch = c.z === 'battlefield' && d ? chars(c) : null;
+  const pt = ch && isCreature(d, c.face) && ch.p != null ? ch : null;
   let extra = '';
   if (pt?.changed) extra += `<b class="pt">${esc(pt.p)}/${esc(pt.t)}</b>`;
-  if (c.sick && d && isCreature(d, c.face) && !hasKw(d, 'Haste') && c.z === 'battlefield') extra += '<b class="sick" title="Mareo de invocación">zz</b>';
+  if (c.sick && d && isCreature(d, c.face) && !ch?.kw.has('haste') && c.z === 'battlefield') extra += '<b class="sick" title="Mareo de invocación">zz</b>';
+  const host = c.attach && V().cards[c.attach];
+  if (host) extra += `<b class="on">→ ${esc(host.def && !(host.down && host.ctrl !== V().me) ? nameOf(def(host.def), host.face) : 'boca abajo')}</b>`;
   if (c.att) extra += '<b class="flag att">Ataca</b>';
   if (c.blk) extra += '<b class="flag blk">Bloquea</b>';
   if (c.tok) extra += '<b class="flag tok">Ficha</b>';
@@ -112,7 +142,7 @@ function playersHtml(viewed = S.viewPid) {
       const extras = [p.poison ? `<i class="poi">Veneno ${p.poison}</i>` : '', p.energy ? `<i>Energía ${p.energy}</i>` : '', p.exp ? `<i>Exp ${p.exp}</i>` : ''].join('');
       const cmdMax = Math.max(0, ...Object.values(p.cmdDmg || {}));
       return `<div class="pchip ${cls}" data-a="viewP" data-id="${esc(p.id)}" role="button" tabindex="0">
-      <span class="nm">${p.id === v.me ? 'Tú' : esc(p.name)}${conn ? '' : ' · sin conexión'}</span>
+      <span class="nm">${p.id === v.me ? 'Tú' : esc(p.name)}${p.out ? (p.lost ? ' · ha perdido' : ' · se ha rendido') : conn ? '' : ' · sin conexión'}</span>
       <button class="life ${p.life <= 0 ? 'dead' : ''}" data-a="pStats" data-id="${esc(p.id)}" aria-label="Vidas de ${esc(p.name)}">${p.life}</button>
       <span class="mini">${icon('hand')}${z.handN} ${icon('lib')}${z.lib}${cmdMax ? ` <i class="${cmdMax >= 21 ? 'poi' : ''}">Cmd ${cmdMax}</i>` : ''}</span>
       ${extras ? `<span class="mini">${extras}</span>` : ''}
@@ -151,6 +181,10 @@ function barHtml() {
   const myTurn = v.turn.active === v.me;
   const ph = PHASES[v.turn.phase];
   const next = PHASES[v.turn.phase + 1];
+  // Elecciones de las reglas (leyendas, descartarse en la limpieza): van antes que nada
+  const choices = v.pendingChoice || [];
+  const myCh = choices.find((x) => x.pid === v.me);
+  if (myCh) return `<button class="btn primary grow" data-a="openChoice">${myCh.kind === 'discard' ? `Descartarte ${myCh.n === 1 ? 'una carta' : `${myCh.n} cartas`}` : `Elegir con qué ${esc(myCh.name)} te quedas`}</button>`;
   if (v.stack.length && v.turn.prio === v.me)
     return `<button class="btn" data-a="respond">Responder</button><button class="btn primary grow" data-a="passPrio">Pasar prioridad</button>`;
   if (v.stack.length) return `<button class="btn" data-a="gDraw">Robar</button><span class="bar-msg">Esperando a ${esc(pl(v.turn.prio)?.name || '—')}…</span>`;
@@ -158,6 +192,7 @@ function barHtml() {
   const trigs = v.pendingTrig || [];
   if (trigs.some((t) => t.pid === v.me)) return `<button class="btn primary grow" data-a="openTrig">Decidir disparo${trigs.filter((t) => t.pid === v.me).length > 1 ? 's' : ''}</button>`;
   if (trigs.length && !v.stack.length) return `<span class="bar-msg">Esperando a que ${esc([...new Set(trigs.map((t) => pl(t.pid)?.name))].join(', '))} decida su disparo…</span>`;
+  if (choices.length) return `<span class="bar-msg">Esperando a que ${esc(pl(choices[0].pid)?.name || '')} ${choices[0].kind === 'discard' ? 'se descarte' : 'elija qué leyenda se queda'}…</span>${myTurn || R().isHost ? '<button class="btn" data-a="forceChoice">Seguir</button>' : ''}`;
   // Bloqueos: el defensor decide; los demás esperan (el activo puede seguir sin esperar)
   if (blocksPendingFor(v, v.me)) return `<button class="btn primary grow" data-a="openBlocks">Decidir bloqueos</button>`;
   const waiting = v.combat && PHASES[v.turn.phase]?.k === 'block' ? v.combat.asked.filter((pid) => !v.combat.done.includes(pid)) : [];
@@ -171,14 +206,13 @@ function handHtml() {
   const v = V();
   const z = v.zones[v.me];
   if (!z.hand.length) return '<p class="hand-empty">Mano vacía</p>';
-  const srcs = manaOn() ? mySources() : null;
   return z.hand
     .map((i) => {
       const c = v.cards[i];
       if (!c) return '';
       const d = def(c.def);
       // Apagada si no la puedes pagar ahora con tu reserva y tus fuentes sin girar
-      const cant = srcs && d && !isLand(d, c.face) && !canPay(manaCostOf(d, c.face), srcs).ok;
+      const cant = manaOn() && d && !isLand(d, c.face) && !castable(c);
       return `<button class="hcard ${cant ? 'cant' : ''}" data-a="cardMenu" data-lp="cardMenu" data-i="${esc(i)}">${cardFace(c)}</button>`;
     })
     .join('');
@@ -206,6 +240,36 @@ function mySources(skip = null) {
 }
 function canPay(costStr, srcs = mySources(), x = 0, extra = 0) {
   return planPayment(me()?.pool || {}, srcs, parseCost(costStr, x, extra));
+}
+
+// Coste de lanzar una carta ahora, con lo que la abarata o encarece, y cómo se pagaría.
+// opt: { kick, evoke, convoke: [criaturas], delve: [cartas del cementerio], x, extraStr (guarda) }
+function castPlan(c, opt = {}) {
+  const v = V();
+  const tax = c.z === 'command' && c.cmd ? (pl(c.owner)?.cmdTax?.[c.iid] || 0) * 2 : 0;
+  const sc = spellCost(v, v.me, c, def, { from: c.z, kick: !!opt.kick, evoke: !!opt.evoke, tax }, statics());
+  const str = sc.str + (opt.extraStr || '');
+  let cost = parseCost(str, opt.x || 0, sc.extra, sc.reduce);
+  const nDelve = Math.min((opt.delve || []).length, cost.generic);
+  if (nDelve) cost = parseCost(str, opt.x || 0, sc.extra, sc.reduce + nDelve);
+  let used = [];
+  if (opt.convoke?.length) {
+    const r = convokeApply(cost, opt.convoke.map((i) => ({ iid: i, colors: colorsOf(def(v.cards[i]?.def)) })));
+    cost = r.cost;
+    used = r.used;
+  }
+  return { sc, cost, nDelve, used, tax, plan: planPayment(me()?.pool || {}, mySources(used), cost) };
+}
+const myUntappedCreatures = () => {
+  const v = V();
+  return v.zones[v.me].battlefield.map((i) => v.cards[i]).filter((c) => c && !c.tapped && !c.down && isCreature(def(c.def), c.face));
+};
+// ¿Se puede pagar de alguna forma (con todo lo que convoque o excave, o evocándola)?
+function castable(c) {
+  const v = V();
+  const o = castOptions(def(c.def), c.face);
+  const all = { delve: o.delve ? v.zones[v.me].graveyard.filter((i) => i !== c.iid) : [], convoke: o.convoke ? myUntappedCreatures().map((x) => x.iid) : [] };
+  return castPlan(c, all).plan.ok || (!!o.evoke && castPlan(c, { ...all, evoke: true }).plan.ok);
 }
 function manaBarHtml(always = false) {
   const v = V();
@@ -290,7 +354,7 @@ function inspectHtml() {
   const hidden = !d || (c.down && c.ctrl !== v.me && c.owner !== v.me);
   if (hidden) return '<span class="back big"></span>';
   const src = imgOf(d, c.face || 0, 'normal');
-  const pt = c.z === 'battlefield' && isCreature(d, c.face) ? ptOf(c, d) : null;
+  const pt = c.z === 'battlefield' && isCreature(d, c.face) ? ptN(c) : null;
   const notes = [pt?.changed ? `Ahora ${pt.p}/${pt.t}` : '', c.dmg && c.z === 'battlefield' ? `${c.dmg} daño` : '', c.note || ''].filter(Boolean);
   return `${src ? `<img src="${esc(src)}" alt="${esc(nameOf(d, c.face || 0))}">` : `<span class="txtcard big"><b>${esc(nameOf(d, c.face || 0))}</b><i>${esc(typeOf(d, c.face || 0))}</i></span>`}
     ${notes.length ? `<p>${esc(notes.join(' · '))}</p>` : ''}`;
@@ -331,7 +395,11 @@ SCREENS.game = {
     const viewing = pl(S.viewPid);
     const need = P && !P.kept ? Math.max(0, P.mull - (v.settings.freeMull === 'always' || v.players.length > 2 ? 1 : 0)) : 0;
     const status = r.isHost ? '' : r.status === 'ready' ? '' : '<div class="netwarn">Reconectando con el anfitrión…</div>';
-    const over = v.over ? `<div class="over"><b>${esc(pl(v.over.winner)?.name || '')} gana la partida</b>${r.isHost ? '<button class="btn small primary" data-a="rematch">Revancha</button>' : ''}<button class="btn small" data-a="gLeave">Salir</button></div>` : '';
+    const over = v.over
+      ? `<div class="over"><b>${esc(overMsg(v))}</b>${r.isHost ? '<button class="btn small primary" data-a="rematch">Revancha</button>' : ''}<button class="btn small" data-a="gLeave">Salir</button></div>`
+      : P?.out
+        ? `<div class="over"><b>${P.lost ? `Has perdido: ${esc(P.lost)}` : 'Te has rendido'}</b><button class="btn small" data-a="gLeave">Salir</button></div>`
+        : '';
     const mull = P && !P.kept && !P.out ? `<div class="mull"><span>${P.mull ? `Mulligan ${P.mull}: ${need ? `al quedarte pondrás ${need} carta${need > 1 ? 's' : ''} en el fondo` : 'gratis'}` : '¿Te quedas esta mano?'}</span><button class="btn small" data-a="mulligan">Mulligan</button><button class="btn small primary" data-a="keep">Quedarme</button></div>` : '';
     const menuBtn = `<button class="icon-btn" data-a="gMenu" aria-label="Menú" title="Menú">${icon('menu')}</button>`;
     const logBtn = `<button class="icon-btn" data-a="logSheet" aria-label="Registro" title="Registro">${icon('stack')}</button>`;
@@ -406,6 +474,12 @@ SCREENS.game = {
       navigator.vibrate?.(30);
       openTrig(myTrig);
     }
+    const myCh = (v.pendingChoice || []).find((x) => x.pid === v.me);
+    if (myCh && S.choiceAsked !== myCh.id && !S.sheets.length) {
+      S.choiceAsked = myCh.id;
+      navigator.vibrate?.(30);
+      openSheet('choice', { id: myCh.id, sel: [] });
+    }
     if (blocksPendingFor(v, v.me) && S.blockAsked !== `${v.turn.n}` && !S.sheets.length) {
       S.blockAsked = `${v.turn.n}`;
       navigator.vibrate?.([40, 60, 40]);
@@ -414,6 +488,14 @@ SCREENS.game = {
     keepAwake();
   },
 };
+
+function overMsg(v) {
+  const w = pl(v.over?.winner);
+  if (w) return w.id === v.me ? '¡Has ganado la partida!' : `${w.name} gana la partida`;
+  const P = me();
+  if (v.players.length === 1) return P?.lost ? `Fin de la partida: ${P.lost}` : 'Fin de la partida';
+  return 'Empate: nadie gana';
+}
 
 let wakeLock = null;
 async function keepAwake() {
@@ -532,6 +614,10 @@ SHEETS.gcard = {
         if (combat || c.blk) acts.push(B(c.blk ? 'No bloquear' : 'Bloquear', 'gBlock'));
       }
       acts.push(B('Contadores', 'gCtr'));
+      if (mine && !hidden && /\b(Aura|Equipment)\b/.test(typeOf(d, c.face))) {
+        acts.push(B(c.attach ? 'Anexar a otra…' : 'Anexar a…', 'gAttach'));
+        if (c.attach) acts.push(B('Desanexar', 'gUnattach'));
+      }
       if (!hidden && d) acts.push(B(abs.length ? 'Otra habilidad o disparo' : 'Habilidad a la pila', 'gAbil'));
       if (!hidden && d?.faces && d.faces.length > 1) acts.push(B(d.dfc ? 'Transformar' : 'Cambiar cara', 'gFlip'));
       acts.push(B(c.down ? 'Poner boca arriba' : 'Poner boca abajo', 'gDown'));
@@ -558,14 +644,24 @@ SHEETS.gcard = {
       if (c.cmd && z !== 'command') mv('command', 'A la zona de mando');
     }
     if (!hidden && d?.tokens?.length) acts.push(B(`Crear sus fichas (${d.tokens.length})`, 'gTokens'));
-    const ptNow = f && isCreature(d, c.face) ? ptOf(c, d) : null;
+    const ch = z === 'battlefield' && !hidden ? chars(c) : null;
+    const ptNow = f && isCreature(d, c.face) ? (ch ? (ch.p != null ? ch : null) : ptOf(c, d)) : null;
+    // Lo que tiene ahora sin ponerlo en su texto (señores, equipos, auras, «hasta el final del turno»)
+    const gained = ch ? [...ch.kw].filter((k) => !selfKeywords(d, c.face).kw.includes(k)) : [];
+    const host = c.attach && v.cards[c.attach];
+    const onIt = z === 'battlefield' ? Object.values(v.cards).filter((x) => x.attach === c.iid && x.z === 'battlefield') : [];
     const where = `${ZONE_NAMES[z] || z}${owner && owner.id !== v.me ? ` de ${owner.name}` : ''}${c.ctrl !== c.owner && z === 'battlefield' ? ` · controlada por ${pl(c.ctrl)?.name}` : ''}`;
     return `<div class="card-detail ingame">
       <div class="imgs">${hidden ? '<span class="back big"></span>' : imgOf(d, c.face, 'normal') ? `<img class="card-img" src="${esc(imgOf(d, c.face, 'normal'))}" alt="${esc(f.name)}">` : `<span class="txtcard big"><b>${esc(f.name)}</b><i>${esc(f.type_line)}</i></span>`}</div>
       <div class="txt">
         <p class="where">${esc(where)}${c.tok ? ' · ficha' : ''}${c.cmd ? ' · comandante' : ''}</p>
         ${f ? `<p class="tl"><b>${esc(f.name)}</b><span class="mana">${symText(f.mana_cost || '')}</span></p><p class="ty">${esc(f.type_line || '')}</p><p class="ot">${symText(f.oracle_text || '')}</p>` : '<p class="ot">No puedes ver esta carta.</p>'}
-        ${ptNow ? `<p class="ptx">${esc(ptNow.p)}/${esc(ptNow.t)}${ptNow.changed ? ' (con contadores)' : ''}</p>` : ''}
+        ${ptNow ? `<p class="ptx">${esc(ptNow.p)}/${esc(ptNow.t)}${ptNow.changed ? ` (con ${[c.ctr?.['+1/+1'] || c.ctr?.['-1/-1'] ? 'contadores' : '', ch?.by.length || c.pump ? 'efectos' : ''].filter(Boolean).join(' y ') || 'cambios'})` : ''}</p>` : ''}
+        ${gained.length ? `<p class="hint">Ahora tiene: ${esc(gained.map(kwName).join(', '))}</p>` : ''}
+        ${ch?.by.length ? `<p class="hint">Mejorada por: ${esc([...new Set(ch.by)].join(', '))}</p>` : ''}
+        ${ch?.noBlock || ch?.noAttack ? `<p class="hint warn-t">${ch.noAttack && ch.noBlock ? 'No puede atacar ni bloquear' : ch.noBlock ? 'No puede bloquear' : 'No puede atacar'}</p>` : ''}
+        ${host ? `<p class="hint">Anexada a ${esc(host.def && !(host.down && host.ctrl !== v.me) ? nameOf(def(host.def), host.face) : 'una carta boca abajo')}</p>` : ''}
+        ${onIt.length ? `<p class="hint">Lleva: ${esc(onIt.map((x) => nameOf(def(x.def), x.face)).join(', '))}</p>` : ''}
         ${Object.keys(c.ctr || {}).length ? `<p class="hint">Contadores: ${Object.entries(c.ctr).map(([k, n]) => `${esc(k === 'loyalty' ? 'lealtad' : k)} ${n}`).join(', ')}</p>` : ''}
         ${c.note ? `<p class="hint">Nota: ${esc(c.note)}</p>` : ''}
         ${c.dmg ? `<p class="hint">Daño recibido este turno: ${c.dmg}</p>` : ''}
@@ -596,40 +692,119 @@ A.gTap = (ds) => doClose({ type: 'tap', iid: curIid(ds) });
 A.gPlay = (ds) => doClose({ type: 'play', iid: curIid(ds) });
 A.gCast = (ds) => castFlow(curIid(ds));
 
-// Lanzar: primero se comprueba el maná; después, si hay efectos, se eligen objetivos (y X)
-async function castFlow(iid, { free = false } = {}) {
+// Lanzar: primero la prioridad; después, si la carta tiene estímulo, evocar, convocar o excavar, cómo
+// se paga; luego se comprueba el maná y, si hay efectos, se eligen objetivos (y X).
+async function castFlow(iid, { free = false, force = false, pay = null } = {}) {
   const v = V();
   const c = v.cards[iid];
   const d = c && def(c.def);
   if (!c || !d) return doClose({ type: 'cast', iid });
-  const cost = manaCostOf(d, c.face);
-  const tax = c.z === 'command' && c.cmd ? (pl(c.owner)?.cmdTax?.[iid] || 0) * 2 : 0;
-  const hasX = /\{X\}/.test(cost);
+  const name = nameOf(d, c.face);
+  if (!force && needPrio()) {
+    closeSheet(true);
+    const r = await overrule('No tienes la prioridad', `Ahora la tiene ${pl(v.turn.prio)?.name || 'otro jugador'}: solo puedes lanzar cuando te la pasen`);
+    if (!r.go) return;
+    force = r.force;
+  }
+  const o = castOptions(d, c.face);
+  if (!pay && !free && (o.kicker || o.evoke || (manaOn() && (o.convoke || o.delve)))) {
+    closeSheet(true);
+    return openSheet('pay', { iid, kick: false, evoke: false, convoke: [], delve: [], force });
+  }
+  pay ||= {};
+  const cp = castPlan(c, pay);
+  const cost = cp.sc.str + (cp.tax ? ` +{${cp.tax}}` : '');
+  const hasX = /\{X\}/.test(cp.sc.str);
   let payTxt = '';
   if (manaOn() && !free) {
-    const plan = canPay(cost, mySources(), 0, tax);
-    if (!plan.ok) return openSheet('nomana', { kind: 'cast', iid, name: nameOf(d, c.face), cost: cost + (tax ? ` +{${tax}}` : ''), missing: costText(plan.missing) });
-    payTxt = payPreview(plan);
+    if (!cp.plan.ok) return openSheet('nomana', { kind: 'cast', iid, name, cost, missing: costText(cp.plan.missing), force, pay });
+    payTxt = payPreview(cp.plan, cp);
   }
-  const parsed = !c.down ? spellEffects(d, c.face) : null;
-  if (v.stack.length && v.turn.prio !== v.me) toast('No tienes la prioridad, pero se añade a la pila igualmente', 'warn');
-  if (parsed?.fx.length) return openFx({ mode: 'cast', iid, parsed, d, c, free, costX: hasX, cost: cost + (tax ? ` +{${tax}}` : ''), payTxt });
+  const parsed = !c.down ? castEffects(d, c.face) : null;
+  const src = { ctrl: v.me, colors: colorsOf(d), typeLine: typeOf(d, c.face) };
+  if (parsed?.fx.length) return openFx({ mode: 'cast', iid, parsed, d, c, free, force, pay, src, costX: hasX, cost, payTxt, notes: cp.sc.notes.filter((n) => !/^impuesto/.test(n)) });
   let x;
   if (hasX) {
-    const r = await ask({ title: `Valor de X para ${nameOf(d, c.face)}`, fields: [{ k: 'x', label: 'X', type: 'number', value: 0 }] });
+    const r = await ask({ title: `Valor de X para ${name}`, fields: [{ k: 'x', label: 'X', type: 'number', value: 0 }] });
     if (!r) return;
     x = parseInt(r.x, 10) || 0;
   }
-  doClose({ type: 'cast', iid, free, x });
+  doClose({ type: 'cast', iid, free, x, force, ...pay });
 }
 
-// «Se paga girando Mountain, Taiga» / «Se paga con tu reserva»
-function payPreview(plan) {
-  if (!plan.taps.length) return 'Se paga con tu reserva.';
+// «Se paga girando Mountain, Taiga» / «Se paga con tu reserva» (y lo que convoca o excava)
+function payPreview(plan, cp = null) {
   const v = V();
-  const names = plan.taps.map((t) => nameOf(def(v.cards[t.iid]?.def), 0));
-  return `Se paga girando ${names.join(', ')}${plan.life ? ` y ${plan.life} vidas` : ''}.`;
+  const nm = (i) => nameOf(def(v.cards[i]?.def), v.cards[i]?.face || 0);
+  const parts = [];
+  if (plan.taps.length) parts.push(`girando ${plan.taps.map((t) => nm(t.iid)).join(', ')}`);
+  if (cp?.used.length) parts.push(`convocando con ${cp.used.map(nm).join(', ')}`);
+  if (cp?.nDelve) parts.push(`exiliando ${cp.nDelve} carta${cp.nDelve === 1 ? '' : 's'} del cementerio`);
+  if (plan.life) parts.push(`pagando ${plan.life} vidas`);
+  return parts.length ? `Se paga ${parts.join(', ')}.` : 'Se paga con tu reserva.';
 }
+
+// Cómo se paga: estímulo, evocar, convocar (girar criaturas) y excavar (exiliar del cementerio)
+SHEETS.pay = {
+  title: (sh) => `Lanzar ${nameOf(def(V()?.cards[sh.iid]?.def), V()?.cards[sh.iid]?.face || 0)}`,
+  wide: true,
+  html(sh) {
+    const v = V();
+    const c = v.cards[sh.iid];
+    if (!c) return '<p class="empty">La carta ya no está.</p>';
+    const d = def(c.def);
+    const o = castOptions(d, c.face);
+    const cp = castPlan(c, sh);
+    const chip = (a, i, on, label, sub = '') => `<button class="tgc ${on ? 'on' : ''}" data-a="${a}" data-i="${esc(i)}">${esc(label)}${sub ? `<small>${esc(sub)}</small>` : ''}</button>`;
+    const rows = [];
+    if (o.kicker) rows.push(`<label class="check-l"><input type="checkbox" data-ch="payKick" ${sh.kick ? 'checked' : ''}><span>Pagar el estímulo ${symText(o.kicker.mana || '')}${o.kicker.other.length ? ` (${esc(o.kicker.other.join(', '))}: a mano)` : ''}</span></label>`);
+    if (o.evoke) rows.push(`<label class="check-l"><input type="checkbox" data-ch="payEvoke" ${sh.evoke ? 'checked' : ''}><span>Evocar por ${symText(o.evoke.mana || '{0}')}${o.evoke.other.length ? ` y ${esc(o.evoke.other.join(', '))} (a mano)` : ''}: se sacrifica al entrar</span></label>`);
+    if (!manaOn()) return `${rows.join('')}<div class="actions"><button class="btn primary block" data-a="payGo">Seguir</button></div>`;
+    if (o.convoke) {
+      const cs = myUntappedCreatures();
+      rows.push(`<h4 class="grp">Convocar: gira criaturas para pagar</h4><p class="hint">Cada una paga {1} o un maná de su color.</p><div class="tgs">${cs.map((x) => chip('payConv', x.iid, sh.convoke.includes(x.iid), nameOf(def(x.def), x.face), sh.convoke.includes(x.iid) && !cp.used.includes(x.iid) ? 'no hace falta' : '')).join('') || '<p class="hint">No tienes criaturas sin girar.</p>'}</div>`);
+    }
+    if (o.delve) {
+      const gy = v.zones[v.me].graveyard.filter((i) => i !== c.iid);
+      rows.push(`<h4 class="grp">Excavar: exilia cartas de tu cementerio</h4><p class="hint">Cada una paga {1} del coste genérico.</p><div class="tgs">${gy.map((i) => chip('payDelve', i, sh.delve.includes(i), nameOf(def(v.cards[i]?.def), v.cards[i]?.face || 0))).join('') || '<p class="hint">Tu cementerio está vacío.</p>'}</div>`);
+    }
+    const left = costText(cp.cost);
+    // Estímulo y evocar ya se ven en las casillas; aquí, lo demás (afinidad, lo que abaratan tus permanentes...)
+    const notes = cp.sc.notes.filter((n) => !/^(impuesto|estímulo|evocar)/.test(n));
+    return `${rows.join('')}
+      <div class="check ${cp.plan.ok ? '' : 'bad'}">Coste: ${symText(cp.sc.str || '{0}')}${cp.tax ? ` +${cp.tax} de impuesto` : ''}${notes.length ? ` · ${esc(notes.join(', '))}` : ''}<br>
+      ${cp.plan.ok ? esc(payPreview(cp.plan, cp)) : `Te falta: ${symText(costText(cp.plan.missing))}`}${left && left !== costText(parseCost(cp.sc.str)) ? `<br><small>Queda por pagar con maná: ${symText(left)}</small>` : ''}</div>
+      <div class="actions"><button class="btn primary block" data-a="payGo">Seguir</button></div>`;
+  },
+};
+A.payKick = (val) => {
+  topSheet().kick = val;
+  renderSheet();
+};
+A.payEvoke = (val) => {
+  topSheet().evoke = val;
+  renderSheet();
+};
+const toggleIn = (list, i) => (list.includes(i) ? list.filter((x) => x !== i) : [...list, i]);
+A.payConv = (ds) => {
+  const sh = topSheet();
+  sh.convoke = toggleIn(sh.convoke, ds.i);
+  renderSheet();
+};
+A.payDelve = (ds) => {
+  const sh = topSheet();
+  sh.delve = toggleIn(sh.delve, ds.i);
+  renderSheet();
+};
+A.payGo = () => {
+  const sh = topSheet();
+  closeSheet(true);
+  const c = V()?.cards[sh.iid];
+  // Solo se mandan las criaturas y cartas que de verdad pagan algo
+  const cp = c ? castPlan(c, sh) : null;
+  const pay = { kick: sh.kick, evoke: sh.evoke, convoke: cp ? cp.used : [], delve: cp ? sh.delve.slice(0, cp.nDelve) : [] };
+  castFlow(sh.iid, { force: sh.force, pay });
+};
 
 // No llega el maná: se explica qué falta y se deja lanzar igualmente (avisando a todos)
 SHEETS.nomana = {
@@ -643,8 +818,8 @@ SHEETS.nomana = {
 A.nmGo = () => {
   const sh = topSheet();
   closeSheet(true);
-  if (sh.kind === 'cast') castFlow(sh.iid, { free: true });
-  else activateFlow(sh.iid, sh.n, { free: true });
+  if (sh.kind === 'cast') castFlow(sh.iid, { free: true, force: sh.force, pay: sh.pay });
+  else activateFlow(sh.iid, sh.n, { free: true, force: sh.force });
 };
 
 // Reserva de maná: ver y corregir a mano
@@ -672,10 +847,25 @@ A.gBlock = (ds) => {
   const iid = curIid(ds);
   if (V()?.cards[iid]?.blk) return doClose({ type: 'block', iid });
   const atts = attackersOn(V().me);
-  if (atts.length <= 1) return doClose({ type: 'block', iid, of: atts[0]?.iid });
+  if (atts.length <= 1) return blockOne(iid, atts[0]?.iid);
   closeSheet(true);
   openSheet('blockOf', { iid });
 };
+// Bloquear con una criatura desde su menú: si no puede, se pregunta si hacerlo igualmente
+async function blockOne(iid, of) {
+  closeSheet(true);
+  const v = V();
+  const b = v.cards[iid];
+  const at = of && v.cards[of];
+  const why = b && at ? blockIssue(v, at, b, def, statics()) : null;
+  let force = false;
+  if (why) {
+    const r = await overrule('Ese bloqueo no es legal', `${nameOf(def(b.def), b.face)} no puede bloquear a ${nameOf(def(at.def), at.face)}: ${why}`);
+    if (!r.go) return;
+    force = r.force;
+  }
+  act({ type: 'block', iid, of, force });
+}
 A.gFlip = (ds) => {
   act({ type: 'flip', iid: curIid(ds) });
 };
@@ -697,6 +887,26 @@ SHEETS.control = {
       .join('')}</div>`,
 };
 A.gCtrlTo = (ds) => doClose({ type: 'control', iid: ds.i, to: ds.id });
+
+// Anexar a mano un aura o un equipo (sin pagar: para equipar pagando, usa su habilidad «Equipar»)
+A.gAttach = () => openSheet('attach', { iid: topSheet().iid });
+A.gUnattach = () => doClose({ type: 'attach', iid: topSheet().iid, to: null });
+SHEETS.attach = {
+  title: () => 'Anexar a…',
+  html(sh) {
+    const v = V();
+    const list = [];
+    for (const p of v.players)
+      for (const iid of v.zones[p.id].battlefield) {
+        const c = v.cards[iid];
+        const d = c && def(c.def);
+        if (!c || iid === sh.iid || !d || (c.down && c.ctrl !== v.me) || !isCreature(d, c.face)) continue;
+        list.push(`<button class="tgc" data-a="attTo2" data-i="${esc(iid)}">${esc(nameOf(d, c.face))}<small>${c.ctrl === v.me ? 'tuya' : `de ${esc(pl(c.ctrl)?.name || '')}`}</small></button>`);
+      }
+    return `<p class="hint">Se anexa sin pagar nada. Para equipar pagando su coste, usa el botón «Equipar» de la carta.</p><div class="tgs">${list.join('') || '<p class="hint">No hay criaturas en el campo.</p>'}</div>`;
+  },
+};
+A.attTo2 = (ds) => doClose({ type: 'attach', iid: topSheet().iid, to: ds.i });
 
 // ---------- contadores ----------
 A.gCtr = () => openSheet('ctr', { iid: topSheet().iid });
@@ -742,16 +952,26 @@ SHEETS.abil = {
       <button class="btn primary block">Poner en la pila</button></form>`;
   },
 };
+// Las habilidades activadas necesitan la prioridad (los disparos no)
+async function abilityGo(iid, text, trigger) {
+  let force = false;
+  if (!trigger && needPrio()) {
+    const r = await overrule('No tienes la prioridad', `Ahora la tiene ${pl(V().turn.prio)?.name || 'otro jugador'}: solo puedes activar habilidades cuando te la pasen`);
+    if (!r.go) return;
+    force = r.force;
+  }
+  doClose({ type: 'ability', iid, text, trigger, force });
+}
 A.abilPick = (ds) => {
   const sh = topSheet();
   const c = V()?.cards[sh.iid];
   const l = abilityLines(def(c.def), c.face)[parseInt(ds.n, 10)];
-  if (l) doClose({ type: 'ability', iid: sh.iid, text: l.text, trigger: l.kind === 'trigger' });
+  if (l) abilityGo(sh.iid, l.text, l.kind === 'trigger');
 };
 A.abilFree = (f) => {
   const t = f.elements.t.value.trim();
   if (!t) return toast('Escribe qué hace', 'err');
-  doClose({ type: 'ability', iid: topSheet().iid, text: t, trigger: f.elements.trig.checked });
+  abilityGo(topSheet().iid, t, f.elements.trig.checked);
 };
 
 // ---------- efectos: objetivos, habilidades y responder ----------
@@ -768,10 +988,13 @@ const keyRef = (k) => {
   return { [t]: id.join(':') };
 };
 
-// Posibles objetivos: jugadores y permanentes del campo, u objetos de la pila
-function candidates(spec) {
+// Posibles objetivos: jugadores y permanentes del campo, u objetos de la pila.
+// src: la fuente (para antimaleficio, velo, protección y guarda). ok: encaja y se puede elegir.
+function candidates(spec, src = null) {
   const v = V();
   const out = [];
+  const prot = (ref) => (src ? canTarget(v, src, ref, def, statics()) : { ok: true });
+  const sub = (base, r) => (!r.ok ? `${base} · ${r.why}` : r.ward ? `${base} · guarda ${r.ward.mana || (r.ward.life ? `${r.ward.life} vidas` : '')}` : base);
   if (spec.stack) {
     for (const it of [...v.stack].reverse()) {
       const c = it.iid ? v.cards[it.iid] : null;
@@ -782,20 +1005,25 @@ function candidates(spec) {
     return out;
   }
   for (const p of v.players)
-    if (!p.out) out.push({ ref: { p: p.id }, label: p.id === v.me ? 'Tú' : p.name, sub: `${p.life} vidas`, ok: matchTarget(spec, { player: { isMe: p.id === v.me } }), mine: p.id === v.me });
+    if (!p.out) {
+      const r = prot({ p: p.id });
+      out.push({ ref: { p: p.id }, label: p.id === v.me ? 'Tú' : p.name, sub: sub(`${p.life} vidas`, r), ok: r.ok && matchTarget(spec, { player: { isMe: p.id === v.me } }), fits: matchTarget(spec, { player: { isMe: p.id === v.me } }), why: r.why, mine: p.id === v.me });
+    }
   for (const p of v.players)
     for (const iid of v.zones[p.id].battlefield) {
       const c = v.cards[iid];
       const d = c && def(c.def);
       const hidden = !d || (c.down && c.ctrl !== v.me);
-      out.push({ ref: { c: iid }, label: hidden ? 'Carta boca abajo' : nameOf(d, c.face), sub: c.ctrl === v.me ? 'tuya' : `de ${pl(c.ctrl)?.name || ''}`, ok: !hidden && matchTarget(spec, { card: { type_line: typeOf(d, c.face), mine: c.ctrl === v.me } }), mine: c.ctrl === v.me });
+      const fits = !hidden && matchTarget(spec, { card: { type_line: typeOf(d, c.face), mine: c.ctrl === v.me } });
+      const r = fits ? prot({ c: iid }) : { ok: true };
+      out.push({ ref: { c: iid }, label: hidden ? 'Carta boca abajo' : nameOf(d, c.face), sub: sub(c.ctrl === v.me ? 'tuya' : `de ${pl(c.ctrl)?.name || ''}`, r), ok: fits && r.ok, fits, why: r.why, mine: c.ctrl === v.me });
     }
   return out;
 }
 
 // Objetivo propuesto: el último hechizo de otro jugador (para contrarrestar) o el único oponente
-function defaultTarget(spec) {
-  const ok = candidates(spec).filter((x) => x.ok);
+function defaultTarget(spec, src) {
+  const ok = candidates(spec, src).filter((x) => x.ok);
   if (spec.stack) return (ok.find((x) => !x.mine) || ok[0])?.ref || null;
   if (spec.players === 'opp' && !spec.types.length) return ok.length === 1 ? ok[0].ref : null;
   return null;
@@ -820,7 +1048,7 @@ function tokenDefs(d, fx) {
   return out;
 }
 
-function openFx({ mode, iid, idx, parsed, d, c, free = false, costX = false, cost = '', payTxt = '', trigId = null }) {
+function openFx({ mode, iid, idx, parsed, d, c, free = false, force = false, pay = null, src = null, notes = [], costX = false, cost = '', payTxt = '', trigId = null }) {
   closeSheet(true);
   const fx = parsed.fx;
   const type = xHint(face(d, c.face)?.oracle_text || d.oracle_text);
@@ -836,16 +1064,20 @@ function openFx({ mode, iid, idx, parsed, d, c, free = false, costX = false, cos
     idx,
     name: nameOf(d, c.face),
     fx,
-    rest: parsed.rest,
+    rest: parsed.rest.filter((r) => pay?.kick || !/^if ~ was kicked\b/i.test(r)),
     modal: parsed.modal,
     costText: cost || (parsed.costText ? parsed.costText.replace(/~/g, nameOf(d, c.face)) : ''),
     payTxt,
     free,
     trigId,
+    force,
+    pay,
+    src,
+    notes,
     trigText: mode === 'trig' ? parsed.text.replace(/~/g, nameOf(d, c.face)) : '',
     optional: !!parsed.optional || !!parsed.cond,
     on: fx.map(() => !parsed.modal),
-    tg: fx.map((e) => (e.tg ? defaultTarget(e.tg) : null)),
+    tg: fx.map((e) => (e.tg ? defaultTarget(e.tg, src) : null)),
     needX: needsX(parsed) || costX,
     x,
     xType: type,
@@ -868,19 +1100,21 @@ SHEETS.fx = {
         const on = sh.on[i];
         let tgs = '';
         if (e.tg && on) {
-          const all = candidates(e.tg);
+          const all = candidates(e.tg, sh.src);
           const good = all.filter((x) => x.ok);
-          const list = good.length ? good : all;
-          tgs = `${good.length ? '' : `<p class="hint warn-t">No hay ${esc(e.tg.label)} que encaje: puedes elegir otra cosa.</p>`}<div class="tgs">${
+          // Si no hay nada que encaje, se enseña todo (por si la app lee mal la carta); los protegidos, apagados
+          const list = good.length ? [...good, ...all.filter((x) => x.fits && !x.ok)] : all;
+          const why = all.some((x) => x.fits && !x.ok) ? 'que se pueda elegir' : 'que encaje';
+          tgs = `${good.length ? '' : `<p class="hint warn-t">No hay ${esc(e.tg.label)} ${why}: puedes elegir otra cosa.</p>`}<div class="tgs">${
             list.length
-              ? list.map((x) => `<button class="tgc ${refKey(sh.tg[i]) === refKey(x.ref) ? 'on' : ''}" data-a="fxTg" data-e="${i}" data-r="${esc(refKey(x.ref))}">${esc(x.label)}<small>${esc(x.sub)}</small></button>`).join('')
+              ? list.map((x) => `<button class="tgc ${refKey(sh.tg[i]) === refKey(x.ref) ? 'on' : ''} ${x.fits && !x.ok ? 'dim' : ''}" data-a="fxTg" data-e="${i}" data-r="${esc(refKey(x.ref))}">${esc(x.label)}<small>${esc(x.sub)}</small></button>`).join('')
               : '<p class="hint">No hay nada a lo que apuntar.</p>'
           }</div>`;
         }
         return `<li class="${on ? '' : 'off'}"><label class="check-l"><input type="checkbox" data-ch="fxOn" data-e="${i}" ${on ? 'checked' : ''}><span>${symText(describe(e, nameOfRef(sh.tg[i])))}${e.may ? ' <small>(opcional)</small>' : ''}</span></label>${tgs}</li>`;
       })
       .join('');
-    const prio = v.stack.length && v.turn.prio !== v.me ? '<p class="hint warn-t">No tienes la prioridad: se añadirá a la pila igualmente.</p>' : '';
+    const prio = needPrio() ? `<p class="hint warn-t">No tienes la prioridad${sh.force ? ': se avisará a todos' : ''}.</p>` : '';
     if (sh.mode === 'trig') {
       return `<p class="hint">${symText(sh.trigText)}</p>${sh.optional ? '<p class="hint">Es opcional o depende de una condición: úsalo solo si toca.</p>' : ''}
       ${sh.modal ? '<p class="hint">Elige el modo: marca solo lo que vayas a usar.</p>' : ''}
@@ -890,7 +1124,7 @@ SHEETS.fx = {
       <div class="actions"><button class="btn primary block" data-a="fxGo">Poner en la pila</button>
       <button class="btn block" data-a="fxGo" data-manual="1">${sh.optional ? 'No usarlo' : 'No ponerlo: lo hago a mano'}</button></div>`;
     }
-    return `${sh.costText ? `<p class="hint">Coste: ${symText(sh.costText)}${sh.payTxt ? ` · ${esc(sh.payTxt)}` : ''}${sh.free ? ' · <span class="warn-t">sin pagar el maná</span>' : ''}</p>` : ''}${prio}
+    return `${sh.costText ? `<p class="hint">Coste: ${symText(sh.costText)}${sh.notes?.length ? ` (${esc(sh.notes.join(', '))})` : ''}${sh.payTxt ? ` · ${esc(sh.payTxt)}` : ''}${sh.free ? ' · <span class="warn-t">sin pagar el maná</span>' : ''}</p>` : ''}${prio}
       ${sh.modal ? '<p class="hint">Elige el modo: marca solo lo que vayas a usar.</p>' : ''}
       <ul class="fxl">${items}</ul>
       ${sh.needX ? `<label class="field"><span>Valor de X${sh.xType ? ` (controlas ${sh.x} ${esc(sh.xType)})` : ''}</span><input type="number" inputmode="numeric" min="0" max="99" value="${esc(sh.x)}" data-in="fxX"></label>` : ''}
@@ -912,11 +1146,12 @@ A.fxTg = (ds) => {
 A.fxX = (val) => {
   topSheet().x = val;
 };
-A.fxGo = (ds) => {
+A.fxGo = async (ds) => {
   const sh = topSheet();
   if (sh.mode === 'trig' && ds.manual) return doClose({ type: 'trigger', id: sh.trigId, skip: true });
-  const a = sh.mode === 'cast' ? { type: 'cast', iid: sh.iid } : sh.mode === 'trig' ? { type: 'trigger', id: sh.trigId } : { type: 'activate', iid: sh.iid, idx: sh.idx };
+  const a = sh.mode === 'cast' ? { type: 'cast', iid: sh.iid, ...(sh.pay || {}) } : sh.mode === 'trig' ? { type: 'trigger', id: sh.trigId } : { type: 'activate', iid: sh.iid, idx: sh.idx };
   if (sh.free) a.free = true;
+  if (sh.force) a.force = true;
   if (ds.manual) {
     a.auto = false;
     if (sh.needX) a.x = parseInt(sh.x, 10) || 0;
@@ -926,6 +1161,20 @@ A.fxGo = (ds) => {
   const miss = sh.fx.findIndex((e, i) => sh.on[i] && e.tg && !e.opt && !sh.tg[i]);
   if (miss >= 0) return toast(`Elige el objetivo: ${sh.fx[miss].tg.label}`, 'err');
   if (sh.needX && String(sh.x).trim() === '') return toast('Pon el valor de X', 'err');
+  // Objetivos que no se pueden elegir: antimaleficio, velo, protección
+  if (!a.force && sh.src) {
+    const bad = [];
+    sh.fx.forEach((e, i) => {
+      if (!sh.on[i] || !e.tg || !sh.tg[i] || sh.tg[i].s) return;
+      const r = canTarget(V(), sh.src, sh.tg[i], def, statics());
+      if (!r.ok) bad.push(`${candidates(e.tg).find((x) => refKey(x.ref) === refKey(sh.tg[i]))?.label || 'Ese objetivo'} ${r.why}`);
+    });
+    if (bad.length) {
+      const r = await overrule('Ese objetivo no se puede elegir', bad.join('. '));
+      if (!r.go) return;
+      if (r.force) a.force = true;
+    }
+  }
   Object.assign(a, {
     targets: sh.tg,
     off: sh.on.map((on, i) => (on ? -1 : i)).filter((i) => i >= 0),
@@ -940,23 +1189,33 @@ function openTrig(pt) {
   const d = def(pt.def);
   const t = d && triggeredAbilities(d, pt.face)[pt.tidx];
   if (!t) return act({ type: 'trigger', id: pt.id, skip: true });
-  openFx({ mode: 'trig', trigId: pt.id, iid: pt.src, parsed: t, d, c: { face: pt.face } });
+  const v = V();
+  const src = sourceOf(v, v.cards[pt.src] || { def: pt.def, face: pt.face, z: 'graveyard' }, def, v.me, statics());
+  openFx({ mode: 'trig', trigId: pt.id, iid: pt.src, parsed: t, d, c: { face: pt.face }, src });
 }
 A.openTrig = () => {
   const pt = (V()?.pendingTrig || []).find((t) => t.pid === V().me);
   if (pt) openTrig(pt);
 };
 
-// Activar una habilidad: directa si no hay nada que elegir; si no, con la hoja de objetivos
-function activateFlow(iid, n, { free = false } = {}) {
-  const c = V()?.cards[iid];
+// Activar una habilidad: directa si no hay nada que elegir; si no, con la hoja de objetivos.
+// Las de maná no necesitan la prioridad; las demás sí.
+async function activateFlow(iid, n, { free = false, force = false } = {}) {
+  const v = V();
+  const c = v?.cards[iid];
   const d = c && def(c.def);
   const ab = d && activatedAbilities(d, c.face)[n];
   if (!ab) return toast('Esa habilidad ya no está', 'err');
+  if (!ab.mana && !force && needPrio()) {
+    closeSheet(true);
+    const r = await overrule('No tienes la prioridad', `Ahora la tiene ${pl(v.turn.prio)?.name || 'otro jugador'}: solo puedes activar habilidades cuando te la pasen`);
+    if (!r.go) return;
+    force = r.force;
+  }
   // Coste de maná de la habilidad: si no llega, se avisa (la propia carta no cuenta si se gira)
   if (ab.cost.mana && manaOn() && !free) {
     const plan = canPay(ab.cost.mana, mySources(ab.cost.tap ? iid : null));
-    if (!plan.ok) return openSheet('nomana', { kind: 'act', iid, n, name: nameOf(d, c.face), cost: ab.cost.mana, missing: costText(plan.missing) });
+    if (!plan.ok) return openSheet('nomana', { kind: 'act', iid, n, name: nameOf(d, c.face), cost: ab.cost.mana, missing: costText(plan.missing), force });
   }
   if (ab.mana) {
     // Si da a elegir (tierra doble, «cualquier color»), se pregunta el color
@@ -964,8 +1223,8 @@ function activateFlow(iid, n, { free = false } = {}) {
     if (opts.length > 1 && manaOn()) return openSheet('manaPick', { iid, n, name: nameOf(d, c.face), opts, free });
     return doClose({ type: 'activate', iid, idx: n, free });
   }
-  if (!(ab.fx.some((e) => e.tg) || needsX(ab) || ab.modal)) return doClose({ type: 'activate', iid, idx: n, free, tokDefs: tokenDefs(d, ab.fx) });
-  openFx({ mode: 'act', iid, idx: n, parsed: ab, d, c, free });
+  if (!(ab.fx.some((e) => e.tg) || needsX(ab) || ab.modal)) return doClose({ type: 'activate', iid, idx: n, free, force, tokDefs: tokenDefs(d, ab.fx) });
+  openFx({ mode: 'act', iid, idx: n, parsed: ab, d, c, free, force, src: sourceOf(v, c, def, v.me, statics()) });
 }
 SHEETS.manaPick = {
   title: (sh) => `${sh.name}: ¿qué maná añades?`,
@@ -1006,7 +1265,7 @@ SHEETS.respond = {
     const card = (c) => {
       const d = def(c.def);
       const src = imgOf(d, c.face, 'small');
-      const cant = srcs && !canPay(manaCostOf(d, c.face), srcs).ok;
+      const cant = srcs && !castable(c);
       return `<button class="gcard ${cant ? 'cant' : ''}" data-a="respCast" data-i="${esc(c.iid)}">${src ? `<img src="${esc(src)}" alt="${esc(nameOf(d, c.face))}" loading="lazy">` : ''}<span>${esc(nameOf(d, c.face))}</span></button>`;
     };
     return `${topTxt}
@@ -1025,10 +1284,14 @@ A.respPass = () => {
 };
 
 // ---------- combate ----------
-const KW_ES = { Flying: 'volar', Reach: 'alcance', Trample: 'arrollar', 'First strike': 'dañar primero', 'Double strike': 'dañar dos veces', Deathtouch: 'toque mortal', Lifelink: 'vínculo vital', Menace: 'amenaza', Vigilance: 'vigilancia', Indestructible: 'indestructible' };
-const kwText = (d) => Object.keys(KW_ES).filter((k) => hasKw(d, k)).map((k) => KW_ES[k]).join(', ');
+// Habilidades que importan en combate (las de ahora: con equipos, señores, etc.)
+const COMBAT_KW = ['flying', 'reach', 'trample', 'first strike', 'double strike', 'deathtouch', 'lifelink', 'menace', 'vigilance', 'indestructible', 'infect', 'shadow', 'fear', 'intimidate'];
+const kwText = (c) => {
+  const ch = chars(c);
+  return [...COMBAT_KW.filter((k) => ch.kw.has(k)), ...ch.prot.map((q) => `protection from ${q}`)].map(kwName).join(', ');
+};
 const ptText = (c) => {
-  const pt = ptOf(c, def(c.def));
+  const pt = ptN(c);
   return pt ? `${pt.p}/${pt.t}` : '';
 };
 
@@ -1068,7 +1331,7 @@ SHEETS.blockOf = {
   title: () => '¿A qué criatura bloqueas?',
   html: () => `<div class="tgs">${attackersOn(V().me).map((c) => `<button class="tgc" data-a="blockOf" data-i="${esc(c.iid)}">${esc(nameOf(def(c.def), c.face))} ${esc(ptText(c))}<small>ataca ${esc(attackLabel(c))}</small></button>`).join('')}</div>`,
 };
-A.blockOf = (ds) => doClose({ type: 'block', iid: topSheet().iid, of: ds.i });
+A.blockOf = (ds) => blockOne(topSheet().iid, ds.i);
 
 // Hoja de bloqueos: se abre sola al defensor. Para cada atacante, eliges con qué criaturas lo bloqueas
 const blocksPendingFor = (v, pid) => v.combat && PHASES[v.turn.phase]?.k === 'block' && v.combat.asked.includes(pid) && !v.combat.done.includes(pid);
@@ -1086,18 +1349,20 @@ SHEETS.blocks = {
       .map((a) => {
         const d = def(a.def);
         const blockedBy = mine.filter((b) => sh.assign[b.iid] === a.iid);
-        if (!blockedBy.length && a.attTo?.p === v.me) dmg += parseInt(ptOf(a, d)?.p, 10) || 0;
-        const kws = kwText(d);
+        if (!blockedBy.length && a.attTo?.p === v.me) dmg += parseInt(ptN(a)?.p, 10) || 0;
+        const kws = kwText(a);
         const chips = mine
           .map((b) => {
             const other = sh.assign[b.iid] && sh.assign[b.iid] !== a.iid;
             const on = sh.assign[b.iid] === a.iid;
             const bd = def(b.def);
-            const noFly = hasKw(d, 'Flying') && !hasKw(bd, 'Flying') && !hasKw(bd, 'Reach');
-            return `<button class="tgc ${on ? 'on' : ''} ${other || noFly ? 'dim' : ''}" data-a="blkPick" data-b="${esc(b.iid)}" data-at="${esc(a.iid)}">${esc(nameOf(bd, b.face))} ${esc(ptText(b))}<small>${on ? 'bloquea' : other ? 'ya bloquea a otra' : noFly ? 'no puede (vuela)' : 'tocar para bloquear'}</small></button>`;
+            const why = blockIssue(v, a, b, def, statics());
+            const short = why ? why.split(':')[0] : '';
+            return `<button class="tgc ${on ? 'on' : ''} ${on && why ? 'bad' : ''} ${other || why ? 'dim' : ''}" data-a="blkPick" data-b="${esc(b.iid)}" data-at="${esc(a.iid)}">${esc(nameOf(bd, b.face))} ${esc(ptText(b))}<small>${on ? (why ? `no puede: ${esc(short)}` : 'bloquea') : other ? 'ya bloquea a otra' : why ? `no puede: ${esc(short)}` : 'tocar para bloquear'}</small></button>`;
           })
           .join('');
-        return `<li><div class="att-h"><b>${esc(nameOf(d, a.face))}</b> ${esc(ptText(a))} <span>ataca ${esc(attackLabel(a))}</span>${kws ? `<small>${esc(kws)}</small>` : ''}</div><div class="tgs">${chips || '<p class="hint">No tienes criaturas sin girar.</p>'}</div></li>`;
+        const menace = blockedBy.length === 1 && chars(a).kw.has('menace') ? '<p class="hint warn-t">Tiene amenaza: hacen falta dos o más criaturas para bloquearla.</p>' : '';
+        return `<li><div class="att-h"><b>${esc(nameOf(d, a.face))}</b> ${esc(ptText(a))} <span>ataca ${esc(attackLabel(a))}</span>${kws ? `<small>${esc(kws)}</small>` : ''}</div><div class="tgs">${chips || '<p class="hint">No tienes criaturas sin girar.</p>'}</div>${menace}</li>`;
       })
       .join('');
     const life = me()?.life ?? 0;
@@ -1110,17 +1375,79 @@ SHEETS.blocks = {
 A.blkPick = (ds) => {
   const sh = topSheet();
   sh.assign[ds.b] = sh.assign[ds.b] === ds.at ? undefined : ds.at;
+  // Si no puede bloquear a esa, se dice ya (al confirmar se puede hacer igualmente)
+  const v = V();
+  const why = sh.assign[ds.b] && blockIssue(v, v.cards[ds.at], v.cards[ds.b], def, statics());
+  if (why && strict()) toast(`${nameOf(def(v.cards[ds.b].def), v.cards[ds.b].face)} no puede: ${why}`, 'warn');
   renderSheet();
 };
-A.blkGo = () => {
+A.blkGo = async () => {
   const sh = topSheet();
   const assign = Object.fromEntries(Object.entries(sh.assign || {}).filter(([, a]) => a));
-  doClose({ type: 'blocks', assign });
+  // Las mismas comprobaciones que hace el anfitrión: volar, alcance, amenaza, protección...
+  const v = V();
+  const nm = (c) => nameOf(def(c.def), c.face);
+  const bad = [];
+  const count = {};
+  for (const [bi, ai] of Object.entries(assign)) {
+    const b = v.cards[bi];
+    const at = v.cards[ai];
+    if (!b || !at) continue;
+    count[ai] = (count[ai] || 0) + 1;
+    const why = blockIssue(v, at, b, def, statics());
+    if (why) bad.push(`${nm(b)} no puede bloquear a ${nm(at)}: ${why}`);
+  }
+  for (const [ai, n] of Object.entries(count)) if (n === 1 && chars(v.cards[ai]).kw.has('menace')) bad.push(`${nm(v.cards[ai])} tiene amenaza: hacen falta dos o más criaturas`);
+  let force = false;
+  if (bad.length) {
+    const r = await overrule('Esos bloqueos no son legales', bad.join('. '));
+    if (!r.go) return;
+    force = r.force;
+  }
+  doClose({ type: 'blocks', assign, force });
 };
 A.blkNone = () => doClose({ type: 'blocks', assign: {} });
 A.forceNext = async () => {
   if (await confirmDlg('¿Seguir sin esperar los bloqueos?', 'Úsalo si el otro jugador no responde. Sus criaturas no bloquearán.')) act({ type: 'next', force: true });
 };
+
+// ---------- elecciones de las reglas: regla de leyendas y descartarse en la limpieza ----------
+A.openChoice = () => {
+  const ch = (V()?.pendingChoice || []).find((x) => x.pid === V().me);
+  if (ch) openSheet('choice', { id: ch.id, sel: [] });
+};
+A.forceChoice = async () => {
+  if (await confirmDlg('¿Seguir sin esperar?', 'Úsalo si el otro jugador no responde: se queda la última leyenda que entró o se descarta de las últimas cartas que robó.')) act({ type: 'settle' });
+};
+SHEETS.choice = {
+  title(sh) {
+    const ch = (V()?.pendingChoice || []).find((x) => x.id === sh.id);
+    if (!ch) return 'Elección';
+    return ch.kind === 'discard' ? `Descártate ${ch.n === 1 ? 'una carta' : `${ch.n} cartas`}` : 'Regla de leyendas';
+  },
+  wide: true,
+  html(sh) {
+    const v = V();
+    const ch = (v.pendingChoice || []).find((x) => x.id === sh.id);
+    if (!ch) return '<p class="empty">Ya está hecho.</p>';
+    if (ch.kind === 'legend')
+      return `<p class="hint">Controlas varios permanentes legendarios llamados <b>${esc(ch.name)}</b>. Elige con cuál te quedas: los demás van al cementerio.</p>
+        <div class="grid">${ch.iids.map((i) => (v.cards[i] ? `<button class="gcard" data-a="chooseKeep" data-i="${esc(i)}">${cardFace(v.cards[i])}<span>Quedármela</span></button>` : '')).join('')}</div>`;
+    const hand = v.zones[v.me].hand || [];
+    return `<p class="hint">Al final del turno tu mano no puede tener más de ${ch.max} cartas. Elige ${ch.n === 1 ? 'la que descartas' : `las ${ch.n} que descartas`}.</p>
+      <div class="grid">${hand.map((i) => `<button class="gcard ${sh.sel.includes(i) ? 'sel' : ''}" data-a="chooseSel" data-i="${esc(i)}">${cardFace(v.cards[i])}</button>`).join('')}</div>
+      <button class="btn primary block" data-a="chooseDiscard" ${sh.sel.length !== ch.n ? 'disabled' : ''}>Descartar (${sh.sel.length}/${ch.n})</button>`;
+  },
+};
+A.chooseKeep = (ds) => doClose({ type: 'choose', id: topSheet().id, keep: ds.i });
+A.chooseSel = (ds) => {
+  const sh = topSheet();
+  const ch = (V()?.pendingChoice || []).find((x) => x.id === sh.id);
+  if (sh.sel.includes(ds.i)) sh.sel = sh.sel.filter((x) => x !== ds.i);
+  else if (ch && sh.sel.length < ch.n) sh.sel.push(ds.i);
+  renderSheet();
+};
+A.chooseDiscard = () => doClose({ type: 'choose', id: topSheet().id, iids: topSheet().sel });
 
 // ---------- fichas ----------
 A.gTokens = () => openSheet('tokens', { iid: topSheet()?.iid || null, res: null });
@@ -1250,7 +1577,8 @@ SHEETS.pstats = {
       .map((s) => `<button class="qty" data-a="pAdj" data-k="${k}" data-d="${s}">+${s}</button>`)
       .join('')}</li>`;
     const cmds = Object.values(v.cards).filter((c) => c.cmd && c.owner !== p.id && c.def);
-    return `<div class="life-big ${p.life <= 0 ? 'dead' : ''}">${p.life}<small>vidas</small></div>
+    const back = p.out && p.lost && R().isHost ? `<div class="check bad">${esc(p.id === v.me ? 'Has' : `${p.name} ha`)} perdido: ${esc(p.lost)}.<div class="actions"><button class="btn block" data-a="revive">Ha sido un error: devolver a la partida</button></div></div>` : p.out && p.lost ? `<p class="check bad">Ha perdido: ${esc(p.lost)}.</p>` : '';
+    return `${back}<div class="life-big ${p.life <= 0 ? 'dead' : ''}">${p.life}<small>vidas</small></div>
       <ul class="ctr-list">
         ${row('Vidas', 'life', p.life, [-5, -1, 1, 5])}
         ${row('Veneno', 'poison', p.poison)}
@@ -1267,6 +1595,10 @@ A.pAdj = (ds) => {
   else act({ type: 'stat', to: pid, k: ds.k, d });
 };
 A.cmdAdj = (ds) => act({ type: 'cmdDmg', to: topSheet().pid, src: ds.src, d: parseInt(ds.d, 10) });
+A.revive = async () => {
+  const pid = topSheet().pid;
+  if (await confirmDlg('¿Devolverlo a la partida?', 'Vuelve con al menos 1 vida (y menos de 10 de veneno y de 21 de comandante). Después corregid a mano lo que estuviera mal.')) doClose({ type: 'revive', pid });
+};
 
 // ---------- zonas ----------
 A.zone = (ds) => openSheet('zone', { pid: ds.id, z: ds.z });
@@ -1484,7 +1816,7 @@ SHEETS.gmenu = {
       <li>Toca a un jugador para ver su campo de batalla.</li>
       <li>Gira el móvil para jugar en horizontal: jugadores a la izquierda, mesa en el centro y botones a la derecha. El botón de pantalla completa de arriba quita las barras y gira la mesa.</li>
       <li>En el ordenador ves tu campo y el de un rival a la vez (toca a otro jugador para cambiar de rival). Pasa el ratón por una carta para verla en grande, haz clic derecho para su menú completo y pulsa la barra espaciadora para el botón principal (pasar prioridad, siguiente fase…).</li>
-      <li>La app no comprueba las reglas todavía: jugad como en una mesa real.</li></ul></details>`;
+      <li>${rulesOn(V()?.settings) ? 'La app aplica las reglas que entiende: prioridad, objetivos protegidos (antimaleficio, velo, protección, guarda), bloqueos, fin de partida, regla de leyendas, descartarse hasta 7 y costes especiales. Si se equivoca con una carta, puedes hacerlo igualmente: se avisa a todos.' : 'En esta sala las reglas solo se avisan: la app no impide ninguna jugada.'}</li></ul></details>`;
   },
 };
 A.gTokensFree = () => {

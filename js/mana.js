@@ -14,8 +14,9 @@ export const poolSize = (p) => MANA.reduce((n, c) => n + (p?.[c] || 0), 0);
 export const manaCostOf = (d, i = 0) => face(d, i)?.mana_cost || d?.mana_cost || '';
 
 // «{2}{R}{R}» → { generic: 2, need: {R: 2...}, hyb: [], phy: [], twob: [], xs: 0, total }
-// x: valor de X; extra: maná genérico añadido (impuesto de comandante)
-export function parseCost(str, x = 0, extra = 0) {
+// x: valor de X; extra: maná genérico añadido (impuesto de comandante, «cuesta {1} más»);
+// reduce: genérico que se descuenta (afinidad, «cuesta {1} menos», excavar). Nunca baja del color.
+export function parseCost(str, x = 0, extra = 0, reduce = 0) {
   const cost = { generic: extra, need: emptyPool(), hyb: [], phy: [], twob: [], xs: 0, total: 0 };
   for (const m of String(str || '').match(/\{[^}]+\}/g) || []) {
     const s = m.slice(1, -1).toUpperCase();
@@ -30,8 +31,41 @@ export function parseCost(str, x = 0, extra = 0) {
     else if ((r = s.match(/^2\/([WUBRG])$/))) cost.twob.push(r[1]);
     else if ((r = s.match(/^([WUBRGC])\/([WUBRG])$/))) cost.hyb.push([r[1], r[2]]);
   }
+  cost.generic = Math.max(0, cost.generic - Math.max(0, reduce || 0));
+  return withTotal(cost);
+}
+
+const withTotal = (cost) => {
   cost.total = cost.generic + poolSize(cost.need) + cost.hyb.length + cost.phy.length + cost.twob.length;
   return cost;
+};
+
+// Convocar: cada criatura que se gira paga un maná de su color o {1}. creatures: [{iid, colors}]
+// Primero se usan para el color que haga falta y después para el genérico. Devuelve el coste que queda.
+export function convokeApply(cost, creatures) {
+  const c = { ...cost, need: { ...cost.need }, hyb: [...cost.hyb], phy: [...cost.phy], twob: [...cost.twob] };
+  const used = [];
+  const left = [];
+  for (const cr of creatures) {
+    const col = cr.colors || [];
+    const k = col.find((x) => c.need[x] > 0);
+    let i;
+    if (k) c.need[k]--;
+    else if ((i = c.hyb.findIndex((h) => h.some((x) => col.includes(x)))) >= 0) c.hyb.splice(i, 1);
+    else if ((i = c.phy.findIndex((x) => col.includes(x))) >= 0) c.phy.splice(i, 1);
+    else if ((i = c.twob.findIndex((x) => col.includes(x))) >= 0) c.twob.splice(i, 1);
+    else {
+      left.push(cr);
+      continue;
+    }
+    used.push(cr.iid);
+  }
+  for (const cr of left) {
+    if (c.generic <= 0) break;
+    c.generic--;
+    used.push(cr.iid);
+  }
+  return { cost: withTotal(c), used };
 }
 
 // Texto de un coste para mostrarlo: { generic: 1, need: {R: 1} } → «{1}{R}»
@@ -59,11 +93,12 @@ export function manaOptions(text) {
 
 // Fuentes de maná sin usar de un jugador: permanentes que controla, sin girar, con una habilidad
 // de maná cuyo único coste es {T}. Las que hacen algo más (p. ej. te hacen daño) no se usan solas.
-// cards: lista de cartas del campo; skip: carta que no cuenta (la que paga girándose a sí misma)
+// cards: lista de cartas del campo; skip: carta (o lista de cartas) que no cuenta: la que paga girándose a sí misma, las que convocan
 export function manaSources(cards, getDef, pid, skip = null) {
   const out = [];
+  const no = new Set([].concat(skip || []));
   for (const c of cards) {
-    if (!c || c.z !== 'battlefield' || c.ctrl !== pid || c.tapped || c.down || c.iid === skip) continue;
+    if (!c || c.z !== 'battlefield' || c.ctrl !== pid || c.tapped || c.down || no.has(c.iid)) continue;
     const d = getDef(c.def);
     if (!d) continue;
     if (isCreature(d, c.face) && c.sick && !hasKw(d, 'Haste')) continue; // mareo de invocación

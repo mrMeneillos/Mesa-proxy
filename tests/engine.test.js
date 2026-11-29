@@ -130,6 +130,14 @@ test('turnos: robo automático, salta robo del primer turno a dos, enderezar', (
   ok(apply(st, o, { type: 'phase', to: phaseIndex('main1') }, ctx));
   assert.equal(st.zones[o].hand.length, ho + 1);
   ok(apply(st, o, { type: 'endTurn' }, ctx));
+  // En la limpieza tiene 8 cartas: se descarta una y empieza el turno siguiente
+  assert.equal(st.turn.active, o);
+  const ch = st.pendingChoice[0];
+  assert.equal(ch.kind, 'discard');
+  assert.equal(ch.n, 1);
+  ok(apply(st, o, { type: 'choose', id: ch.id, iids: [st.zones[o].hand[0]] }, ctx));
+  assert.equal(st.zones[o].hand.length, 7);
+  assert.equal(st.turn.active, p);
   assert.equal(st.cards[land].tapped, false);
 });
 

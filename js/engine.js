@@ -1,11 +1,12 @@
 // Motor de la mesa. Lo ejecuta SOLO el móvil anfitrión: es la fuente de verdad de la partida.
-// No aplica las reglas de Magic (eso es la fase 5); gestiona zonas, turnos, pila y prioridad,
-// y oculta la información secreta (manos y bibliotecas) a cada jugador.
+// Gestiona zonas, turnos, pila y prioridad, oculta la información secreta (manos y bibliotecas) a cada
+// jugador y aplica las reglas que entiende (rules.js). Con «Aplicar las reglas» desactivado, solo avisa.
 
 import { shuffle as shuf, clampInt } from './util.js';
-import { typeOf, nameOf, isPermanentType, hasKw, loyaltyOf, isLand, isCreature, ptOf } from './cardinfo.js';
-import { spellEffects, activatedAbilities, triggeredAbilities, entersWith, describe } from './effects.js';
-import { emptyPool, parseCost, manaCostOf, manaSources, planPayment, allocate, costText, manaOptions, MANA } from './mana.js';
+import { typeOf, nameOf, isPermanentType, loyaltyOf, isLand, isCreature } from './cardinfo.js';
+import { castEffects, activatedAbilities, triggeredAbilities, entersWith, describe, normText, kwName } from './effects.js';
+import { emptyPool, parseCost, manaCostOf, manaSources, planPayment, allocate, costText, manaOptions, convokeApply, MANA } from './mana.js';
+import { rulesOn, fieldCards, fieldStatics, charsOf, sourceOf, canTarget, quality, qualityName, blockIssue, legendDupes, maxHand, spellCost, colorsOf } from './rules.js';
 
 export const PHASES = [
   { k: 'untap', n: 'Enderezar', s: 'enderezar' },
@@ -40,7 +41,7 @@ const MOVABLE = new Set(['library', 'hand', 'battlefield', 'graveyard', 'exile',
 export function createGame({ settings, seats, getDef, rng }) {
   const st = {
     v: 1,
-    settings: { life: 20, autoDraw: true, smooth: true, mana: true, ...settings },
+    settings: { life: 20, autoDraw: true, smooth: true, mana: true, rules: true, ...settings },
     players: [],
     cards: {},
     zones: {},
@@ -182,10 +183,14 @@ function resetPerm(c) {
   c.note = '';
   c.dmg = 0;
   delete c.pump;
+  delete c.gain;
   delete c.dtouch;
   delete c.attTo;
   delete c.blkOf;
   delete c.blocked;
+  delete c.attach;
+  delete c.attachP;
+  delete c.kicked;
 }
 
 // Mueve una carta a una zona. Devuelve la carta o null si era una ficha y deja de existir.
@@ -239,6 +244,8 @@ function moveTo(st, c, to, ctx, { pos = 'top', ctrl, down = false, x = 0 } = {})
   return c;
 }
 
+// Robar n cartas. Con ctx (durante la partida, no al repartir ni en el mulligan), robar con la
+// biblioteca vacía hace perder la partida (se comprueba al acabar la acción).
 function drawN(st, pid, n, ctx = null) {
   const z = st.zones[pid];
   let k = 0;
@@ -250,6 +257,7 @@ function drawN(st, pid, n, ctx = null) {
     z.hand.push(iid);
     if (ctx) raise(st, { type: 'draw', pid }, ctx);
   }
+  if (ctx && k < n && player(st, pid)) player(st, pid).drewEmpty = true;
   return k;
 }
 
@@ -281,12 +289,13 @@ function clearCombat(st) {
 // Al atacar se elige a quién (jugador, planeswalker o batalla). Al pasar a «Declarar bloqueadores»
 // se pregunta a cada defensor con criaturas sin girar; cuando todos deciden, el daño se hace solo.
 
-const KW = (c, ctx, k) => hasKw(ctx.getDef(c.def), k);
+// Habilidades, fuerza y resistencia de ahora (con señores, equipos, auras y «hasta el final del turno»)
+const KW = (st, c, ctx, k) => charsOf(st, c, ctx.getDef).kw.has(k.toLowerCase());
 const attackers = (st) => Object.values(st.cards).filter((c) => c.att && c.z === 'battlefield');
 const blockersOf = (st, a) => Object.values(st.cards).filter((c) => c.blk && c.blkOf === a.iid && c.z === 'battlefield');
 const defenderOf = (st, c) => (c.attTo?.p ? c.attTo.p : c.attTo?.c ? st.cards[c.attTo.c]?.ctrl : null);
-const powerOf = (c, ctx) => Math.max(0, parseInt(ptOf(c, ctx.getDef(c.def))?.p, 10) || 0);
-const toughOf = (c, ctx) => parseInt(ptOf(c, ctx.getDef(c.def))?.t, 10) || 0;
+const powerOf = (st, c, ctx) => Math.max(0, charsOf(st, c, ctx.getDef).pn);
+const toughOf = (st, c, ctx) => charsOf(st, c, ctx.getDef).tn;
 const untappedCreatures = (st, pid, ctx) =>
   st.zones[pid].battlefield.map((i) => st.cards[i]).filter((c) => !c.tapped && !c.down && isCreature(ctx.getDef(c.def), c.face));
 
@@ -323,14 +332,10 @@ function startBlocks(st, ctx) {
   if (asked.length) log(st, `${asked.map((pid) => pname(st, pid)).join(', ')}: ¿bloqueas o recibes el daño?`, { k: 'combat' });
 }
 
-// Bloquear un atacante con una criatura (con avisos, sin impedirlo)
+// Bloquear un atacante con una criatura (la legalidad se comprueba antes, en blockProblems)
 function doBlock(st, P, b, at, ctx, lines) {
   const bn = nameFor(st, b, ctx);
   const an = nameFor(st, at, ctx);
-  const bd = ctx.getDef(b.def);
-  if (!isCreature(bd, b.face)) log(st, `Aviso: ${bn} no es una criatura.`, { k: 'warn', by: P.id });
-  if (b.tapped) log(st, `Aviso: ${bn} está girada y no puede bloquear.`, { k: 'warn', by: P.id });
-  if (KW(at, ctx, 'Flying') && !hasKw(bd, 'Flying') && !hasKw(bd, 'Reach')) log(st, `Aviso: ${an} vuela; ${bn} no puede bloquearla (no tiene volar ni alcance).`, { k: 'warn', by: P.id });
   b.blk = true;
   b.blkOf = at.iid;
   at.blocked = true;
@@ -338,15 +343,100 @@ function doBlock(st, P, b, at, ctx, lines) {
   raise(st, { type: 'block', card: b }, ctx);
 }
 
+// Problemas de unos bloqueos: volar, alcance, amenaza, protección, criaturas giradas...
+// pairs: [[bloqueador, atacante]]. Devuelve la lista para ruleCheck.
+function blockProblems(st, pairs, ctx) {
+  const sts = fieldStatics(st, ctx.getDef);
+  const out = [];
+  for (const [b, at] of pairs) {
+    const why = blockIssue(st, at, b, ctx.getDef, sts);
+    const bn = nameFor(st, b, ctx);
+    const an = nameFor(st, at, ctx);
+    if (why) out.push({ me: `${bn} no puede bloquear a ${an}: ${why}`, all: `bloquea a ${an} con ${bn}, que no puede: ${why}` });
+  }
+  const count = new Map();
+  for (const [, at] of pairs) count.set(at, (count.get(at) || 0) + 1);
+  for (const [at, n] of count)
+    if (n === 1 && charsOf(st, at, ctx.getDef, sts).kw.has('menace')) {
+      const an = nameFor(st, at, ctx);
+      out.push({ me: `${an} tiene amenaza: hacen falta dos o más criaturas para bloquearla`, all: `bloquea a ${an} con una sola criatura, pero tiene amenaza` });
+    }
+  return out;
+}
+
+// Daño de una fuente a un jugador ({p}) o a un permanente ({c}), con lo que lo previene (protección,
+// niebla, escudos, «prevent all damage that would be dealt to ~») y lo multiplica («deals double that
+// damage»). Aplica infectar, marchitar, tóxico, toque mortal, vínculo vital y daño de comandante.
+// Devuelve el daño hecho de verdad. notes: dónde apuntar por qué se previene.
+function dealDamage(st, src, to, n, ctx, { combat = false, ctrl = src?.ctrl, notes = null } = {}) {
+  if (!(n > 0)) return 0;
+  const sts = fieldStatics(st, ctx.getDef);
+  const sq = sourceOf(st, src, ctx.getDef, ctrl, sts);
+  const tc = to.c || null;
+  const tp = to.p || null;
+  if (tc) {
+    const pr = charsOf(st, tc, ctx.getDef, sts).prot.find((q) => quality(q, sq));
+    if (pr) {
+      notes?.push(`se previene: ${nameFor(st, tc, ctx)} tiene protección contra ${qualityName(pr)}`);
+      return 0;
+    }
+  }
+  if (combat && st.fog === st.turn.n) return 0;
+  for (const sh of st.shields || []) {
+    if (sh.left <= 0 || (tc ? sh.c !== tc.iid : sh.p !== tp.id)) continue;
+    const k = Math.min(sh.left, n);
+    sh.left -= k;
+    n -= k;
+    if (n <= 0) {
+      notes?.push(`se previene el daño a ${tc ? nameFor(st, tc, ctx) : tp.name}`);
+      return 0;
+    }
+  }
+  for (const s of sts)
+    if (s.ab.k === 'prevent' && (!s.ab.combat || combat) && (s.ab.to === 'self' ? tc && s.src.iid === tc.iid : tp && s.src.ctrl === tp.id)) {
+      notes?.push(`se previene (${s.srcName})`);
+      return 0;
+    }
+  for (const s of sts) {
+    const a = s.ab;
+    if (a.k !== 'amp' || (a.mine && sq.ctrl !== s.src.ctrl) || (a.color && !sq.colors.includes(a.color)) || (a.noncombat && combat)) continue;
+    if (a.opp && (tc ? tc.ctrl : tp.id) === s.src.ctrl) continue;
+    n = n * a.mult + a.plus;
+  }
+  const infect = sq.kw.has('infect');
+  if (tc) {
+    const d = ctx.getDef(tc.def);
+    const cr = isCreature(d, tc.face) && !tc.down;
+    if (cr && (infect || sq.kw.has('wither'))) tc.ctr['-1/-1'] = (tc.ctr['-1/-1'] || 0) + n;
+    else damageCard(st, tc, n, ctx);
+    if (cr && sq.kw.has('deathtouch')) tc.dtouch = true;
+  } else {
+    if (infect) tp.poison += n;
+    else tp.life -= n;
+    if (combat && src?.cmd) tp.cmdDmg[src.iid] = (tp.cmdDmg[src.iid] || 0) + n;
+    const tox = combat && sq.kw.has('toxic') ? toxicOf(ctx.getDef(src.def), src.face) : 0;
+    if (tox) tp.poison += tox;
+  }
+  if (sq.kw.has('lifelink')) {
+    const C = player(st, sq.ctrl);
+    if (C) {
+      C.life += n;
+      raise(st, { type: 'gain', pid: C.id }, ctx);
+    }
+  }
+  return n;
+}
+const toxicOf = (d, i) => parseInt(normText(d, i).match(/\btoxic (\d+)/i)?.[1], 10) || 0;
+
 // Un paso de daño de combate. who(c): qué criaturas hacen daño en este paso (dañar primero...)
 function dealStep(st, ctx, who, lines) {
   const ev = [];
   for (const a of attackers(st)) {
     const bls = blockersOf(st, a);
     if (who(a)) {
-      let left = powerOf(a, ctx);
-      const dt = KW(a, ctx, 'Deathtouch');
-      const trample = KW(a, ctx, 'Trample');
+      let left = powerOf(st, a, ctx);
+      const dt = KW(st, a, ctx, 'Deathtouch');
+      const trample = KW(st, a, ctx, 'Trample');
       const tgt = a.attTo?.p ? { p: a.attTo.p } : a.attTo?.c && st.cards[a.attTo.c]?.z === 'battlefield' ? { c: st.cards[a.attTo.c] } : null;
       if (!a.blocked) {
         if (left && tgt) ev.push({ src: a, ...tgt, n: left });
@@ -354,7 +444,7 @@ function dealStep(st, ctx, who, lines) {
         // Daño letal a cada bloqueador en orden; lo que sobre, al último (o al defensor si arrolla)
         bls.forEach((b, k) => {
           if (left <= 0) return;
-          const lethal = dt ? 1 : Math.max(1, toughOf(b, ctx) - (b.dmg || 0));
+          const lethal = dt ? 1 : Math.max(1, toughOf(st, b, ctx) - (b.dmg || 0));
           const give = k === bls.length - 1 && !trample ? left : Math.min(left, lethal);
           ev.push({ src: a, c: b, n: give });
           left -= give;
@@ -362,30 +452,26 @@ function dealStep(st, ctx, who, lines) {
         if (left > 0 && trample && tgt) ev.push({ src: a, ...tgt, n: left });
       }
     }
-    for (const b of bls) if (who(b) && powerOf(b, ctx)) ev.push({ src: b, c: a, n: powerOf(b, ctx) });
+    for (const b of bls) if (who(b) && powerOf(st, b, ctx)) ev.push({ src: b, c: a, n: powerOf(st, b, ctx) });
   }
   for (const e of ev) {
     if (e.n <= 0) continue;
     const sn = nameFor(st, e.src, ctx);
+    const notes = [];
     if (e.c) {
       if (e.c.z !== 'battlefield') continue;
-      damageCard(st, e.c, e.n, ctx);
-      if (KW(e.src, ctx, 'Deathtouch') && isCreature(ctx.getDef(e.c.def), e.c.face)) e.c.dtouch = true;
-      lines.push(`${sn} hace ${e.n} a ${nameFor(st, e.c, ctx)}`);
+      const n = dealDamage(st, e.src, { c: e.c }, e.n, ctx, { combat: true, notes });
+      lines.push(n ? `${sn} hace ${n} a ${nameFor(st, e.c, ctx)}` : `${sn} no hace daño a ${nameFor(st, e.c, ctx)}${notes.length ? ` (${notes.join(', ')})` : ''}`);
     } else {
       const T = player(st, e.p);
       if (!T) continue;
-      T.life -= e.n;
-      if (e.src.cmd) T.cmdDmg[e.src.iid] = (T.cmdDmg[e.src.iid] || 0) + e.n;
-      lines.push(`${sn} hace ${e.n} a ${T.name} (${T.life} vidas${e.src.cmd ? `, ${T.cmdDmg[e.src.iid]} de comandante` : ''})`);
-      raise(st, { type: 'combatDamage', card: e.src }, ctx);
-    }
-    if (KW(e.src, ctx, 'Lifelink')) {
-      const C = player(st, e.src.ctrl);
-      if (C) {
-        C.life += e.n;
-        raise(st, { type: 'gain', pid: C.id }, ctx);
+      const n = dealDamage(st, e.src, { p: T }, e.n, ctx, { combat: true, notes });
+      if (!n) {
+        lines.push(`${sn} no hace daño a ${T.name}${notes.length ? ` (${notes.join(', ')})` : ''}`);
+        continue;
       }
+      lines.push(`${sn} hace ${n} a ${T.name} (${T.life} vidas${T.poison ? `, ${T.poison} de veneno` : ''}${e.src.cmd ? `, ${T.cmdDmg[e.src.iid]} de comandante` : ''})`);
+      raise(st, { type: 'combatDamage', card: e.src }, ctx);
     }
   }
 }
@@ -394,21 +480,16 @@ function dealStep(st, ctx, who, lines) {
 function combatDamage(st, ctx) {
   const atts = attackers(st);
   if (!atts.length) return;
-  const first = (c) => KW(c, ctx, 'First strike') || KW(c, ctx, 'Double strike');
+  const first = (c) => KW(st, c, ctx, 'First strike') || KW(st, c, ctx, 'Double strike');
   const fighters = atts.flatMap((a) => [a, ...blockersOf(st, a)]);
   const lines = [];
   if (fighters.some(first)) {
     dealStep(st, ctx, first, lines);
     stateChecks(st, ctx);
-    dealStep(st, ctx, (c) => !first(c) || KW(c, ctx, 'Double strike'), lines);
+    dealStep(st, ctx, (c) => !first(c) || KW(st, c, ctx, 'Double strike'), lines);
   } else dealStep(st, ctx, () => true, lines);
-  log(st, lines.length ? `Daño de combate: ${lines.join('; ')}.` : 'Daño de combate: nadie hace daño.', { k: 'combat' });
+  log(st, st.fog === st.turn.n ? 'Daño de combate: se previene todo (niebla).' : lines.length ? `Daño de combate: ${lines.join('; ')}.` : 'Daño de combate: nadie hace daño.', { k: 'combat' });
   stateChecks(st, ctx);
-  for (const p of st.players) {
-    if (p.out) continue;
-    const cmd = Object.values(p.cmdDmg || {}).some((n) => n >= 21);
-    if (p.life <= 0 || cmd) log(st, `${p.name} ${cmd ? 'ha recibido 21 de daño de un comandante' : `se ha quedado en ${p.life} vidas`}: ha perdido (puede abandonar desde el menú).`, { k: 'warn' });
-  }
 }
 
 // ---------- prioridad y pila ----------
@@ -456,17 +537,36 @@ function resolveTop(st, ctx) {
       const nm = nameFor(st, c, ctx);
       const d = ctx.getDef(c.def);
       if (isPermanentType(typeOf(d, c.face))) {
+        // Aura: entra anexada a lo que eligió; si ya no es legal, va al cementerio
+        const aura = it.fx?.find((e) => e.t === 'attach');
+        let host = null;
+        if (aura?.ref) {
+          const ref = aura.ref;
+          const there = ref.p ? player(st, ref.p) && !player(st, ref.p).out : st.cards[ref.c]?.z === 'battlefield';
+          const r = there && !it.forced ? canTarget(st, { ctrl: it.ctrl, colors: colorsOf(d), typeLine: typeOf(d, c.face) }, ref, ctx.getDef) : { ok: there };
+          if (!there || (!r.ok && rulesOn(st.settings))) {
+            spellAway(st, it, 'graveyard', ctx);
+            log(st, `${nm} no se resuelve: ${refName(st, ref, ctx)} ${there ? r.why : 'ya no está'}. Va al cementerio.`, { k: 'stack' });
+            return afterResolve(st, ctx);
+          }
+          if (!r.ok) log(st, `${nm}: ${refName(st, ref, ctx)} ${r.why} (se anexa igualmente).`, { k: 'warn' });
+          host = ref;
+        }
         c.z = 'stackgone';
         moveTo(st, c, 'battlefield', ctx, { ctrl: it.ctrl, x: it.x || 0 });
-        log(st, `Se resuelve ${nm}: entra en el campo de batalla.`, { k: 'stack' });
+        if (host?.c) c.attach = host.c;
+        if (host?.p) c.attachP = host.p;
+        if (it.kicked) c.kicked = true;
+        log(st, `Se resuelve ${nm}: entra en el campo de batalla${host ? ` anexada a ${refName(st, host, ctx)}` : ''}${it.kicked ? ' (con estímulo)' : ''}.`, { k: 'stack' });
+        // Evocar: al entrar se sacrifica (es un disparo; sus otros disparos de entrar se resuelven antes)
+        if (it.evoked) st.stack.push({ sid: 's' + st.nid++, kind: 'trigger', src: c.iid, srcName: nm, ctrl: it.ctrl, text: 'Evocar: al entrar, se sacrifica.', fx: [{ t: 'sacrifice', self: true }], rest: [], fxText: 'Se sacrifica (evocar)' });
       } else if (it.copy || c.tok) {
         delete st.cards[c.iid];
         log(st, `Se resuelve la copia de ${nm}.`, { k: 'stack' });
         if (it.fx) applyFx(st, it, ctx);
       } else {
-        c.z = 'stackgone';
-        moveTo(st, c, 'graveyard', ctx);
-        log(st, `Se resuelve ${nm}.`, { k: 'stack' });
+        spellAway(st, it, 'graveyard', ctx);
+        log(st, `Se resuelve ${nm}${it.flashback ? ' (retrospectiva: va al exilio)' : ''}.`, { k: 'stack' });
         if (it.fx) applyFx(st, it, ctx);
       }
     }
@@ -474,6 +574,10 @@ function resolveTop(st, ctx) {
     log(st, `Se resuelve ${it.kind === 'trigger' ? 'el disparo' : 'la habilidad'} de ${it.srcName || '—'}: ${short(it.fxText || it.text)}`, { k: 'stack' });
     if (it.fx) applyFx(st, it, ctx);
   }
+  afterResolve(st, ctx);
+}
+
+function afterResolve(st, ctx) {
   if (st.stack.length) givePrioTo(st, st.turn.active, ctx);
   else {
     st.turn.prio = null;
@@ -565,7 +669,7 @@ function damageCard(st, c, n, ctx) {
 
 function destroyCard(st, c, ctx, how = 'destroy') {
   const nm = nameFor(st, c, ctx);
-  if (how === 'destroy' && hasKw(ctx.getDef(c.def), 'Indestructible')) {
+  if (how === 'destroy' && charsOf(st, c, ctx.getDef).kw.has('indestructible')) {
     log(st, `${nm} es indestructible: no se destruye.`, { k: 'warn' });
     return;
   }
@@ -573,11 +677,14 @@ function destroyCard(st, c, ctx, how = 'destroy') {
   return nm;
 }
 
-// Acciones basadas en estado tras aplicar efectos: daño letal, resistencia 0, planeswalkers sin lealtad
+// Acciones basadas en estado tras aplicar efectos: daño letal, resistencia 0, planeswalkers sin lealtad,
+// auras que ya no están anexadas a nada y equipos que se caen. Todo a la vez y se repite (si muere un
+// señor, otra criatura puede quedarse sin resistencia).
 function stateChecks(st, ctx) {
-  for (const p of st.players)
-    for (const iid of [...st.zones[p.id].battlefield]) {
-      const c = st.cards[iid];
+  for (let pass = 0; pass < 10; pass++) {
+    const sts = fieldStatics(st, ctx.getDef);
+    const dead = [];
+    for (const c of fieldCards(st)) {
       const d = ctx.getDef(c.def);
       // Un contador +1/+1 y uno -1/-1 en la misma carta se anulan
       const both = Math.min(c.ctr['+1/+1'] || 0, c.ctr['-1/-1'] || 0);
@@ -588,19 +695,199 @@ function stateChecks(st, ctx) {
         }
       }
       if (isCreature(d, c.face) && !c.down) {
-        const t = parseInt(ptOf(c, d)?.t, 10);
-        if (!Number.isFinite(t)) continue;
-        if (t <= 0 || (c.dmg && (c.dmg >= t || c.dtouch) && !hasKw(d, 'Indestructible'))) {
-          const nm = nameFor(st, c, ctx);
-          moveTo(st, c, 'graveyard', ctx);
-          log(st, `${nm} muere (${t <= 0 ? 'resistencia 0' : 'daño letal'}).`, { k: 'stack' });
+        const ch = charsOf(st, c, ctx.getDef, sts);
+        const t = parseInt(ch.t, 10);
+        if (Number.isFinite(t) && (t <= 0 || (c.dmg && (c.dmg >= t || c.dtouch) && !ch.kw.has('indestructible')))) dead.push([c, `muere (${t <= 0 ? 'resistencia 0' : 'daño letal'})`]);
+      } else if (/\bPlaneswalker\b/.test(typeOf(d, c.face)) && c.ctr.loyalty === 0) dead.push([c, 'se queda sin lealtad y va al cementerio']);
+      if (c.attach && !c.down) {
+        const host = st.cards[c.attach];
+        const aura = /\bAura\b/.test(typeOf(d, c.face));
+        let why = !host || host.z !== 'battlefield' ? 'ya no está anexada a nada' : '';
+        if (!why && !aura && !isCreature(ctx.getDef(host.def), host.face)) why = `${nameFor(st, host, ctx)} ya no es una criatura`;
+        if (!why) {
+          const pr = charsOf(st, host, ctx.getDef, sts).prot.find((q) => quality(q, sourceOf(st, c, ctx.getDef, c.ctrl, sts)));
+          if (pr) why = `${nameFor(st, host, ctx)} tiene protección contra ${qualityName(pr)}`;
         }
-      } else if (/\bPlaneswalker\b/.test(typeOf(d, c.face)) && c.ctr.loyalty === 0) {
-        const nm = nameFor(st, c, ctx);
-        moveTo(st, c, 'graveyard', ctx);
-        log(st, `${nm} se queda sin lealtad y va al cementerio.`, { k: 'stack' });
+        if (why && aura) dead.push([c, `va al cementerio: ${why}`]);
+        else if (why) {
+          delete c.attach;
+          log(st, `${nameFor(st, c, ctx)} se queda sin equipar: ${why}.`, { k: 'stack' });
+        }
       }
     }
+    if (!dead.length) return;
+    for (const [c, why] of dead) {
+      if (c.z !== 'battlefield') continue;
+      const nm = nameFor(st, c, ctx);
+      moveTo(st, c, 'graveyard', ctx);
+      log(st, `${nm} ${why}.`, { k: 'stack' });
+    }
+  }
+}
+
+// ---------- reglas de la partida: leyendas, fin de partida, limpieza ----------
+
+// Una jugada que no cumple las reglas. problems: [{me: para quien juega, all: para el registro}]
+// Con «Aplicar las reglas» no se deja hacer salvo que se fuerce (a.force); si se fuerza o las reglas
+// están desactivadas, se avisa a todos en el registro.
+function ruleCheck(st, P, a, problems) {
+  if (!problems.length) return null;
+  if (rulesOn(st.settings) && !a.force) return problems.map((p) => p.me).join('. ');
+  log(st, `Aviso: ${P.name} ${problems.map((p) => p.all).join('; ')}.`, { k: 'warn', by: P.id });
+  return null;
+}
+
+const choicesPending = (st, ctx) => (st.pendingChoice || []).filter((x) => isConnected(ctx, x.pid));
+
+// Regla de leyendas: si un jugador controla dos legendarios con el mismo nombre, elige uno y los demás
+// van al cementerio. Se le pregunta (si no está conectado, se queda el último que entró).
+function legendRule(st, ctx) {
+  if (!rulesOn(st.settings)) return;
+  const groups = legendDupes(st, ctx.getDef);
+  const same = (x, g) => x.kind === 'legend' && x.pid === g.pid && x.name === g.name;
+  st.pendingChoice = (st.pendingChoice || []).filter((x) => {
+    if (x.kind !== 'legend') return true;
+    const g = groups.find((g) => same(x, g));
+    if (g) x.iids = g.iids;
+    return !!g;
+  });
+  for (const g of groups) {
+    if (st.pendingChoice.some((x) => same(x, g))) continue;
+    if (!isConnected(ctx, g.pid)) {
+      keepLegend(st, g.pid, g.iids, g.iids[g.iids.length - 1], ctx);
+      continue;
+    }
+    st.pendingChoice.push({ id: 'h' + st.nid++, kind: 'legend', pid: g.pid, name: g.name, iids: g.iids });
+    log(st, `Regla de leyendas: ${pname(st, g.pid)} controla ${g.iids.length} permanentes legendarios llamados ${g.name} y tiene que elegir con cuál se queda.`, { k: 'warn' });
+  }
+}
+
+function keepLegend(st, pid, iids, keep, ctx) {
+  const gone = [];
+  for (const i of iids) if (i !== keep && st.cards[i]?.z === 'battlefield') gone.push(moveTo(st, st.cards[i], 'graveyard', ctx));
+  const nm = st.cards[keep] ? nameFor(st, st.cards[keep], ctx) : '';
+  log(st, `Regla de leyendas: ${pname(st, pid)} se queda con un ${nm}; ${gone.length === 1 ? 'el otro va' : `los otros ${gone.length} van`} al cementerio.`, { k: 'stack', by: pid });
+}
+
+// Fin de partida: 0 vidas, 10 contadores de veneno, 21 de daño de un comandante o robar con la biblioteca vacía
+function lossCheck(st, ctx) {
+  const losers = [];
+  for (const p of st.players) {
+    if (p.out) continue;
+    const cmd = Object.values(p.cmdDmg || {}).some((n) => n >= 21);
+    const why = p.life <= 0 ? `se ha quedado en ${p.life} vidas` : p.poison >= 10 ? `tiene ${p.poison} contadores de veneno` : cmd ? 'ha recibido 21 de daño de un mismo comandante' : p.drewEmpty ? 'ha intentado robar con la biblioteca vacía' : null;
+    if (!why) {
+      delete p.lossWarned;
+      continue;
+    }
+    if (rulesOn(st.settings)) losers.push([p, why]);
+    else if (p.lossWarned !== why) {
+      // Sin aplicar las reglas: solo se avisa (una vez)
+      p.lossWarned = why;
+      log(st, `${p.name} ${why}: ha perdido (puede abandonar desde el menú).`, { k: 'warn' });
+    }
+  }
+  if (losers.length) eliminate(st, losers, ctx);
+}
+
+// Jugadores que dejan la partida (pierden o abandonan). losers: [[jugador, motivo o null si abandona]]
+function eliminate(st, losers, ctx) {
+  for (const [P, why] of losers) {
+    P.out = true;
+    if (why) P.lost = why;
+    log(st, why ? `${P.name} ${why}: pierde la partida.` : `${P.name} abandona la partida.`, { k: 'warn', by: why ? null : P.id });
+    st.pendingTrig = (st.pendingTrig || []).filter((t) => t.pid !== P.id);
+    st.pendingChoice = (st.pendingChoice || []).filter((t) => t.pid !== P.id);
+    if (st.pendingFx?.pid === P.id) st.pendingFx = null;
+  }
+  const left = alive(st);
+  if (!st.over && st.players.length > 1 && left.length <= 1) {
+    st.over = { winner: left[0]?.id || null };
+    log(st, left[0] ? `¡${left[0].name} gana la partida!` : 'Empate: todos han perdido a la vez.', { k: 'turn' });
+  } else if (!st.over && !left.length) {
+    st.over = { winner: null };
+    log(st, 'Fin de la partida.', { k: 'turn' });
+  }
+  const ids = losers.map(([P]) => P.id);
+  if (ids.includes(st.turn.active) && left.length) {
+    for (const it of [...st.stack].reverse()) if (it.iid) spellAway(st, it, 'graveyard', ctx);
+    st.stack = [];
+    newTurn(st, ctx);
+  } else if (st.turn.prio && ids.includes(st.turn.prio)) {
+    st.turn.passed.push(st.turn.prio);
+    giveNext(st, st.turn.prio, ctx);
+  }
+}
+
+// Limpieza: el jugador activo se descarta hasta su tamaño máximo de mano (normalmente 7)
+function cleanupHand(st, ctx) {
+  const pid = st.turn.active;
+  const hand = st.zones[pid].hand.length;
+  const max = maxHand(st, pid, ctx.getDef);
+  if (hand <= max) return;
+  const n = hand - max;
+  if (!rulesOn(st.settings) || !isConnected(ctx, pid)) return log(st, `Limpieza: ${pname(st, pid)} tiene ${hand} cartas en la mano; tiene que descartarse ${n} (el máximo es ${max}).`, { k: 'warn' });
+  (st.pendingChoice ||= []).push({ id: 'h' + st.nid++, kind: 'discard', pid, n, max });
+  log(st, `Limpieza: ${pname(st, pid)} tiene ${hand} cartas y tiene que descartarse ${n} hasta quedarse con ${max}.`, { k: 'warn' });
+}
+
+// Las elecciones pendientes de quien no responde se resuelven solas: se queda la última leyenda que
+// entró y se descarta las últimas cartas que robó.
+function autoChoice(st, ch, ctx) {
+  st.pendingChoice = (st.pendingChoice || []).filter((x) => x !== ch);
+  if (ch.kind === 'legend') return keepLegend(st, ch.pid, ch.iids, ch.iids[ch.iids.length - 1], ctx);
+  const hand = st.zones[ch.pid].hand;
+  discard(st, player(st, ch.pid), hand.slice(-ch.n), ctx);
+}
+
+function discard(st, P, iids, ctx) {
+  const names = iids.map((i) => {
+    const c = st.cards[i];
+    const nm = nameFor(st, c, ctx);
+    moveTo(st, c, 'graveyard', ctx);
+    return nm;
+  });
+  log(st, `${P.name} se descarta de ${names.join(', ')}.`, { by: P.id });
+}
+
+// Un hechizo deja la pila (se resuelve, se contrarresta, se retira): con retrospectiva va al exilio
+function spellAway(st, it, to, ctx) {
+  const c = st.cards[it.iid];
+  if (!c) return null;
+  c.z = 'stackgone';
+  if (it.copy || c.tok) {
+    delete st.cards[c.iid];
+    return null;
+  }
+  return moveTo(st, c, it.flashback ? 'exile' : to, ctx);
+}
+
+// Antes de pagar: objetivos que no se pueden elegir (antimaleficio, velo, protección) y guardas que pagar
+function targetProblems(st, fx, src, ctx, problems) {
+  const sts = fieldStatics(st, ctx.getDef);
+  const wards = [];
+  const seen = new Set();
+  for (const e of fx) {
+    if (!e.ref || e.ref.s) continue;
+    const key = e.ref.p ? 'p' + e.ref.p : 'c' + e.ref.c;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const r = canTarget(st, src, e.ref, ctx.getDef, sts);
+    const nm = refName(st, e.ref, ctx);
+    if (!r.ok) problems.push({ me: `No puedes elegir a ${nm}: ${r.why}`, all: `elige como objetivo a ${nm}, que ${r.why}` });
+    else if (r.ward) wards.push({ ...r.ward, name: nm });
+  }
+  return wards;
+}
+
+// Paga las guardas que no son de maná (vidas) y avisa de las que hay que hacer a mano
+function payWards(st, P, wards, srcName) {
+  for (const w of wards) {
+    if (w.life) {
+      P.life -= w.life;
+      log(st, `${P.name} paga ${w.life} vidas por la guarda de ${w.name}.`, { by: P.id });
+    } else if (w.other) log(st, `${srcName}: ${w.name} tiene guarda («${w.other}»). Si ${P.name} no lo paga, se contrarresta: hacedlo a mano.`, { k: 'warn' });
+  }
 }
 
 // ---------- disparos ----------
@@ -677,7 +964,7 @@ function raise(st, ev, ctx) {
 
 function pushTrigger(st, q, t, a, ctx) {
   const b = bindFx(st, t, a, ctx);
-  st.stack.push({ sid: 's' + st.nid++, kind: 'trigger', src: q.src, srcName: q.srcName, ctrl: q.ctrl, text: t.text, fx: b.fx, rest: b.rest, fxText: b.text, obj: q.obj });
+  st.stack.push({ sid: 's' + st.nid++, kind: 'trigger', src: q.src, srcName: q.srcName, ctrl: q.ctrl, text: t.text, fx: b.fx, rest: b.rest, fxText: b.text, obj: q.obj, ...(a.force ? { forced: true } : {}) });
   log(st, `Disparo de ${q.srcName}: ${b.text || short(t.text)}.`, { k: 'stack', by: q.ctrl });
 }
 
@@ -715,12 +1002,20 @@ const manaOn = (st) => st.settings.mana !== false;
 
 // Paga un coste de maná con la reserva y, si no llega, girando fuentes (como MTG Arena).
 // skip: la carta que se gira como parte del coste (no puede pagarse a sí misma).
-function payMana(st, P, costStr, { x = 0, extra = 0, skip = null } = {}, ctx) {
+// extra / reduce: genérico que se suma o se descuenta; convoke: criaturas que se giran para convocar.
+function payMana(st, P, costStr, { x = 0, extra = 0, reduce = 0, skip = null, convoke = [] } = {}, ctx) {
   P.pool ||= emptyPool();
-  const cost = parseCost(costStr, clampInt(x, 0, 0, 99), extra);
-  if (!cost.total) return { ok: true, txt: '' };
+  const base = parseCost(costStr, clampInt(x, 0, 0, 99), extra, reduce);
+  let cost = base;
+  let conv = [];
+  if (convoke.length) {
+    const r = convokeApply(base, convoke.map((c) => ({ iid: c.iid, colors: colorsOf(ctx.getDef(c.def)) })));
+    cost = r.cost;
+    conv = r.used.map((i) => st.cards[i]);
+  }
+  if (!cost.total && !conv.length) return { ok: true, txt: extra || reduce ? `paga {0}` : '' };
   const field = st.zones[P.id].battlefield.map((i) => st.cards[i]);
-  const plan = planPayment(P.pool, manaSources(field, ctx.getDef, P.id, skip), cost);
+  const plan = planPayment(P.pool, manaSources(field, ctx.getDef, P.id, [...[].concat(skip || []), ...conv.map((c) => c.iid)]), cost);
   if (!plan.ok) return { ok: false, missing: costText(plan.missing) };
   const names = [];
   for (const t of plan.taps) {
@@ -729,12 +1024,14 @@ function payMana(st, P, costStr, { x = 0, extra = 0, skip = null } = {}, ctx) {
     for (const m of t.bundle) P.pool[m]++;
     names.push(nameFor(st, c, ctx));
   }
+  for (const c of conv) c.tapped = true;
   const r = allocate(P.pool, cost);
   P.pool = r.pool;
   const life = r.left.phy.length * 2;
   if (life) P.life -= life;
-  const shown = costStr.replace(/\{X\}/g, `{${cost.xs ? clampInt(x, 0, 0, 99) : 'X'}}`) + (extra ? ` +{${extra}}` : '');
-  return { ok: true, txt: `paga ${shown}${names.length ? ` girando ${names.join(', ')}` : ' con su reserva'}${life ? ` y ${life} vidas` : ''}` };
+  const shown = costText(base) || '{0}';
+  const how = [names.length ? `girando ${names.join(', ')}` : '', conv.length ? `convocando con ${conv.map((c) => nameFor(st, c, ctx)).join(', ')}` : ''].filter(Boolean).join(' y ');
+  return { ok: true, txt: `paga ${shown}${how ? ` ${how}` : ' con su reserva'}${life ? ` y ${life} vidas` : ''}` };
 }
 
 // Añade maná a la reserva: opt elige entre «{R} or {G}», «cualquier color»...
@@ -757,8 +1054,29 @@ function applyFx(st, it, ctx, from = 0) {
   const lines = [];
   const say = (m) => lines.push(m);
   const warn = (m) => log(st, `${srcName}: ${m}`, { k: 'warn' });
+  // Al resolverse se vuelve a mirar si los objetivos siguen siendo legales (p. ej. han ganado antimaleficio).
+  // Si ya no lo es ninguno, no se resuelve; si lo son algunos, hace lo que pueda.
+  const src = sourceOf(st, srcCard, ctx.getDef, it.ctrl);
+  const bad = new Set();
+  if (from === 0 && !it.forced) {
+    const sts = fieldStatics(st, ctx.getDef);
+    let targeted = 0;
+    it.fx.forEach((e, i) => {
+      if (!e.ref || e.ref.s) return;
+      targeted++;
+      const r = canTarget(st, src, e.ref, ctx.getDef, sts);
+      if (r.ok) return;
+      warn(`${refName(st, e.ref, ctx)} ${r.why}: ya no es un objetivo legal${rulesOn(st.settings) ? '' : ' (se aplica igualmente)'}.`);
+      if (rulesOn(st.settings)) bad.add(i);
+    });
+    if (targeted && bad.size === targeted) {
+      log(st, `${srcName} no se resuelve: sus objetivos ya no son legales.`, { k: 'stack' });
+      return;
+    }
+  }
   for (let i = from; i < it.fx.length; i++) {
     const e = it.fx[i];
+    if (bad.has(i)) continue;
     let tg = null;
     if (e.tg) {
       if (!e.ref) {
@@ -776,21 +1094,25 @@ function applyFx(st, it, ctx, from = 0) {
       case 'draw':
         for (const p of list) say(`${p.name} roba ${drawN(st, p.id, e.n, ctx)}`);
         break;
-      case 'damage':
+      case 'damage': {
+        const notes = [];
+        const hit = (to) => dealDamage(st, srcCard, to, e.n, ctx, { ctrl: P.id, notes });
         if (e.ref?.c) {
-          damageCard(st, tg, e.n, ctx);
-          say(`${e.n} de daño a ${nameFor(st, tg, ctx)}`);
+          const n = hit({ c: tg });
+          say(n ? `${n} de daño a ${nameFor(st, tg, ctx)}` : `no hace daño a ${nameFor(st, tg, ctx)}`);
         }
         if (e.all) {
           const cs = permsFor(st, e.all, P, srcCard, ctx);
-          for (const c of cs) damageCard(st, c, e.n, ctx);
-          say(`${e.n} de daño a ${cs.length} criatura${cs.length === 1 ? '' : 's'}`);
+          const got = cs.filter((c) => hit({ c }) > 0).length;
+          say(`${e.n} de daño a ${got} criatura${got === 1 ? '' : 's'}`);
         }
         for (const p of list) {
-          p.life -= e.n;
-          say(`${p.name} recibe ${e.n} de daño (vidas: ${p.life})`);
+          const n = hit({ p });
+          say(n ? `${p.name} recibe ${n} de daño (vidas: ${p.life}${p.poison ? `, veneno: ${p.poison}` : ''})` : `${p.name} no recibe daño`);
         }
+        if (notes.length) say(notes.join(', '));
         break;
+      }
       case 'gain':
       case 'lose':
         for (const p of list) {
@@ -815,14 +1137,7 @@ function applyFx(st, it, ctx, from = 0) {
           break;
         }
         st.stack = st.stack.filter((x) => x !== tg);
-        if (tg.kind === 'spell') {
-          const c = st.cards[tg.iid];
-          if (c) {
-            c.z = 'stackgone';
-            if (tg.copy || c.tok) delete st.cards[c.iid];
-            else moveTo(st, c, 'graveyard', ctx);
-          }
-        }
+        if (tg.kind === 'spell') spellAway(st, tg, 'graveyard', ctx);
         say(`contrarresta ${nm}`);
         break;
       }
@@ -860,12 +1175,51 @@ function applyFx(st, it, ctx, from = 0) {
         say(`${e.t === 'tap' ? 'gira' : 'endereza'} ${cs.length === 1 ? nameFor(st, cs[0], ctx) : cs.length + ' permanentes'}`);
         break;
       }
-      case 'pump': {
+      case 'pump':
+      case 'grant': {
         const val = (v) => (v.endsWith('x') ? (v[0] === '-' ? -e.x : e.x) : parseInt(v, 10) || 0);
         const one = e.it ? st.cards[it.obj] || srcCard : srcCard;
         const cs = e.self || e.it ? (one?.z === 'battlefield' ? [one] : []) : e.all ? permsFor(st, e.all, P, srcCard, ctx) : [tg];
-        for (const c of cs) c.pump = { p: (c.pump?.p || 0) + val(e.p), t: (c.pump?.t || 0) + val(e.tt) };
-        say(`${cs.length === 1 ? nameFor(st, cs[0], ctx) : cs.length + ' criaturas'} obtiene ${e.p.replace('x', e.x)}/${e.tt.replace('x', e.x)} hasta el final del turno`);
+        for (const c of cs) {
+          if (e.t === 'pump') c.pump = { p: (c.pump?.p || 0) + val(e.p), t: (c.pump?.t || 0) + val(e.tt) };
+          if (e.kw?.length) c.gain = [...new Set([...(c.gain || []), ...e.kw])];
+        }
+        const who = cs.length === 1 ? nameFor(st, cs[0], ctx) : `${cs.length} permanentes`;
+        const gains = e.kw?.length ? `gana${cs.length === 1 ? '' : 'n'} ${e.kw.map(kwName).join(', ')}` : '';
+        const pt = e.t === 'pump' ? `obtiene${cs.length === 1 ? '' : 'n'} ${e.p.replace('x', e.x)}/${e.tt.replace('x', e.x)}` : '';
+        say(`${who} ${[pt, gains].filter(Boolean).join(' y ')} hasta el final del turno`);
+        break;
+      }
+      case 'fog':
+        st.fog = st.turn.n;
+        say('se previene todo el daño de combate de este turno');
+        break;
+      case 'shield': {
+        const to = e.self ? (srcCard?.z === 'battlefield' ? { c: srcCard.iid } : null) : e.who === 'you' ? { p: P.id } : e.ref?.p ? { p: e.ref.p } : e.ref?.c ? { c: e.ref.c } : null;
+        if (!to) break;
+        (st.shields ||= []).push({ ...to, left: e.n === 'all' ? 9999 : e.n });
+        say(`${e.n === 'all' ? 'se previene todo el daño' : `se previenen los próximos ${e.n} de daño`} que se haría a ${to.p ? pname(st, to.p) : nameFor(st, st.cards[to.c], ctx)} este turno`);
+        break;
+      }
+      case 'sacrifice':
+        if (srcCard?.z === 'battlefield') {
+          const nm = nameFor(st, srcCard, ctx);
+          moveTo(st, srcCard, 'graveyard', ctx);
+          say(`${P.name} sacrifica ${nm}`);
+        }
+        break;
+      case 'attach': {
+        // Equipar: el equipo se anexa a la criatura (solo a una tuya)
+        if (srcCard?.z !== 'battlefield') {
+          warn('el equipo ya no está en el campo.');
+          break;
+        }
+        if (!isCreature(ctx.getDef(tg.def), tg.face) || (tg.ctrl !== P.id && rulesOn(st.settings))) {
+          warn(`no puede equipar a ${nameFor(st, tg, ctx)} (tiene que ser una criatura tuya).`);
+          break;
+        }
+        srcCard.attach = tg.iid;
+        say(`${nameFor(st, srcCard, ctx)} equipa a ${nameFor(st, tg, ctx)}`);
         break;
       }
       case 'mana': {
@@ -899,7 +1253,7 @@ function applyFx(st, it, ctx, from = 0) {
     }
   }
   if (lines.length) log(st, `${srcName}: ${lines.join('; ')}.`, { k: 'stack' });
-  if (from === 0 || !st.pendingFx) for (const r of it.rest || []) warn(`hazlo a mano: «${short(r)}»`);
+  if (from === 0 || !st.pendingFx) for (const r of it.rest || []) warn(`hazlo a mano: «${short(r.replace(/~/g, srcName))}»`);
   stateChecks(st, ctx);
 }
 
@@ -921,8 +1275,11 @@ function newTurn(st, ctx) {
       const c = st.cards[iid];
       c.dmg = 0;
       delete c.pump;
+      delete c.gain;
       delete c.dtouch;
     }
+  st.fog = null;
+  st.shields = [];
   const next = nextAlive(st, st.turn.active);
   st.turn.n++;
   st.turn.active = next;
@@ -962,6 +1319,7 @@ function advance(st, ctx) {
   }
   if (k === 'damage') combatDamage(st, ctx);
   if (k === 'endcombat') clearCombat(st);
+  if (k === 'cleanup') cleanupHand(st, ctx);
 }
 
 // ---------- visibilidad ----------
@@ -1006,6 +1364,8 @@ export function viewFor(st, pid) {
     turn: st.turn,
     combat: st.combat || null,
     pendingTrig: st.pendingTrig || [],
+    // Elecciones pendientes (regla de leyendas, descartarse): del descarte no se envía qué cartas hay
+    pendingChoice: (st.pendingChoice || []).map((x) => (x.kind === 'discard' ? { id: x.id, kind: x.kind, pid: x.pid, n: x.n, max: x.max } : x)),
     log: st.log.slice(-120),
     reveal: st.reveal,
     over: st.over,
@@ -1130,22 +1490,45 @@ const ACTIONS = {
     const from = c.z;
     const owner = player(st, c.owner);
     const nm0 = nameFor(st, c, ctx);
-    // Coste de maná (más el impuesto de comandante): se paga antes de nada; si no llega, no se lanza
+    // Efectos del hechizo con los objetivos elegidos (antes de ponerlo en la pila: no puede apuntarse a sí mismo)
+    const parsed = a.auto === false ? null : castEffects(d, c.face);
+    const bound = parsed && (parsed.fx.length || parsed.rest.length) ? bindFx(st, parsed, a, ctx) : null;
+    // Reglas: prioridad y objetivos protegidos (antimaleficio, velo, protección). Guarda: se paga con el coste.
+    const problems = [];
+    if (st.stack.length && st.turn.prio !== P.id) problems.push({ me: 'No tienes la prioridad: espera a que te la pasen', all: `lanza ${nm0} sin tener la prioridad` });
+    const wards = bound ? targetProblems(st, bound.fx, { ctrl: P.id, colors: colorsOf(d), typeLine: t }, ctx, problems) : [];
+    const stop = ruleCheck(st, P, a, problems);
+    if (stop) return err(stop);
+    // Coste: el de maná o el alternativo (retrospectiva, evocar), más estímulo e impuesto de comandante,
+    // menos afinidad y lo que abaratan tus permanentes; excavar y convocar ayudan a pagarlo.
+    const tax = from === 'command' && c.cmd && owner ? (owner.cmdTax[c.iid] || 0) * 2 : 0;
+    const sc = spellCost(st, P.id, c, ctx.getDef, { from, kick: !!a.kick, evoke: !!a.evoke, tax });
+    const wardMana = wards.map((w) => w.mana || '').join('');
     let payTxt = '';
     if (manaOn(st) && !a.free) {
-      const tax = from === 'command' && c.cmd && owner ? (owner.cmdTax[c.iid] || 0) * 2 : 0;
-      const pay = payMana(st, P, manaCostOf(d, c.face), { x: a.x, extra: tax }, ctx);
-      if (!pay.ok) return err(`No tienes maná suficiente para ${nm0}: te falta ${pay.missing}`);
-      payTxt = pay.txt;
-    } else if (manaOn(st)) log(st, `Aviso: ${P.name} lanza ${nm0} sin pagar su coste de maná.`, { k: 'warn', by: P.id });
-    // Efectos del hechizo con los objetivos elegidos (antes de ponerlo en la pila: no puede apuntarse a sí mismo)
-    const parsed = a.auto === false ? null : spellEffects(d, c.face);
-    const bound = parsed && (parsed.fx.length || parsed.rest.length) ? bindFx(st, parsed, a, ctx) : null;
+      const gy = st.zones[P.id].graveyard;
+      const delve = sc.opts.delve && Array.isArray(a.delve) ? [...new Set(a.delve)].filter((i) => i !== c.iid && gy.includes(i)).slice(0, 40) : [];
+      const nDelve = Math.min(delve.length, parseCost(sc.str + wardMana, clampInt(a.x, 0, 0, 99), sc.extra, sc.reduce).generic);
+      const conv = sc.opts.convoke && Array.isArray(a.convoke) ? [...new Set(a.convoke)].map((i) => st.cards[i]).filter((x) => x && x.z === 'battlefield' && x.ctrl === P.id && !x.tapped && !x.down && isCreature(ctx.getDef(x.def), x.face)) : [];
+      const pay = payMana(st, P, sc.str + wardMana, { x: a.x, extra: sc.extra, reduce: sc.reduce + nDelve, convoke: conv }, ctx);
+      if (!pay.ok) return err(`No tienes maná suficiente para ${nm0}: te falta ${pay.missing}${wardMana ? ` (contando la guarda de ${wards.filter((w) => w.mana).map((w) => w.name).join(', ')})` : ''}`);
+      const gone = delve.slice(0, nDelve).map((i) => (moveTo(st, st.cards[i], 'exile', ctx), nameFor(st, st.cards[i], ctx)));
+      payTxt = [pay.txt, gone.length ? `excava ${gone.join(', ')}` : ''].filter(Boolean).join(', ');
+    } else if (manaOn(st)) log(st, `Aviso: ${P.name} lanza ${nm0} sin pagar su coste de maná${wardMana ? ' ni la guarda' : ''}.`, { k: 'warn', by: P.id });
+    else if (wardMana) log(st, `${nm0}: hay que pagar la guarda ${wardMana} (a mano) o se contrarresta.`, { k: 'warn' });
+    payWards(st, P, wards, nm0);
+    for (const m of sc.manual) log(st, `${nm0}: hazlo a mano: «${short(m)}».`, { k: 'warn' });
     moveTo(st, c, 'stack', ctx);
     c.ctrl = P.id;
     const it = { sid: 's' + st.nid++, kind: 'spell', iid: c.iid, ctrl: P.id, from };
     if (bound) Object.assign(it, { fx: bound.fx, rest: bound.rest, fxText: bound.text });
+    // «If this spell was kicked, ...»: solo hay que hacerlo (a mano) si se pagó el estímulo
+    if (it.rest && !sc.kicked) it.rest = it.rest.filter((r) => !/^if ~ was kicked\b/i.test(r));
     it.x = clampInt(a.x, 0, 0, 99);
+    if (sc.alt === 'flashback') it.flashback = true;
+    if (sc.evoked) it.evoked = true;
+    if (sc.kicked) it.kicked = true;
+    if (a.force && problems.length) it.forced = true;
     st.stack.push(it);
     raise(st, { type: 'cast', pid: P.id, card: c, typeLine: typeOf(d, c.face) }, ctx);
     let extra = '';
@@ -1154,7 +1537,8 @@ const ACTIONS = {
       const tax = (owner.cmdTax[c.iid] - 1) * 2;
       extra = tax ? ` desde la zona de mando (impuesto de comandante: +${tax})` : ' desde la zona de mando';
     } else if (from !== 'hand') extra = ` desde ${from === 'library' ? 'la biblioteca' : 'el ' + ZONE_NAMES[from]}`;
-    log(st, `${P.name} lanza ${nameFor(st, c, ctx)}${extra}${payTxt ? ` (${payTxt})` : ''}${it.fxText ? `: ${it.fxText}` : ''}.`, { k: 'stack', by: P.id });
+    const how = sc.notes.filter((n) => !/^impuesto/.test(n));
+    log(st, `${P.name} lanza ${nameFor(st, c, ctx)}${extra}${how.length ? ` con ${how.join(', ')}` : ''}${payTxt ? ` (${payTxt})` : ''}${it.fxText ? `: ${it.fxText}` : ''}.`, { k: 'stack', by: P.id });
     afterStackAdd(st, P.id, ctx);
   },
 
@@ -1171,19 +1555,28 @@ const ACTIONS = {
     const nm = nameFor(st, c, ctx);
     const warns = [];
     const paid = [];
+    // Reglas: prioridad (las de maná no la necesitan) y objetivos protegidos; la guarda se paga con el coste
+    const bound = ab.mana ? null : bindFx(st, ab, a, ctx);
+    const problems = [];
+    if (!ab.mana && st.stack.length && st.turn.prio !== P.id) problems.push({ me: 'No tienes la prioridad: espera a que te la pasen', all: `activa ${nm} sin tener la prioridad` });
+    const wards = bound ? targetProblems(st, bound.fx, sourceOf(st, c, ctx.getDef, P.id), ctx, problems) : [];
+    const stop = ruleCheck(st, P, a, problems);
+    if (stop) return err(stop);
+    const manaStr = (ab.cost.mana || '') + wards.map((w) => w.mana || '').join('');
     // El maná del coste se paga primero: si no llega, no se activa (la propia carta no paga si se gira)
-    if (ab.cost.mana && manaOn(st) && !a.free) {
-      const pay = payMana(st, P, ab.cost.mana, { x: a.x, skip: ab.cost.tap ? c.iid : null }, ctx);
-      if (!pay.ok) return err(`No tienes maná suficiente para activar ${nm}: te falta ${pay.missing}`);
+    if (manaStr && manaOn(st) && !a.free) {
+      const pay = payMana(st, P, manaStr, { x: a.x, skip: ab.cost.tap ? c.iid : null }, ctx);
+      if (!pay.ok) return err(`No tienes maná suficiente para activar ${nm}: te falta ${pay.missing}${manaStr !== (ab.cost.mana || '') ? ' (contando la guarda)' : ''}`);
       paid.push(pay.txt);
-    } else if (ab.cost.mana) {
-      paid.push(`${ab.cost.mana} sin pagar`);
+    } else if (manaStr) {
+      paid.push(`${manaStr} sin pagar`);
       if (manaOn(st)) warns.push(`${P.name} activa ${nm} sin pagar su coste de maná`);
     }
+    payWards(st, P, wards, nm);
     if (c.ctrl !== P.id) warns.push(`no controlas ${nm}`);
     if (ab.cost.tap) {
       if (c.tapped) warns.push(`${nm} ya estaba girada`);
-      else if (c.sick && isCreature(d, c.face) && !hasKw(d, 'Haste')) warns.push(`${nm} tiene mareo de invocación`);
+      else if (c.sick && isCreature(d, c.face) && !charsOf(st, c, ctx.getDef).kw.has('haste')) warns.push(`${nm} tiene mareo de invocación`);
       c.tapped = true;
       paid.push('la gira');
     }
@@ -1226,8 +1619,7 @@ const ACTIONS = {
       if (ab.cost.sacSelf) moveTo(st, c, 'graveyard', ctx);
       return;
     }
-    const bound = bindFx(st, ab, a, ctx);
-    st.stack.push({ sid: 's' + st.nid++, kind: 'ability', src: c.iid, srcName: nm, ctrl: P.id, text: ab.text, fx: bound.fx, rest: bound.rest, fxText: bound.text });
+    st.stack.push({ sid: 's' + st.nid++, kind: 'ability', src: c.iid, srcName: nm, ctrl: P.id, text: ab.text, fx: bound.fx, rest: bound.rest, fxText: bound.text, ...(a.force && problems.length ? { forced: true } : {}) });
     log(st, `${P.name} activa ${nm}${costTxt}${bound.text ? `: ${bound.text}` : ''}.`, { k: 'stack', by: P.id });
     if (ab.cost.sacSelf) moveTo(st, c, 'graveyard', ctx);
     afterStackAdd(st, P.id, ctx);
@@ -1243,6 +1635,11 @@ const ACTIONS = {
       srcName = c.down && c.ctrl !== P.id ? 'una carta boca abajo' : nameFor(st, c, ctx);
     }
     const kind = a.trigger ? 'trigger' : 'ability';
+    // Los disparos no necesitan la prioridad; las habilidades activadas sí
+    if (!a.trigger && st.stack.length && st.turn.prio !== P.id) {
+      const stop = ruleCheck(st, P, a, [{ me: 'No tienes la prioridad: espera a que te la pasen', all: `pone una habilidad en la pila sin tener la prioridad` }]);
+      if (stop) return err(stop);
+    }
     st.stack.push({ sid: 's' + st.nid++, kind, src: a.iid || null, srcName: srcName || 'efecto', ctrl: P.id, text });
     log(st, `${P.name} pone en la pila ${kind === 'trigger' ? 'un disparo' : 'una habilidad'} de ${srcName || 'un efecto'}: ${short(text)}`, { k: 'stack', by: P.id });
     afterStackAdd(st, P.id, ctx);
@@ -1255,8 +1652,18 @@ const ACTIONS = {
     if (i < 0) return err('Ese disparo ya no está pendiente');
     const pt = list[i];
     if (pt.pid !== P.id && !(ctx.isHost(P.id) && a.skip)) return err('Ese disparo es de otro jugador');
-    list.splice(i, 1);
     const t = triggeredAbilities(ctx.getDef(pt.def), pt.face)[pt.tidx];
+    if (!a.skip && t) {
+      // Objetivos protegidos: se comprueban igual que al lanzar (la guarda de los disparos se avisa)
+      const problems = [];
+      const b = bindFx(st, t, a, ctx);
+      const src = sourceOf(st, st.cards[pt.src] || { def: pt.def, face: pt.face, z: 'graveyard' }, ctx.getDef, pt.pid);
+      const wards = targetProblems(st, b.fx, src, ctx, problems);
+      const stop = ruleCheck(st, P, a, problems);
+      if (stop) return err(stop);
+      for (const w of wards) log(st, `Disparo de ${pt.srcName}: ${w.name} tiene guarda (${w.mana || (w.life ? `${w.life} vidas` : w.other)}). Si no se paga, se contrarresta: hacedlo a mano.`, { k: 'warn' });
+    }
+    list.splice(i, 1);
     if (a.skip || !t) return log(st, `Disparo de ${pt.srcName}: ${P.name} no lo usa${t && !t.optional ? ' (lo hace a mano)' : ''}.`, { k: 'stack', by: P.id });
     pushTrigger(st, { ...pt, ctrl: pt.pid }, t, a, ctx);
   },
@@ -1295,9 +1702,9 @@ const ACTIONS = {
       st.stack = st.stack.filter((s) => s !== it);
       if (c) {
         const nm = nameFor(st, c, ctx);
-        c.z = 'stackgone';
-        const r = it.copy || c.tok ? (delete st.cards[c.iid], null) : moveTo(st, c, to, ctx);
-        log(st, `${P.name} retira ${nm} de la pila${r ? ` (va a${to === 'hand' ? ' la mano' : to === 'library' ? ' la biblioteca' : 'l ' + ZONE_NAMES[to]})` : ''}.`, { k: 'stack', by: P.id });
+        const r = spellAway(st, it, to, ctx);
+        const dest = r?.z || to;
+        log(st, `${P.name} retira ${nm} de la pila${r ? ` (va a${dest === 'hand' ? ' la mano' : dest === 'library' ? ' la biblioteca' : 'l ' + ZONE_NAMES[dest]}${it.flashback ? ': retrospectiva' : ''})` : ''}.`, { k: 'stack', by: P.id });
       }
     } else {
       st.stack = st.stack.filter((s) => s !== it);
@@ -1319,6 +1726,8 @@ const ACTIONS = {
       log(st, `${P.name} sigue sin esperar los disparos pendientes (se descartan).`, { k: 'warn', by: P.id });
       st.pendingTrig = [];
     }
+    const e2 = settleChoices(st, P, a, ctx);
+    if (e2) return err(e2);
     advance(st, ctx);
   },
 
@@ -1331,11 +1740,14 @@ const ACTIONS = {
     const n = st.turn.n;
     if (blocksPending(st, ctx)) return err(`Esperando a que ${pendingNames(st, ctx)} decida los bloqueos`);
     if (trigPending(st, ctx).length) return err('Antes hay que decidir los disparos pendientes');
-    // Se para si alguien tiene que decidir bloqueos o si un disparo va a la pila
+    const e2 = settleChoices(st, P, a, ctx);
+    if (e2) return err(e2);
+    // Se para si alguien tiene que decidir bloqueos, si un disparo va a la pila o si hay que elegir algo
     while (st.turn.phase < target && st.turn.n === n && !blocksPending(st, ctx)) {
       advance(st, ctx);
       flushTriggers(st, ctx);
-      if (st.stack.length || trigPending(st, ctx).length) break;
+      legendRule(st, ctx);
+      if (st.stack.length || trigPending(st, ctx).length || choicesPending(st, ctx).length) break;
     }
   },
 
@@ -1345,10 +1757,13 @@ const ACTIONS = {
     const n = st.turn.n;
     if (blocksPending(st, ctx)) return err(`Esperando a que ${pendingNames(st, ctx)} decida los bloqueos`);
     if (trigPending(st, ctx).length) return err('Antes hay que decidir los disparos pendientes');
+    const e2 = settleChoices(st, P, a, ctx);
+    if (e2) return err(e2);
     while (st.turn.n === n && !blocksPending(st, ctx)) {
       advance(st, ctx);
       flushTriggers(st, ctx);
-      if (st.stack.length || trigPending(st, ctx).length) break;
+      legendRule(st, ctx);
+      if (st.stack.length || trigPending(st, ctx).length || choicesPending(st, ctx).length) break;
     }
   },
 
@@ -1372,19 +1787,20 @@ const ACTIONS = {
     const [c, e] = cardFor(st, P, a.iid);
     if (!c) return err(e);
     if (c.z !== 'battlefield' || c.ctrl !== P.id) return err('Solo puedes atacar con tus criaturas');
-    const d = ctx.getDef(c.def);
     const nm = nameFor(st, c, ctx);
     if (!c.att) {
       const to = attackTarget(st, P, a.to, ctx);
       if (!to) return err('No hay nadie a quien atacar');
       const warn = (m) => log(st, `Aviso: ${m}.`, { k: 'warn', by: P.id });
+      const ch = charsOf(st, c, ctx.getDef);
       if (st.turn.active !== P.id) warn('solo se ataca en tu turno');
       if (c.tapped) warn(`${nm} está girada`);
-      else if (c.sick && !hasKw(d, 'Haste')) warn(`${nm} tiene mareo de invocación`);
-      if (hasKw(d, 'Defender')) warn(`${nm} tiene defensor y no puede atacar`);
+      else if (c.sick && !ch.kw.has('haste')) warn(`${nm} tiene mareo de invocación`);
+      if (ch.kw.has('defender')) warn(`${nm} tiene defensor y no puede atacar`);
+      if (ch.noAttack) warn(`${nm} no puede atacar`);
       c.att = true;
       c.attTo = to;
-      if (!hasKw(d, 'Vigilance') && !c.tapped) {
+      if (!ch.kw.has('vigilance') && !c.tapped) {
         c.tapped = true;
         c.attT = true;
       }
@@ -1421,14 +1837,28 @@ const ACTIONS = {
     const atts = attackers(st);
     const at = (a.of && st.cards[a.of]?.att ? st.cards[a.of] : null) || atts.find((x) => defenderOf(st, x) === P.id) || atts[0];
     if (!at) return err('No hay ninguna criatura atacando');
+    // Bloqueo a bloqueo no se puede saber si al final serán dos (amenaza): se comprueba el resto
+    const stop = ruleCheck(st, P, a, blockProblems(st, [[c, at]], ctx).filter((p) => !/amenaza/.test(p.me)));
+    if (stop) return err(stop);
     const lines = [];
     doBlock(st, P, c, at, ctx, lines);
     log(st, `${P.name} bloquea a ${lines[0]}.`, { k: 'combat', by: P.id });
+    if (KW(st, at, ctx, 'Menace') && blockersOf(st, at).length === 1) log(st, `${nameFor(st, at, ctx)} tiene amenaza: hace falta otra criatura para bloquearla.`, { k: 'warn', by: P.id });
   },
 
   // El defensor decide todos sus bloqueos a la vez. assign: { bloqueador: atacante } (vacío: recibe el daño)
   blocks(st, P, a, ctx) {
     const assign = a.assign && typeof a.assign === 'object' ? a.assign : {};
+    const pairs = [];
+    for (const [bi, ai] of Object.entries(assign).slice(0, 60)) {
+      const b = st.cards[bi];
+      const at = st.cards[ai];
+      if (!b || b.z !== 'battlefield' || b.ctrl !== P.id || !at?.att) continue;
+      pairs.push([b, at]);
+    }
+    // Bloqueos ilegales (volar, alcance, amenaza, protección...): no se dejan salvo que se fuerce
+    const stop = ruleCheck(st, P, a, blockProblems(st, pairs, ctx));
+    if (stop) return err(stop);
     for (const iid of st.zones[P.id].battlefield) {
       const c = st.cards[iid];
       if (c.blk) {
@@ -1438,14 +1868,7 @@ const ACTIONS = {
     }
     for (const at of attackers(st)) if (defenderOf(st, at) === P.id) delete at.blocked;
     const lines = [];
-    for (const [bi, ai] of Object.entries(assign).slice(0, 60)) {
-      const b = st.cards[bi];
-      const at = st.cards[ai];
-      if (!b || b.z !== 'battlefield' || b.ctrl !== P.id || !at?.att) continue;
-      doBlock(st, P, b, at, ctx, lines);
-    }
-    for (const at of attackers(st))
-      if (KW(at, ctx, 'Menace') && blockersOf(st, at).length === 1) log(st, `Aviso: ${nameFor(st, at, ctx)} tiene amenaza: hacen falta dos o más criaturas para bloquearla.`, { k: 'warn', by: P.id });
+    for (const [b, at] of pairs) doBlock(st, P, b, at, ctx, lines);
     log(st, lines.length ? `${P.name} bloquea: ${lines.join('; ')}.` : `${P.name} no bloquea: recibe el daño.`, { k: 'combat', by: P.id });
     if (st.combat && !st.combat.done.includes(P.id)) st.combat.done.push(P.id);
     // Cuando han decidido todos, el daño se hace solo
@@ -1638,27 +2061,85 @@ const ACTIONS = {
 
   concede(st, P, a, ctx) {
     if (P.out) return;
-    P.out = true;
-    log(st, `${P.name} abandona la partida.`, { k: 'warn', by: P.id });
-    const left = alive(st);
-    if (left.length === 1 && st.players.length > 1) {
-      st.over = { winner: left[0].id };
-      log(st, `¡${left[0].name} gana la partida!`, { k: 'turn' });
+    eliminate(st, [[P, null]], ctx);
+  },
+
+  // Decidir una elección pendiente: con qué leyenda se queda (keep) o de qué cartas se descarta (iids)
+  choose(st, P, a, ctx) {
+    const ch = (st.pendingChoice || []).find((x) => x.id === a.id);
+    if (!ch) return err('Esa elección ya no está pendiente');
+    if (ch.pid !== P.id) return err('Esa elección es de otro jugador');
+    if (ch.kind === 'legend') {
+      if (!ch.iids.includes(a.keep)) return err('Elige con cuál de tus leyendas te quedas');
+      st.pendingChoice = st.pendingChoice.filter((x) => x !== ch);
+      return keepLegend(st, P.id, ch.iids, a.keep, ctx);
     }
-    if (st.turn.active === P.id && left.length) {
-      for (const it of [...st.stack].reverse()) {
-        const c = it.iid && st.cards[it.iid];
-        if (c) {
-          c.z = 'stackgone';
-          if (it.copy || c.tok) delete st.cards[c.iid];
-          else moveTo(st, c, 'graveyard', ctx);
-        }
-      }
-      st.stack = [];
-      newTurn(st, ctx);
-    } else if (st.turn.prio === P.id) giveNext(st, P.id, ctx);
+    const ids = Array.isArray(a.iids) ? [...new Set(a.iids)] : [];
+    const hand = st.zones[P.id].hand;
+    if (ids.length !== ch.n || !ids.every((i) => hand.includes(i))) return err(`Elige ${ch.n === 1 ? 'una carta' : `${ch.n} cartas`} de tu mano`);
+    st.pendingChoice = st.pendingChoice.filter((x) => x !== ch);
+    discard(st, P, ids, ctx);
+    // Descartado en la limpieza: empieza el turno siguiente
+    if (PHASES[st.turn.phase].k === 'cleanup' && st.turn.active === P.id && !st.stack.length && !choicesPending(st, ctx).length) advance(st, ctx);
+  },
+
+  // Hacer solas las elecciones pendientes de otro jugador que no responde (el jugador activo o el anfitrión)
+  settle(st, P, a, ctx) {
+    if (st.turn.active !== P.id && !ctx.isHost(P.id)) return err('Solo el jugador activo o el anfitrión pueden seguir sin esperar');
+    if (!(st.pendingChoice || []).length) return err('No hay nada pendiente');
+    settleChoices(st, P, { force: true }, ctx);
+    if (PHASES[st.turn.phase].k === 'cleanup' && !st.stack.length) advance(st, ctx);
+  },
+
+  // Anexar a mano un aura o un equipo a otro permanente (o soltarlo: to vacío)
+  attach(st, P, a, ctx) {
+    const [c, e] = cardFor(st, P, a.iid);
+    if (!c) return err(e);
+    if (c.z !== 'battlefield') return err('Solo se anexan permanentes del campo');
+    const nm = nameFor(st, c, ctx);
+    if (!a.to) {
+      delete c.attach;
+      delete c.attachP;
+      return log(st, `${P.name} desanexa ${nm}.`, { by: P.id });
+    }
+    const host = st.cards[a.to];
+    if (!host || host.z !== 'battlefield' || host.iid === c.iid) return err('Tiene que ser otro permanente del campo');
+    delete c.attachP;
+    c.attach = host.iid;
+    log(st, `${P.name} anexa ${nm} a ${nameFor(st, host, ctx)}.`, { by: P.id });
+  },
+
+  // El anfitrión devuelve a la partida a quien ha perdido por las reglas (p. ej. por un error al contar vidas)
+  revive(st, P, a, ctx) {
+    if (!ctx.isHost(P.id)) return err('Solo el anfitrión puede devolver a alguien a la partida');
+    const T = player(st, a.pid);
+    if (!T || !T.out || !T.lost) return err('Ese jugador no ha perdido por las reglas');
+    T.out = false;
+    delete T.lost;
+    delete T.lossWarned;
+    T.drewEmpty = false;
+    T.life = Math.max(1, T.life);
+    T.poison = Math.min(9, T.poison);
+    for (const k of Object.keys(T.cmdDmg)) T.cmdDmg[k] = Math.min(20, T.cmdDmg[k]);
+    st.over = null;
+    log(st, `${P.name} devuelve a ${T.name} a la partida (con ${T.life} vida${T.life === 1 ? '' : 's'}). Corregid a mano lo que haga falta.`, { k: 'warn', by: P.id });
   },
 };
+
+// Antes de avanzar de fase: las elecciones de quien no está conectado se hacen solas; las demás se esperan
+// (si se fuerza, también se hacen solas)
+function settleChoices(st, P, a, ctx) {
+  for (const ch of [...(st.pendingChoice || [])]) if (!isConnected(ctx, ch.pid)) autoChoice(st, ch, ctx);
+  const left = st.pendingChoice || [];
+  if (!left.length) return null;
+  if (!a.force) {
+    const ch = left[0];
+    return `Falta que ${pname(st, ch.pid)} ${ch.kind === 'discard' ? `se descarte hasta quedarse con ${ch.max} cartas` : `elija con qué ${ch.name} se queda`}`;
+  }
+  log(st, `${P.name} sigue sin esperar: las elecciones pendientes se hacen solas.`, { k: 'warn', by: P.id });
+  for (const ch of [...left]) autoChoice(st, ch, ctx);
+  return null;
+}
 
 function canDriveTurn(st, P, ctx) {
   if (st.stack.length) return 'Primero hay que resolver la pila';
@@ -1671,7 +2152,7 @@ export function apply(st, pid, a, ctx) {
   const P = player(st, pid);
   if (!P) return { ok: false, err: 'Jugador desconocido' };
   if (!a || typeof a.type !== 'string' || !Object.hasOwn(ACTIONS, a.type)) return { ok: false, err: 'Acción desconocida' };
-  if (P.out && !['chat'].includes(a.type)) return { ok: false, err: 'Has abandonado la partida' };
+  if (P.out && !(a.type === 'chat' || (a.type === 'revive' && ctx.isHost(pid)))) return { ok: false, err: P.lost ? 'Has perdido la partida' : 'Has abandonado la partida' };
   ctx.priv = []; // mensajes privados que generan los efectos al resolverse (adivinar, buscar...)
   // Si el jugador tenía un efecto a medias (p. ej. no colocó las cartas al adivinar), se termina antes
   if (st.pendingFx?.pid === pid && a.type !== 'arrange') runPending(st, ctx);
@@ -1680,12 +2161,12 @@ export function apply(st, pid, a, ctx) {
     st.trigQ = [];
     return { ok: false, err: res.err, priv: ctx.priv };
   }
-  flushTriggers(st, ctx);
+  checkState(st, ctx);
   // En solitario no hay a quién pasar la prioridad: lo que haya en la pila se resuelve solo
   if (alive(st).length === 1)
     for (let g = 0; g < 50 && st.stack.length; g++) {
       resolveTop(st, ctx);
-      flushTriggers(st, ctx);
+      checkState(st, ctx);
     }
   if (!st.stack.length) {
     st.turn.prio = null;
@@ -1695,12 +2176,23 @@ export function apply(st, pid, a, ctx) {
   return { ok: true, priv: [...(res.priv || []), ...ctx.priv] };
 }
 
+// Tras cada acción: acciones basadas en estado (criaturas, auras, leyendas, quién ha perdido) y disparos
+function checkState(st, ctx) {
+  for (let g = 0; g < 5; g++) {
+    stateChecks(st, ctx);
+    legendRule(st, ctx);
+    lossCheck(st, ctx);
+    if (!st.trigQ?.length) break;
+    flushTriggers(st, ctx);
+  }
+}
+
 // Cuando un jugador se desconecta con la prioridad, se pasa automáticamente
 export function onDisconnect(st, pid, ctx) {
   if (st.stack.length && st.turn.prio === pid) {
     st.turn.passed.push(pid);
     giveNext(st, pid, ctx);
-    flushTriggers(st, ctx);
+    checkState(st, ctx);
     if (st.stack.length && !st.turn.prio) givePrioTo(st, st.turn.active, ctx);
     st.v++;
   }

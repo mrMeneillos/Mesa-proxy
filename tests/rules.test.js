@@ -1,0 +1,467 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createGame, apply, phaseIndex, viewFor } from '../js/engine.js';
+import { charsOf, ptNow, canTarget, blockIssue, spellCost, maxHand } from '../js/rules.js';
+
+const C = (id, name, type_line, oracle_text, extra = {}) => ({ id, name, type_line, oracle_text, kw: [], mana_cost: '', colors: [], ...extra });
+const cr = (id, name, p, t, text = '', extra = {}) => C(id, name, extra.type || 'Creature — Bear', text, { power: String(p), toughness: String(t), ...extra });
+const D = {
+  mtn: C('mtn', 'Mountain', 'Basic Land — Mountain', '({T}: Add {R}.)'),
+  forest: C('forest', 'Forest', 'Basic Land — Forest', '({T}: Add {G}.)'),
+  island: C('island', 'Island', 'Basic Land — Island', '({T}: Add {U}.)'),
+  bear: cr('bear', 'Grizzly Bears', 2, 2, '', { colors: ['G'] }),
+  ogre: cr('ogre', 'Gray Ogre', 2, 2, '', { colors: ['R'] }),
+  troll: cr('troll', 'Hexproof Troll', 2, 2, 'Hexproof', { kw: ['Hexproof'], colors: ['G'] }),
+  veil: cr('veil', 'Shroud Spirit', 1, 1, 'Shroud', { kw: ['Shroud'], colors: ['U'] }),
+  knight: cr('knight', 'Red-Ward Knight', 2, 2, 'Protection from red', { kw: ['Protection'], colors: ['W'] }),
+  pknight: cr('pknight', 'Green-Ward Knight', 2, 2, 'Protection from green', { kw: ['Protection'], colors: ['W'] }),
+  warded: cr('warded', 'Warded Sphinx', 3, 3, 'Ward {2}', { kw: ['Ward'], colors: ['U'] }),
+  goblin: cr('goblin', 'Menace Goblin', 2, 2, 'Menace', { kw: ['Menace'], colors: ['R'] }),
+  bird: cr('bird', 'Bird', 1, 1, 'Flying', { kw: ['Flying'], colors: ['U'] }),
+  spider: cr('spider', 'Giant Spider', 2, 4, 'Reach', { kw: ['Reach'], colors: ['G'] }),
+  krenko: cr('krenko', 'Krenko, Mob Boss', 3, 3, '', { type: 'Legendary Creature — Goblin Warrior', colors: ['R'] }),
+  gk: cr('gk', 'Goblin King', 2, 2, 'Other Goblins you control get +1/+1 and have mountainwalk.', { type: 'Creature — Goblin', colors: ['R'] }),
+  gob: cr('gob', 'Goblin Piker', 2, 1, '', { type: 'Creature — Goblin', colors: ['R'] }),
+  anthem: C('anthem', 'Glorious Anthem', 'Enchantment', 'Creatures you control get +1/+1.', { colors: ['W'] }),
+  split: C('split', 'Bonesplitter', 'Artifact — Equipment', 'Equipped creature gets +2/+0 and has trample.\nEquip {1}', { kw: ['Equip'] }),
+  rancor: C('rancor', 'Rancor', 'Enchantment — Aura', 'Enchant creature\nEnchanted creature gets +2/+0 and has trample.', { kw: ['Enchant'], mana_cost: '{G}', colors: ['G'] }),
+  pacifism: C('pacifism', 'Pacifism', 'Enchantment — Aura', "Enchant creature\nEnchanted creature can't attack or block.", { mana_cost: '{1}{W}', colors: ['W'] }),
+  bolt: C('bolt', 'Lightning Bolt', 'Instant', 'Lightning Bolt deals 3 damage to any target.', { mana_cost: '{R}', colors: ['R'] }),
+  murder: C('murder', 'Murder', 'Instant', 'Destroy target creature.', { mana_cost: '{1}{B}{B}', colors: ['B'] }),
+  defense: C('defense', 'Blossoming Defense', 'Instant', 'Target creature you control gets +2/+2 and gains hexproof until end of turn.', { mana_cost: '{G}', colors: ['G'] }),
+  fog: C('fog', 'Fog', 'Instant', 'Prevent all combat damage that would be dealt this turn.', { mana_cost: '{G}', colors: ['G'] }),
+  furnace: C('furnace', 'Furnace of Rath', 'Enchantment', 'If a source would deal damage to a permanent or player, it deals double that damage to that permanent or player instead.', { colors: ['R'] }),
+  think: C('think', 'Think Twice', 'Instant', 'Draw a card.\nFlashback {2}{U}', { mana_cost: '{1}{U}', kw: ['Flashback'], colors: ['U'] }),
+  burst: C('burst', 'Burst Lightning', 'Instant', 'Kicker {4}\nBurst Lightning deals 2 damage to any target. If this spell was kicked, it deals 4 damage instead.', { mana_cost: '{R}', kw: ['Kicker'], colors: ['R'] }),
+  drifter: cr('drifter', 'Mulldrifter', 2, 2, 'Flying\nWhen Mulldrifter enters, draw two cards.\nEvoke {2}{U}', { mana_cost: '{4}{U}', kw: ['Flying', 'Evoke'], colors: ['U'] }),
+  convoke: C('convoke', 'Raise the Alarm Plus', 'Instant', 'Convoke\nCreate two 1/1 white Soldier creature tokens.', { mana_cost: '{3}{W}', kw: ['Convoke'], colors: ['W'] }),
+  cruise: C('cruise', 'Treasure Cruise', 'Sorcery', 'Delve\nDraw three cards.', { mana_cost: '{7}{U}', kw: ['Delve'], colors: ['U'] }),
+  frog: cr('frog', 'Frogmite', 2, 2, 'Affinity for artifacts', { type: 'Artifact Creature — Frog', mana_cost: '{4}', kw: ['Affinity'] }),
+  rock: C('rock', 'Ornithopter Rock', 'Artifact', ''),
+  electro: cr('electro', 'Goblin Electromancer', 2, 2, 'Instant and sorcery spells you cast cost {1} less to cast.', { colors: ['R'] }),
+  thalia: cr('thalia', 'Thalia, Guardian of Thraben', 2, 1, 'First strike\nNoncreature spells cost {1} more to cast.', { type: 'Legendary Creature — Human Soldier', kw: ['First strike'], colors: ['W'] }),
+  tower: C('tower', 'Reliquary Tower', 'Land', 'You have no maximum hand size.\n{T}: Add {C}.'),
+  leyline: C('leyline', 'Leyline of Sanctity', 'Enchantment', 'You have hexproof.', { colors: ['W'] }),
+  drain: C('drain', 'Shared Pain', 'Sorcery', 'Each player loses 1 life.'),
+  infect: cr('infect', 'Plague Stinger', 1, 1, 'Flying\nInfect', { kw: ['Flying', 'Infect'], colors: ['B'] }),
+};
+let seed = 7;
+const rng = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+const getDef = (id) => D[id];
+const ctx = { getDef, addDef: (d) => (D[d.id] = d), rng, isHost: (p) => p === 'a', connected: () => true };
+const ok = (r) => (assert.ok(r.ok, r.err), r);
+const no = (r, re) => {
+  assert.equal(r.ok, false, 'tenía que fallar');
+  if (re) assert.match(r.err, re);
+  return r;
+};
+
+function setup({ mana = false, rules = true, players = 2 } = {}) {
+  const deck = { main: [{ id: 'mtn', n: 30 }] };
+  const seats = [{ id: 'a', name: 'Ana', deck }, { id: 'b', name: 'Luis', deck }].slice(0, players);
+  seed = 7;
+  const st = createGame({ settings: { life: 20, mana, rules }, seats, getDef, rng });
+  for (const s of seats) ok(apply(st, s.id, { type: 'keep', bottom: [] }, ctx));
+  st.turn.active = 'a';
+  st.turn.first = 'a';
+  return st;
+}
+const P = (st, id) => st.players.find((x) => x.id === id);
+function give(st, pid, def, zone = 'battlefield', extra = {}) {
+  const iid = 'c' + st.nid++;
+  st.cards[iid] = { iid, def, owner: pid, ctrl: pid, z: zone, zp: pid, tapped: false, face: 0, down: false, ctr: {}, tok: false, sick: false, att: false, blk: false, note: '', ...extra };
+  st.zones[pid][zone].push(iid);
+  return iid;
+}
+const passAll = (st) => {
+  for (let k = 0; k < 12 && st.stack.length; k++) ok(apply(st, st.turn.prio, { type: 'pass' }, ctx));
+};
+const warned = (st, re) => st.log.some((e) => e.k === 'warn' && re.test(e.m));
+function toAttack(st) {
+  ok(apply(st, 'a', { type: 'phase', to: phaseIndex('attack') }, ctx));
+}
+
+// ---------- objetivos protegidos ----------
+
+test('antimaleficio, velo y protección: no se pueden elegir como objetivo', () => {
+  const st = setup();
+  const troll = give(st, 'b', 'troll');
+  const veil = give(st, 'b', 'veil');
+  const knight = give(st, 'b', 'knight');
+  const mine = give(st, 'a', 'troll');
+  no(apply(st, 'a', { type: 'cast', iid: give(st, 'a', 'murder', 'hand'), targets: [{ c: troll }] }, ctx), /No puedes elegir a Hexproof Troll: tiene antimaleficio/);
+  no(apply(st, 'a', { type: 'cast', iid: give(st, 'a', 'murder', 'hand'), targets: [{ c: veil }] }, ctx), /tiene velo/);
+  no(apply(st, 'a', { type: 'cast', iid: give(st, 'a', 'bolt', 'hand'), targets: [{ c: knight }] }, ctx), /protección contra el rojo/);
+  // Tu propia criatura con antimaleficio sí; y Murder (negro) sí puede con la de protección contra el rojo
+  ok(apply(st, 'a', { type: 'cast', iid: give(st, 'a', 'defense', 'hand'), targets: [{ c: mine }] }, ctx));
+  passAll(st);
+  ok(apply(st, 'a', { type: 'cast', iid: give(st, 'a', 'murder', 'hand'), targets: [{ c: knight }] }, ctx));
+  passAll(st);
+  assert.equal(st.cards[knight].z, 'graveyard');
+  // Forzándolo se deja, avisando a todos (por si la app lee mal la carta)
+  ok(apply(st, 'a', { type: 'cast', iid: give(st, 'a', 'murder', 'hand'), targets: [{ c: troll }], force: true }, ctx));
+  assert.ok(warned(st, /elige como objetivo a Hexproof Troll, que tiene antimaleficio/));
+  passAll(st);
+  assert.equal(st.cards[troll].z, 'graveyard');
+});
+
+test('antimaleficio ganado en respuesta: el hechizo no se resuelve', () => {
+  const st = setup();
+  const bear = give(st, 'b', 'bear');
+  ok(apply(st, 'a', { type: 'cast', iid: give(st, 'a', 'murder', 'hand'), targets: [{ c: bear }] }, ctx));
+  assert.equal(st.turn.prio, 'b');
+  ok(apply(st, 'b', { type: 'cast', iid: give(st, 'b', 'defense', 'hand'), targets: [{ c: bear }] }, ctx));
+  passAll(st);
+  assert.equal(st.cards[bear].z, 'battlefield');
+  assert.ok(st.log.some((e) => /Murder no se resuelve/.test(e.m)));
+  assert.equal(ptNow(st, st.cards[bear], getDef).p, '4');
+});
+
+test('jugador con antimaleficio (Leyline of Sanctity) y comprobación en rules.js', () => {
+  const st = setup();
+  give(st, 'b', 'leyline');
+  no(apply(st, 'a', { type: 'cast', iid: give(st, 'a', 'bolt', 'hand'), targets: [{ p: 'b' }] }, ctx), /Luis: tiene antimaleficio/);
+  assert.equal(canTarget(st, { ctrl: 'b', colors: ['R'], typeLine: 'Instant' }, { p: 'b' }, getDef).ok, true);
+});
+
+test('guarda {2}: se paga con el coste; si no llega, no se lanza', () => {
+  const st = setup({ mana: true });
+  const sph = give(st, 'b', 'warded');
+  give(st, 'a', 'mtn');
+  const bolt = give(st, 'a', 'bolt', 'hand');
+  no(apply(st, 'a', { type: 'cast', iid: bolt, targets: [{ c: sph }] }, ctx), /te falta.*guarda de Warded Sphinx/);
+  give(st, 'a', 'mtn');
+  give(st, 'a', 'mtn');
+  ok(apply(st, 'a', { type: 'cast', iid: bolt, targets: [{ c: sph }] }, ctx));
+  assert.equal(st.zones.a.battlefield.filter((i) => st.cards[i].tapped).length, 3);
+});
+
+// ---------- prioridad ----------
+
+test('prioridad: sin ella no se lanza ni se activa (salvo maná o forzándolo)', () => {
+  const st = setup();
+  ok(apply(st, 'a', { type: 'cast', iid: give(st, 'a', 'bolt', 'hand'), targets: [{ p: 'b' }] }, ctx));
+  assert.equal(st.turn.prio, 'b');
+  no(apply(st, 'a', { type: 'cast', iid: give(st, 'a', 'bolt', 'hand'), targets: [{ p: 'b' }] }, ctx), /No tienes la prioridad/);
+  no(apply(st, 'a', { type: 'ability', text: 'Algo' }, ctx), /prioridad/);
+  ok(apply(st, 'a', { type: 'ability', text: 'Un disparo', trigger: true }, ctx)); // los disparos no la necesitan
+  const m = give(st, 'a', 'mtn');
+  ok(apply(st, 'a', { type: 'activate', iid: m, idx: 0 }, ctx)); // habilidad de maná: no usa la pila
+  ok(apply(st, 'a', { type: 'cast', iid: give(st, 'a', 'bolt', 'hand'), targets: [{ p: 'b' }], force: true }, ctx));
+  assert.ok(warned(st, /lanza Lightning Bolt sin tener la prioridad/));
+});
+
+test('con «Aplicar las reglas» desactivado todo se avisa y se deja hacer', () => {
+  const st = setup({ rules: false });
+  const troll = give(st, 'b', 'troll');
+  ok(apply(st, 'a', { type: 'cast', iid: give(st, 'a', 'bolt', 'hand'), targets: [{ p: 'b' }] }, ctx));
+  ok(apply(st, 'a', { type: 'cast', iid: give(st, 'a', 'murder', 'hand'), targets: [{ c: troll }] }, ctx));
+  assert.ok(warned(st, /sin tener la prioridad; elige como objetivo a Hexproof Troll/));
+  passAll(st);
+  P(st, 'b').life = 0;
+  ok(apply(st, 'a', { type: 'chat', text: 'hola' }, ctx));
+  assert.equal(P(st, 'b').out, false);
+  assert.ok(warned(st, /Luis se ha quedado en 0 vidas: ha perdido/));
+});
+
+// ---------- bloqueos ----------
+
+test('bloqueos: amenaza, protección y volar contra alcance', () => {
+  const st = setup();
+  const gob = give(st, 'a', 'goblin');
+  const bird = give(st, 'a', 'bird');
+  const pk = give(st, 'a', 'pknight');
+  const b1 = give(st, 'b', 'bear');
+  const b2 = give(st, 'b', 'bear');
+  const sp = give(st, 'b', 'spider');
+  toAttack(st);
+  for (const i of [gob, bird, pk]) ok(apply(st, 'a', { type: 'attack', iid: i }, ctx));
+  ok(apply(st, 'a', { type: 'next' }, ctx));
+  no(apply(st, 'b', { type: 'blocks', assign: { [b1]: gob } }, ctx), /Menace Goblin tiene amenaza/);
+  no(apply(st, 'b', { type: 'blocks', assign: { [b1]: pk } }, ctx), /protección contra el verde/);
+  assert.match(blockIssue(st, st.cards[bird], st.cards[b1], getDef), /vuela/);
+  assert.equal(blockIssue(st, st.cards[bird], st.cards[sp], getDef), null);
+  ok(apply(st, 'b', { type: 'blocks', assign: { [b1]: gob, [b2]: gob, [sp]: bird } }, ctx));
+  assert.equal(st.cards[gob].z, 'graveyard');
+  assert.equal(st.cards[bird].z, 'graveyard');
+  assert.equal(P(st, 'b').life, 18); // el caballero no bloqueado
+});
+
+test('bloqueo con Pacifismo y criatura girada: no se deja', () => {
+  const st = setup();
+  const ogre = give(st, 'a', 'ogre');
+  const b1 = give(st, 'b', 'bear');
+  const b2 = give(st, 'b', 'bear', 'battlefield', { tapped: true });
+  give(st, 'b', 'bear');
+  give(st, 'a', 'pacifism', 'battlefield', { attach: b1 });
+  assert.equal(charsOf(st, st.cards[b1], getDef).noBlock, true);
+  toAttack(st);
+  ok(apply(st, 'a', { type: 'attack', iid: ogre }, ctx));
+  ok(apply(st, 'a', { type: 'next' }, ctx));
+  no(apply(st, 'b', { type: 'blocks', assign: { [b1]: ogre } }, ctx), /no puede bloquear/);
+  no(apply(st, 'b', { type: 'block', iid: b2, of: ogre }, ctx), /está girada/);
+});
+
+// ---------- fin de partida ----------
+
+test('fin de partida: 0 vidas, 10 de veneno, 21 de comandante y robar sin biblioteca', () => {
+  let st = setup();
+  ok(apply(st, 'a', { type: 'life', to: 'b', d: -20 }, ctx));
+  assert.equal(P(st, 'b').out, true);
+  assert.equal(st.over.winner, 'a');
+  assert.match(P(st, 'b').lost, /0 vidas/);
+  // El anfitrión puede devolverlo si fue un error
+  ok(apply(st, 'a', { type: 'revive', pid: 'b' }, ctx));
+  assert.equal(P(st, 'b').out, false);
+  assert.equal(P(st, 'b').life, 1);
+  assert.equal(st.over, null);
+
+  st = setup();
+  ok(apply(st, 'a', { type: 'stat', to: 'b', k: 'poison', d: 10 }, ctx));
+  assert.match(P(st, 'b').lost, /veneno/);
+
+  st = setup();
+  const kr = give(st, 'a', 'krenko', 'battlefield', { cmd: true });
+  P(st, 'b').life = 40;
+  ok(apply(st, 'a', { type: 'cmdDmg', to: 'b', src: kr, d: 21 }, ctx));
+  assert.equal(P(st, 'b').life, 19);
+  assert.match(P(st, 'b').lost, /comandante/);
+
+  st = setup();
+  st.zones.b.library = [];
+  ok(apply(st, 'b', { type: 'draw', n: 1 }, ctx));
+  assert.match(P(st, 'b').lost, /biblioteca vacía/);
+  assert.equal(st.over.winner, 'a');
+});
+
+test('veneno por infectar y empate si los dos pierden a la vez', () => {
+  let st = setup();
+  const inf = give(st, 'a', 'infect');
+  P(st, 'b').poison = 9;
+  toAttack(st);
+  ok(apply(st, 'a', { type: 'attack', iid: inf }, ctx));
+  ok(apply(st, 'a', { type: 'next' }, ctx));
+  assert.equal(P(st, 'b').life, 20); // infectar no quita vidas
+  assert.equal(P(st, 'b').out, true);
+
+  st = setup();
+  P(st, 'a').life = 1;
+  P(st, 'b').life = 1;
+  ok(apply(st, 'a', { type: 'cast', iid: give(st, 'a', 'drain', 'hand') }, ctx));
+  passAll(st);
+  assert.deepEqual(st.over, { winner: null });
+  assert.ok(st.log.some((e) => /Empate/.test(e.m)));
+});
+
+// ---------- leyendas y limpieza ----------
+
+test('regla de leyendas: su controlador elige con cuál se queda', () => {
+  const st = setup();
+  const k1 = give(st, 'a', 'krenko');
+  const k2 = give(st, 'a', 'krenko');
+  give(st, 'b', 'krenko'); // la del rival no cuenta
+  ok(apply(st, 'a', { type: 'chat', text: '.' }, ctx));
+  const ch = st.pendingChoice.find((x) => x.kind === 'legend');
+  assert.deepEqual(ch.iids, [k1, k2]);
+  no(apply(st, 'a', { type: 'next' }, ctx), /elija con qué Krenko, Mob Boss se queda/);
+  ok(apply(st, 'a', { type: 'choose', id: ch.id, keep: k1 }, ctx));
+  assert.equal(st.cards[k2].z, 'graveyard');
+  assert.equal(st.cards[k1].z, 'battlefield');
+  assert.equal(st.pendingChoice.length, 0);
+});
+
+test('limpieza: descartarse hasta 7 (salvo Reliquary Tower) y la vista no enseña la mano', () => {
+  const st = setup();
+  for (let i = 0; i < 3; i++) give(st, 'a', 'bear', 'hand');
+  ok(apply(st, 'a', { type: 'endTurn' }, ctx));
+  assert.equal(st.turn.active, 'a');
+  assert.equal(st.turn.phase, phaseIndex('cleanup'));
+  const ch = st.pendingChoice[0];
+  assert.equal(ch.n, 3);
+  assert.deepEqual(Object.keys(viewFor(st, 'b').pendingChoice[0]).sort(), ['id', 'kind', 'max', 'n', 'pid']);
+  no(apply(st, 'a', { type: 'choose', id: ch.id, iids: st.zones.a.hand.slice(0, 2) }, ctx), /Elige 3 cartas/);
+  ok(apply(st, 'a', { type: 'choose', id: ch.id, iids: st.zones.a.hand.slice(0, 3) }, ctx));
+  assert.equal(st.zones.a.hand.length, 7);
+  assert.equal(st.turn.active, 'b');
+
+  const st2 = setup();
+  give(st2, 'a', 'tower');
+  for (let i = 0; i < 3; i++) give(st2, 'a', 'bear', 'hand');
+  assert.equal(maxHand(st2, 'a', getDef), Infinity);
+  ok(apply(st2, 'a', { type: 'endTurn' }, ctx));
+  assert.equal(st2.turn.active, 'b');
+});
+
+// ---------- costes especiales ----------
+
+test('retrospectiva: desde el cementerio con su coste y al exilio', () => {
+  const st = setup({ mana: true });
+  for (let i = 0; i < 3; i++) give(st, 'a', 'island');
+  const tt = give(st, 'a', 'think', 'graveyard');
+  const sc = spellCost(st, 'a', st.cards[tt], getDef);
+  assert.equal(sc.str, '{2}{U}');
+  ok(apply(st, 'a', { type: 'cast', iid: tt }, ctx));
+  passAll(st);
+  assert.equal(st.cards[tt].z, 'exile');
+  assert.ok(st.log.some((e) => /retrospectiva/.test(e.m)));
+});
+
+test('estímulo, evocar, convocar, excavar y afinidad', () => {
+  const st = setup({ mana: true });
+  // Estímulo {4}: hace falta {4}{R}
+  for (let i = 0; i < 4; i++) give(st, 'a', 'mtn');
+  no(apply(st, 'a', { type: 'cast', iid: give(st, 'a', 'burst', 'hand'), targets: [{ p: 'b' }], kick: true }, ctx), /te falta \{1\}/);
+  give(st, 'a', 'mtn');
+  ok(apply(st, 'a', { type: 'cast', iid: give(st, 'a', 'burst', 'hand'), targets: [{ p: 'b' }], kick: true }, ctx));
+  assert.ok(st.log.some((e) => /con estímulo \{4\}/.test(e.m)));
+  passAll(st);
+
+  // Evocar: entra, roba dos y se sacrifica
+  const st2 = setup({ mana: true });
+  for (let i = 0; i < 3; i++) give(st2, 'a', 'island');
+  const dr = give(st2, 'a', 'drifter', 'hand');
+  const hand = st2.zones.a.hand.length;
+  ok(apply(st2, 'a', { type: 'cast', iid: dr, evoke: true }, ctx));
+  passAll(st2);
+  assert.equal(st2.cards[dr].z, 'graveyard');
+  assert.equal(st2.zones.a.hand.length, hand - 1 + 2);
+
+  // Convocar: {3}{W} con dos criaturas y dos tierras (una blanca paga el {W})
+  const st3 = setup({ mana: true });
+  give(st3, 'a', 'mtn');
+  give(st3, 'a', 'mtn');
+  const w = give(st3, 'a', 'pknight');
+  const g = give(st3, 'a', 'bear', 'battlefield', { sick: true });
+  ok(apply(st3, 'a', { type: 'cast', iid: give(st3, 'a', 'convoke', 'hand'), convoke: [w, g] }, ctx));
+  assert.ok(st3.cards[w].tapped && st3.cards[g].tapped);
+
+  // Excavar: {7}{U} exiliando 7 cartas del cementerio
+  const st4 = setup({ mana: true });
+  give(st4, 'a', 'island');
+  const gy = Array.from({ length: 8 }, () => give(st4, 'a', 'bear', 'graveyard'));
+  ok(apply(st4, 'a', { type: 'cast', iid: give(st4, 'a', 'cruise', 'hand'), delve: gy }, ctx));
+  assert.equal(st4.zones.a.exile.length, 7);
+  assert.equal(st4.zones.a.graveyard.length, 1);
+
+  // Afinidad por los artefactos: Frogmite gratis con cuatro artefactos
+  const st5 = setup({ mana: true });
+  for (let i = 0; i < 4; i++) give(st5, 'a', 'rock');
+  const fr = give(st5, 'a', 'frog', 'hand');
+  assert.equal(spellCost(st5, 'a', st5.cards[fr], getDef).reduce, 4);
+  ok(apply(st5, 'a', { type: 'cast', iid: fr }, ctx));
+});
+
+test('permanentes que abaratan o encarecen hechizos', () => {
+  const st = setup({ mana: true });
+  give(st, 'a', 'electro');
+  give(st, 'b', 'thalia');
+  const bolt = give(st, 'a', 'bolt', 'hand');
+  const sc = spellCost(st, 'a', st.cards[bolt], getDef);
+  assert.equal(sc.reduce, 1);
+  assert.equal(sc.extra, 1); // Thalia: +1 a los que no son criatura; Electromancer: −1
+  give(st, 'a', 'mtn');
+  ok(apply(st, 'a', { type: 'cast', iid: bolt, targets: [{ p: 'b' }] }, ctx));
+});
+
+// ---------- efectos continuos ----------
+
+test('señores, Glorious Anthem, equipar y auras', () => {
+  const st = setup({ mana: true });
+  give(st, 'a', 'gk');
+  const pk = give(st, 'a', 'gob');
+  give(st, 'a', 'anthem');
+  const ch = charsOf(st, st.cards[pk], getDef);
+  assert.equal(ch.p, '4'); // 2/1 +1/+1 (rey) +1/+1 (himno)
+  assert.equal(ch.t, '3');
+  assert.ok(ch.kw.has('mountainwalk'));
+  // Equipar {1}: solo como un conjuro; la criatura obtiene +2/+0 y arrollar
+  const eq = give(st, 'a', 'split');
+  give(st, 'a', 'mtn');
+  ok(apply(st, 'a', { type: 'activate', iid: eq, idx: 0, targets: [{ c: pk }] }, ctx));
+  passAll(st);
+  assert.equal(st.cards[eq].attach, pk);
+  assert.equal(charsOf(st, st.cards[pk], getDef).p, '6');
+  assert.ok(charsOf(st, st.cards[pk], getDef).kw.has('trample'));
+  // Aura: se anexa al resolverse; si la criatura muere, el aura va al cementerio y el equipo se queda
+  give(st, 'a', 'forest');
+  const ra = give(st, 'a', 'rancor', 'hand');
+  ok(apply(st, 'a', { type: 'cast', iid: ra, targets: [{ c: pk }] }, ctx));
+  passAll(st);
+  assert.equal(st.cards[ra].attach, pk);
+  assert.equal(charsOf(st, st.cards[pk], getDef).p, '8');
+  ok(apply(st, 'a', { type: 'move', iid: pk, to: 'graveyard' }, ctx));
+  assert.equal(st.cards[ra].z, 'graveyard');
+  assert.equal(st.cards[eq].z, 'battlefield');
+  assert.equal(st.cards[eq].attach, undefined);
+});
+
+test('si muere el señor, la criatura pierde la resistencia y puede morir', () => {
+  const st = setup();
+  const gk = give(st, 'a', 'gk');
+  const pk = give(st, 'a', 'gob', 'battlefield', { dmg: 1 });
+  assert.equal(st.cards[pk].z, 'battlefield'); // 3/2 con 1 de daño
+  ok(apply(st, 'a', { type: 'move', iid: gk, to: 'graveyard' }, ctx));
+  assert.equal(st.cards[pk].z, 'graveyard'); // ahora 2/1 con 1 de daño
+});
+
+test('daño: niebla, protección y Furnace of Rath', () => {
+  const st = setup();
+  const ogre = give(st, 'a', 'ogre');
+  const pk = give(st, 'b', 'knight');
+  toAttack(st);
+  ok(apply(st, 'a', { type: 'attack', iid: ogre }, ctx));
+  ok(apply(st, 'b', { type: 'cast', iid: give(st, 'b', 'fog', 'hand') }, ctx)); // con la pila vacía, un instantáneo sí
+  passAll(st);
+  ok(apply(st, 'a', { type: 'next' }, ctx)); // bloqueos
+  ok(apply(st, 'b', { type: 'blocks', assign: {} }, ctx));
+  assert.equal(P(st, 'b').life, 20);
+  // Protección contra el rojo: el rayo no puede elegirla y el daño de combate de una criatura roja se previene
+  const st2 = setup();
+  const og = give(st2, 'a', 'ogre');
+  const kn = give(st2, 'b', 'knight');
+  toAttack(st2);
+  ok(apply(st2, 'a', { type: 'attack', iid: og }, ctx));
+  ok(apply(st2, 'a', { type: 'next' }, ctx));
+  ok(apply(st2, 'b', { type: 'blocks', assign: { [kn]: og } }, ctx));
+  assert.equal(st2.cards[kn].dmg || 0, 0);
+  assert.equal(st2.cards[og].z, 'graveyard');
+  // Furnace of Rath: el rayo hace 6
+  const st3 = setup();
+  give(st3, 'b', 'furnace');
+  ok(apply(st3, 'a', { type: 'cast', iid: give(st3, 'a', 'bolt', 'hand'), targets: [{ p: 'b' }] }, ctx));
+  passAll(st3);
+  assert.equal(P(st3, 'b').life, 14);
+});
+
+// ---------- lector de habilidades ----------
+
+test('lector: señores, equipos, palabras clave propias y costes', async () => {
+  const { staticAbilities, selfKeywords, castOptions, parseEffects } = await import('../js/effects.js');
+  const lord = staticAbilities(C('x1', 'Lord', 'Creature — Elf', 'Other Elf creatures you control get +1/+1 and have deathtouch.'))[0];
+  assert.equal(lord.k, 'lord');
+  assert.deepEqual([lord.p, lord.t, lord.kw, lord.filter.sub, lord.filter.other, lord.filter.ctrl], [1, 1, ['deathtouch'], 'elf', true, 'you']);
+  // Scryfall dice «Hexproof» también si la carta lo da a otras: solo cuenta si está en sus líneas de palabras clave
+  const giver = C('x2', 'Giver', 'Creature', 'Flying\nCreatures you control have hexproof.', { kw: ['Flying', 'Hexproof'] });
+  assert.deepEqual(selfKeywords(giver).kw, ['flying']);
+  assert.equal(staticAbilities(giver)[0].kw[0], 'hexproof');
+  assert.deepEqual(selfKeywords(C('x3', 'Sphinx Warden', 'Creature', 'Ward—Pay 3 life.')).ward, { life: 3 });
+  assert.deepEqual(castOptions(C('x4', 'Fiery Recall', 'Instant', 'Flashback—{1}{R}, Pay 3 life.')).flashback, { mana: '{1}{R}', other: ['Pay 3 life'] });
+  const p = parseEffects('Target creature you control gets +1/+0 and gains first strike and lifelink until end of turn.');
+  assert.deepEqual(p.fx[0].kw, ['first strike', 'lifelink']);
+  assert.equal(p.rest.length, 0);
+});
+
+test('reglas desactivadas: bloqueos ilegales y leyendas solo se avisan', () => {
+  const st = setup({ rules: false });
+  const bird = give(st, 'a', 'bird');
+  const bear = give(st, 'b', 'bear');
+  give(st, 'a', 'krenko');
+  give(st, 'a', 'krenko');
+  toAttack(st);
+  ok(apply(st, 'a', { type: 'attack', iid: bird }, ctx));
+  ok(apply(st, 'a', { type: 'next' }, ctx));
+  ok(apply(st, 'b', { type: 'blocks', assign: { [bear]: bird } }, ctx));
+  assert.ok(warned(st, /bloquea a Bird con Grizzly Bears, que no puede: vuela/));
+  assert.equal((st.pendingChoice || []).length, 0);
+  assert.equal(st.zones.a.battlefield.filter((i) => st.cards[i].def === 'krenko').length, 2);
+});
