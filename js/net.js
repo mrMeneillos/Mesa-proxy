@@ -551,6 +551,7 @@ export class ClientRoom extends Emitter {
     if (this.closed) return;
     clearTimeout(this._retryT);
     this.retries++;
+    this.emit('update'); // la sala de espera explica qué comprobar si no se consigue conectar
     const wait = Math.min(10000, 1500 * this.retries);
     this._retryT = setTimeout(() => {
       if (this.closed) return;

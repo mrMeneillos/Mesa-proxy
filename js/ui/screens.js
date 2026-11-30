@@ -640,7 +640,11 @@ SCREENS.lobby = {
     if (!r) return `${backBar('Sala')}<main class="pad"><p class="empty">No estás en ninguna sala.</p></main>`;
     const L = r.isHost ? r.lobbyView || r.publicLobby() : r.lobbyView;
     const status =
-      r.status === 'ready' ? '' : r.status === 'error' || r.status === 'closed' ? `<div class="check bad">${esc(r.error || 'Error de conexión')}</div>` : `<p class="hint pulse">${r.isHost ? 'Abriendo la sala…' : 'Conectando con el anfitrión…'}</p>`;
+      r.status === 'ready' ? '' : r.status === 'error' || r.status === 'closed' ? `<div class="check bad">${esc(r.error || 'Error de conexión')}</div>` : `<p class="hint pulse">${r.isHost ? 'Abriendo la sala…' : 'Conectando con el anfitrión…'}</p>${
+            !r.isHost && r.retries >= 2
+              ? `<div class="check bad">No se consigue conectar (${r.retries} intentos). Comprueba el código y que el anfitrión tenga la app abierta en la sala de espera. Si estáis en redes distintas y sigue sin conectar, puede hacer falta un servidor TURN (Ajustes → Conexión avanzada). Se sigue intentando solo.</div>`
+              : ''
+          }`;
     if (!L) return `${backBar('Sala', 'home')}<main class="pad">${status}<p class="code-big">${esc(r.code)}</p></main>`;
     const fmt = FORMATS[L.settings.format] || FORMATS.casual;
     const link = `${location.origin}${location.pathname}?sala=${L.code}`;

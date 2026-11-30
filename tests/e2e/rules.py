@@ -1244,6 +1244,9 @@ with sync_playwright() as pw:
         everyone = [a, b, *others, iker]
         assert 'reglas aplicadas' in a.inner_text('main')
         start(a, everyone)
+        # En esta partida todos juegan con el combate visual (tocar para atacar y bloquear, flechas)
+        for q in everyone:
+            q.evaluate("() => { const k = 'mtgprox.settings'; const s = JSON.parse(localStorage.getItem(k) || '{}'); s.fx = true; localStorage.setItem(k, JSON.stringify(s)); }")
         st = G(a)
         assert len(st['players']) == 6 and all(p['hand'] == 7 for p in st['players'])
         check_views(a, everyone)
@@ -1298,11 +1301,8 @@ with sync_playwright() as pw:
                         board = p.locator(f'.board .cd:has(img[alt="{c["name"]}"]):not(.att)')
                         if not board.count():
                             continue
+                        # Combate visual: tocar la criatura la declara atacante
                         board.first.click()
-                        if not p.locator('#sheet').get_by_role('button', name='Atacar', exact=True).count():
-                            close_sheets(p)
-                            continue
-                        sheet_btn(p, 'Atacar')
                         time.sleep(0.3)
                         if p.locator('#dialog.open').count():
                             # p. ej. tiene Pacifismo encima: la app lo dice y el jugador no ataca con ella
@@ -1320,33 +1320,57 @@ with sync_playwright() as pw:
                             rnd_n[0] += 1
                             time.sleep(0.3)
                     attacking = [c for c in cards(a, z='battlefield') if c['ctrl'] == pid and c['att']]
+                    if attacking:
+                        # Cada atacante se eleva y tiene su flecha naranja
+                        try:
+                            until(lambda: p.locator('#fxArrows path.arr.att').count() >= 1, 4, 'flecha de ataque')
+                        except AssertionError:
+                            shot(p, 'FAIL-flecha')
+                            print('    atacantes', [(c['name'], c.get('attTo')) for c in attacking], 'chips', p.inner_text('.players')[:200])
+                            raise
+                        assert p.locator('.board .cd.att.lev').count() >= 1
+                        fx_stats['att'] += len(attacking)
                     if attacking and p.get_by_role('button', name='Ir a bloqueos ›').count():
                         btn(p, 'Ir a bloqueos ›')
                         time.sleep(0.6)
                         for q in everyone:
-                            if q is not p:
-                                if q.locator('#sheet [data-a=blkGo]').count() or q.locator('.g-bar [data-a=openBlocks]').count():
-                                    # el primero que pueda bloquear legalmente lo hace; los demás no bloquean
-                                    if not q.locator('#sheet [data-a=blkGo]').count():
-                                        close_sheets(q)
-                                        q.locator('.g-bar [data-a=openBlocks]').click()
-                                    legal = q.locator('#sheet .tgc:not(.dim)')
-                                    if legal.count():
-                                        legal.first.click()
-                                        sheet_btn(q, 'Confirmar bloqueos')
-                                        time.sleep(0.3)
-                                        if q.locator('#dialog.open').count():
-                                            dialog(q, False)
-                                            sheet_btn(q, 'No bloquear: recibir el daño')
-                                    else:
-                                        sheet_btn(q, 'No bloquear: recibir el daño')
-                                    time.sleep(0.3)
+                            if q is p or not q.locator('.g-bar [data-a=fxBlkGo]').count():
+                                continue
+                            close_sheets(q)
+                            # Ve arriba a quien le ataca y sus bloqueadoras brillan
+                            assert q.locator('.incoming .cd.att').count() >= 1
+                            mine = q.locator('.board .brow:not(.incoming .brow) .cd.can-blk')
+                            blocked = False
+                            if mine.count():
+                                mine.first.click()
+                                time.sleep(0.25)
+                                if not q.locator('.cd.blkp').count():
+                                    q.locator('.incoming .cd.att').first.click()
+                                    time.sleep(0.25)
+                                until(lambda: q.locator('#fxArrows path.arr.plan').count() >= 1, 4, 'flecha de bloqueo')
+                                q.locator('.g-bar [data-a=fxBlkGo]').click()
+                                time.sleep(0.3)
+                                if q.locator('#dialog.open').count():
+                                    # bloqueo ilegal (volar, amenaza…): no se hace y no bloquea
+                                    dialog(q, False)
+                                    q.locator('.cd.blkp').first.click()
+                                    time.sleep(0.2)
+                                    q.locator('.g-bar [data-a=fxBlkGo]').click()
+                                else:
+                                    blocked = True
+                                    fx_stats['blk'] += 1
+                            else:
+                                q.locator('.g-bar [data-a=fxBlkGo]').click()
+                            time.sleep(0.3)
+                            if blocked:
+                                did.append(f'{q.name} bloquea')
                         until(lambda: G(a)['turn']['phase'] >= 7, 10, 'daño de combate')
                         settle(a, everyone)
             print(f'    {name}: {", ".join(did) or "nada"}', flush=True)
             end_turn(a, p)
 
         rnd_n = [0]
+        fx_stats = {'att': 0, 'blk': 0}
         for rnd in range(3):
             step(f'Ronda {rnd + 1}')
             if rnd == 1:
@@ -1383,6 +1407,8 @@ with sync_playwright() as pw:
         n_dmg = sum(1 for m in full if m.startswith('Daño de combate:'))
         print('  vidas:', {p['name']: p['life'] for p in st['players']}, 'turno', st['turn']['n'], f'· {n_att} ataques, {n_blk} bloqueos, {n_dmg} combates')
         assert n_att >= 2 and n_dmg >= 1, (n_att, n_dmg)  # depende de las cartas que roben
+        print('  combate visual:', fx_stats)
+        assert fx_stats['att'] >= 2, fx_stats
         assert any(p['life'] < 20 for p in st['players'] if p['name'] not in ('Pablo',))
         shot(a, 'r20-final-ana')
         shot(iker, 'r20-final-iker')

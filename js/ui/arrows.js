@@ -38,14 +38,25 @@ function anchor(el) {
   if (!el) return null;
   const r = el.getBoundingClientRect();
   if (!r.width || !r.height) return null;
-  const box = el.closest('.board, .players, .incoming');
+  let cx = r.left + r.width / 2;
+  let cy = r.top + r.height / 2;
+  // Retrato de un jugador fuera de la fila visible (con muchos jugadores la fila se desplaza):
+  // la flecha apunta al borde de la fila, del lado donde está
+  const row = el.closest('.players');
+  if (row) {
+    const b = row.getBoundingClientRect();
+    if (cx < b.left + 12 || cx > b.right - 12) {
+      cx = Math.min(Math.max(cx, b.left + 12), b.right - 12);
+      return { x: cx, y: Math.min(Math.max(cy, b.top), b.bottom), r: { width: 24, height: 24 } };
+    }
+    return { x: cx, y: cy, r };
+  }
+  const box = el.closest('.board, .incoming');
   if (box) {
     const b = box.getBoundingClientRect();
-    const cy = r.top + r.height / 2;
-    const cx = r.left + r.width / 2;
     if (cy < b.top || cy > b.bottom || cx < b.left || cx > b.right) return null;
   }
-  return { x: r.left + r.width / 2, y: r.top + r.height / 2, r };
+  return { x: cx, y: cy, r };
 }
 
 function draw() {
