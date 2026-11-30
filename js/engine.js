@@ -499,11 +499,13 @@ function dealStep(st, ctx, who, lines) {
     if (e.c) {
       if (e.c.z !== 'battlefield') continue;
       const n = dealDamage(st, e.src, { c: e.c }, e.n, ctx, { combat: true, notes });
+      st.combatFx?.hits.push({ s: e.src.iid, c: e.c.iid, n }); // para la animación del combate
       lines.push(n ? `${sn} hace ${n} a ${nameFor(st, e.c, ctx)}` : `${sn} no hace daño a ${nameFor(st, e.c, ctx)}${notes.length ? ` (${notes.join(', ')})` : ''}`);
     } else {
       const T = player(st, e.p);
       if (!T) continue;
       const n = dealDamage(st, e.src, { p: T }, e.n, ctx, { combat: true, notes });
+      st.combatFx?.hits.push({ s: e.src.iid, p: T.id, n });
       if (!n) {
         lines.push(`${sn} no hace daño a ${T.name}${notes.length ? ` (${notes.join(', ')})` : ''}`);
         continue;
@@ -518,6 +520,8 @@ function dealStep(st, ctx, who, lines) {
 function combatDamage(st, ctx) {
   const atts = attackers(st);
   if (!atts.length) return;
+  // Los golpes de este combate (quién, a quién y cuánto): los móviles los animan
+  st.combatFx = { id: st.nid++, hits: [] };
   const first = (c) => KW(st, c, ctx, 'First strike') || KW(st, c, ctx, 'Double strike');
   const fighters = atts.flatMap((a) => [a, ...blockersOf(st, a)]);
   const lines = [];
@@ -778,6 +782,8 @@ function stateChecks(st, ctx) {
     for (const [c, why] of dead) {
       if (c.z !== 'battlefield') continue;
       const nm = nameFor(st, c, ctx);
+      // Las que mueren por daño o resistencia 0 (los móviles animan su resistencia bajando a 0)
+      if (/^muere/.test(why)) st.died = [...(st.died || []), c.iid].slice(-30);
       moveTo(st, c, 'graveyard', ctx);
       log(st, `${nm} ${why}.`, { k: 'stack' });
     }
@@ -1491,6 +1497,8 @@ export function viewFor(st, pid) {
     combat: st.combat || null,
     stats: st.stats || null,
     fog: st.fog ?? null, // niebla de este turno (para la vista previa de los bloqueos)
+    combatFx: st.combatFx || null, // golpes del último combate (animación)
+    died: st.died || [], // últimas criaturas muertas por daño (animación)
     pendingTrig: st.pendingTrig || [],
     gid: st.gid,
     // Elecciones pendientes (regla de leyendas, descartarse): del descarte no se envía qué cartas hay
@@ -1921,6 +1929,18 @@ const ACTIONS = {
     const keep = rulesOn(st.settings) ? st.zones[P.id].battlefield.filter((i) => enteredTapped(st, st.cards[i], ctx)) : [];
     for (const iid of st.zones[P.id].battlefield) if (!keep.includes(iid)) st.cards[iid].tapped = false;
     log(st, `${P.name} endereza todos sus permanentes${keep.length ? ` (menos ${keep.map((i) => nameFor(st, st.cards[i], ctx)).join(', ')}, que ha${keep.length > 1 ? 'n' : ''} entrado girada${keep.length > 1 ? 's' : ''} este turno)` : ''}.`, { by: P.id });
+  },
+
+  // Sacrificar un permanente tuyo: va al cementerio de su dueño (las fichas dejan de existir) y dispara lo que
+  // tenga que disparar al morir o al dejar el campo
+  sacrifice(st, P, a, ctx) {
+    const [c, e] = cardFor(st, P, a.iid);
+    if (!c) return err(e);
+    if (c.z !== 'battlefield') return err('Esa carta ya no está en el campo');
+    if (c.ctrl !== P.id) return err('Solo puedes sacrificar tus permanentes');
+    const nm = nameFor(st, c, ctx);
+    moveTo(st, c, 'graveyard', ctx);
+    log(st, `${P.name} sacrifica ${nm}.`, { by: P.id });
   },
 
   // Hacer daño a mano a una criatura o un planeswalker (lo demás lo deciden las reglas: si es letal, muere)

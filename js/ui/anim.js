@@ -2,7 +2,10 @@
 // con la anterior y se anima lo que ha cambiado, venga de quien venga (tu jugada, la de un rival, deshacer...):
 //  · una carta cambia de zona: vuela de donde estaba a donde va (de tu mano al campo o a la pila; de la pila al
 //    campo; al cementerio...). La de un rival sale de su recuadro de jugador (su mano no se ve).
-//  · una criatura muere: su resistencia baja hasta 0, se apaga y viaja al cementerio.
+//  · combate: cada atacante (y cada bloqueador) va hasta su objetivo y da un golpe por cada punto de daño; en
+//    cada golpe baja su fuerza y la resistencia del objetivo (o las vidas del jugador). Después, lo que muere.
+//  · del campo al cementerio: la carta se quema y se desvanece (si es una criatura que muere por daño, antes
+//    baja su resistencia a 0) y el cementerio se ilumina. Del campo al exilio: un portal se la lleva.
 //  · una carta se gira o se endereza: el giro entero, levantándose un poco.
 //  · daño a una criatura que sobrevive: su F/R baja poco a poco y la carta tiembla.
 //  · vidas: el número baja (rojo) o sube (verde) poco a poco, con «−3» o «+2» flotando.
@@ -56,7 +59,7 @@ function snap(v) {
     }
     cards[c.iid] = o;
   }
-  return { gid: v.gid, cards, lives: Object.fromEntries((v.players || []).map((p) => [p.id, p.life])) };
+  return { gid: v.gid, cards, lives: Object.fromEntries((v.players || []).map((p) => [p.id, p.life])), out: Object.fromEntries((v.players || []).map((p) => [p.id, !!p.out])), combat: v.combatFx?.id ?? null };
 }
 
 afterRender.push(() => {
@@ -65,22 +68,38 @@ afterRender.push(() => {
     prev = null;
     return;
   }
+  const R = rects; // dónde estaba cada carta antes de este pintado (para lo que se anima más tarde)
   const now = snap(v);
   const old = prev;
   prev = now;
   if (!old || old.gid !== now.gid || !on()) return;
-  for (const [pid, n] of Object.entries(now.lives)) if (old.lives[pid] != null && old.lives[pid] !== n) lifeAnim(pid, old.lives[pid], n);
+  // Eliminado por veneno: una calavera verde humeante sobre su recuadro
+  for (const [pid, o] of Object.entries(now.out)) if (o && !old.out?.[pid] && v.stats?.elim?.[pid]?.how === 'veneno') skullAnim(pid);
+  const fx = v.combatFx;
+  const combat = fx && fx.id !== old.combat && fx.hits.some((h) => h.n > 0) ? fx : null;
+  const inCombat = new Set(combat ? combat.hits.flatMap((h) => [h.s, h.c].filter(Boolean)) : []);
+  const hitPlayers = new Set(combat ? combat.hits.filter((h) => h.p && h.n > 0).map((h) => h.p) : []);
+  const later = [];
+  for (const [pid, n] of Object.entries(now.lives)) if (old.lives[pid] != null && old.lives[pid] !== n && !hitPlayers.has(pid)) lifeAnim(pid, old.lives[pid], n);
   for (const [iid, c] of Object.entries(now.cards)) {
     const o = old.cards[iid];
     if (!o) continue;
-    if (o.z !== c.z) moveAnim(iid, o, c);
+    if (o.z !== c.z) {
+      if (inCombat.has(iid)) later.push(() => moveAnim(iid, o, c, R, true));
+      else moveAnim(iid, o, c, R);
+    }
     else if (c.z === 'battlefield') {
       if (o.tapped !== c.tapped) tapAnim(iid, c.tapped);
-      if (c.cre && c.dmg > o.dmg) hitAnim(iid, o, c);
+      if (c.cre && c.dmg > o.dmg && !inCombat.has(iid)) hitAnim(iid, o, c);
     }
   }
   // Fichas que se van del campo (dejan de existir)
-  for (const [iid, o] of Object.entries(old.cards)) if (!now.cards[iid] && o.z === 'battlefield') moveAnim(iid, o, null);
+  for (const [iid, o] of Object.entries(old.cards)) {
+    if (now.cards[iid] || o.z !== 'battlefield') continue;
+    if (inCombat.has(iid)) later.push(() => moveAnim(iid, o, null, R, true));
+    else moveAnim(iid, o, null, R);
+  }
+  if (combat) combatSeq(combat, old, R).finally(() => later.forEach((f) => f()));
 });
 
 // ---------- dónde está cada cosa ----------
@@ -94,19 +113,22 @@ function zoneEl(z, pid) {
   return q(`#app .zone[data-z="${z}"][data-id="${esc(pid)}"]`) || (z === 'library' ? q(`#app .zone.lib[data-id="${esc(pid)}"]`) : null) || q(`#app .pchip[data-id="${esc(pid)}"]`);
 }
 
-function moveAnim(iid, o, c) {
+function moveAnim(iid, o, c, R = rects, afterCombat = false) {
   const to = c ? cardEl(c.z, iid) : null;
   const dest = to || (c ? zoneEl(c.z, c.owner) : zoneEl('graveyard', o.owner));
-  let from = rects[iid]?.rect;
+  let from = R[iid]?.rect;
   if (!from) {
     // No se veía (la mano de un rival, la biblioteca): sale de su biblioteca o del recuadro del jugador
     const src = o.z === 'library' ? zoneEl('library', o.owner) : q(`#app .pchip[data-id="${esc(o.ctrl || o.owner)}"]`);
     if (!src || !to) return;
     from = src.getBoundingClientRect();
   }
-  const proto = rects[iid]?.node || to;
+  const proto = R[iid]?.node || to;
   if (!proto || !dest) return;
-  if (o.z === 'battlefield' && o.cre && (!c || c.z === 'graveyard')) return deathAnim(iid, from, proto, dest, o, !c);
+  // La cuenta atrás de la resistencia solo si muere por daño (no al sacrificarla o mandarla a mano al cementerio)
+  const byDamage = (S.room?.view?.died || []).includes(iid);
+  if (o.z === 'battlefield' && (!c || c.z === 'graveyard')) return burnAnim(from, proto, c ? dest : null, o, !afterCombat && o.cre && byDamage);
+  if (o.z === 'battlefield' && c.z === 'exile') return portalAnim(from, proto);
   fly(iid, from, proto, dest.getBoundingClientRect(), !!to);
 }
 
@@ -154,47 +176,221 @@ function fly(iid, from, proto, to, hideTarget) {
   a.oncancel = end;
 }
 
-// Muerte: la resistencia baja a 0, la carta se apaga y viaja al cementerio (o desaparece si era una ficha)
-async function deathAnim(iid, from, proto, dest, o, vanish) {
-  const box = cloneBox(from, proto, 'dying');
-  const t0 = Math.max(0, (o.t ?? 1) - (o.dmg || 0));
-  const pt = document.createElement('b');
-  pt.className = 'anim-pt';
-  pt.textContent = `${o.p ?? '?'}/${t0}`;
-  box.appendChild(pt);
+// Del campo al cementerio: si es una criatura que muere, su resistencia baja hasta 0 mientras tiembla; luego se
+// quema (de arriba abajo, con la línea de brasas) y el cementerio se ilumina. Si era una ficha, solo se quema.
+async function burnAnim(from, proto, dest, o, countdown) {
+  const box = cloneBox(from, proto, `burn ${o.cre ? 'dying' : ''}`);
   try {
-    // 1) la resistencia baja hasta 0 mientras tiembla
-    const steps = Math.max(1, t0);
-    const shake = box.animate(
-      [{ transform: 'translateX(0)' }, { transform: 'translateX(-5px) rotate(-2deg)' }, { transform: 'translateX(5px) rotate(2deg)' }, { transform: 'translateX(0)' }],
-      { duration: 160, iterations: Math.max(3, Math.min(6, steps + 2)) }
-    );
-    for (let k = 1; k <= steps; k++) {
-      await wait(Math.min(170, 520 / steps));
-      pt.textContent = `${o.p ?? '?'}/${Math.max(0, t0 - k)}`;
+    if (countdown && o.cre) {
+      const t0 = Math.max(0, (o.t ?? 1) - (o.dmg || 0));
+      const pt = document.createElement('b');
+      pt.className = 'anim-pt';
+      pt.textContent = `${o.p ?? '?'}/${t0}`;
+      box.appendChild(pt);
+      const steps = Math.max(1, t0);
+      const shake = box.animate(
+        [{ transform: 'translateX(0)' }, { transform: 'translateX(-5px) rotate(-2deg)' }, { transform: 'translateX(5px) rotate(2deg)' }, { transform: 'translateX(0)' }],
+        { duration: 160, iterations: Math.max(3, Math.min(6, steps + 2)) }
+      );
+      for (let k = 1; k <= steps; k++) {
+        await wait(Math.min(170, 520 / steps));
+        pt.textContent = `${o.p ?? '?'}/${Math.max(0, t0 - k)}`;
+      }
+      await shake.finished;
     }
-    await shake.finished;
-    // 2) muere: se apaga
-    box.classList.add('dead');
-    await box.animate([{ filter: 'none', opacity: 1 }, { filter: 'grayscale(1) brightness(.55)', opacity: 0.95 }], { duration: 380, fill: 'forwards' }).finished;
-    // 3) al cementerio (o se desvanece)
-    const to = dest.getBoundingClientRect();
-    const { dx, dy, s } = delta(from, to);
-    await box.animate(
-      vanish
-        ? [{ transform: 'scale(1)', opacity: 0.95 }, { transform: 'scale(.6)', opacity: 0 }]
-        : [
-            { transform: 'translate(0,0) scale(1)', opacity: 0.95, filter: 'grayscale(1) brightness(.55)' },
-            { transform: `translate(${dx / 2}px, ${dy / 2 - 40}px) scale(${(1 + s) / 2}) rotate(-8deg)`, opacity: 0.9, filter: 'grayscale(1) brightness(.55)', offset: 0.5 },
-            { transform: `translate(${dx}px, ${dy}px) scale(${s * 0.8})`, opacity: 0.3, filter: 'grayscale(1) brightness(.55)' },
-          ],
-      { duration: 600, easing: 'cubic-bezier(.4,.1,.4,1)', fill: 'forwards' }
-    ).finished;
+    // Una pequeña explosión roja y después las brasas: unas chispas que suben
+    const boom = document.createElement('div');
+    boom.className = 'boom';
+    Object.assign(boom.style, { left: `${from.left + from.width / 2}px`, top: `${from.top + from.height / 2}px` });
+    document.body.appendChild(boom);
+    boom.animate([{ transform: 'translate(-50%,-50%) scale(.2)', opacity: 1 }, { transform: 'translate(-50%,-50%) scale(1.6)', opacity: 0 }], { duration: 450, easing: 'ease-out' }).onfinish = () => boom.remove();
+    const ember = document.createElement('i');
+    ember.className = 'ember';
+    box.appendChild(ember);
+    for (let k = 0; k < 7; k++) {
+      const sp = document.createElement('i');
+      sp.className = 'spark';
+      sp.style.left = `${8 + Math.random() * 84}%`;
+      sp.style.animationDelay = `${Math.random() * 600}ms`;
+      box.appendChild(sp);
+    }
+    box.classList.add('burning');
+    await wait(1050);
+    if (dest) {
+      const z = dest.isConnected ? dest : null;
+      z?.classList.add('gy-glow');
+      setTimeout(() => z?.classList.remove('gy-glow'), 900);
+    }
   } catch {}
   box.remove();
 }
 
+// Del campo al exilio: se abre un portal y la carta se va girando a otra dimensión
+async function portalAnim(from, proto) {
+  const box = cloneBox(from, proto, 'exiling');
+  const size = Math.max(from.width, from.height) * 1.5;
+  const portal = document.createElement('div');
+  portal.className = 'portal';
+  Object.assign(portal.style, { left: `${from.left + from.width / 2 - size / 2}px`, top: `${from.top + from.height / 2 - size / 2}px`, width: `${size}px`, height: `${size}px` });
+  document.body.insertBefore(portal, box);
+  try {
+    // Se inclina mientras se abre el portal...
+    await box.animate([{ transform: 'rotate(0deg) translateY(0)' }, { transform: 'rotate(-14deg) translateY(-6px) scale(1.04)' }], { duration: 260, easing: 'ease-out', fill: 'forwards' }).finished;
+    // ...y el vórtice la succiona girando
+    await box.animate(
+      [
+        { transform: 'rotate(-14deg) translateY(-6px) scale(1.04)', opacity: 1, filter: 'none' },
+        { transform: 'scale(.7) rotate(200deg)', opacity: 0.9, filter: 'hue-rotate(90deg) brightness(1.4)', offset: 0.5 },
+        { transform: 'scale(0) rotate(540deg)', opacity: 0, filter: 'hue-rotate(180deg) brightness(2)' },
+      ],
+      { duration: 800, easing: 'cubic-bezier(.5,0,.7,.4)', fill: 'forwards' }
+    ).finished;
+    portal.classList.add('closing');
+    await wait(320);
+  } catch {}
+  box.remove();
+  portal.remove();
+}
+
+// ---------- combate ----------
+// Cada golpe del último combate: el atacante va hasta su objetivo y da un golpe por cada punto de daño. En cada
+// golpe baja su fuerza (⚔) y la resistencia del objetivo (o las vidas del jugador). Al acabar, vuelve.
+async function combatSeq(fx, old, R) {
+  const hits = fx.hits.filter((h) => h.n > 0 && old.cards[h.s]);
+  if (!hits.length) return;
+  const total = hits.reduce((a, h) => a + strikes(h.n), 0);
+  const per = Math.max(110, Math.min(240, 2800 / total));
+  const tLeft = {};
+  const life = {};
+  for (const h of hits) {
+    if (h.c && old.cards[h.c] && tLeft[h.c] == null) tLeft[h.c] = Math.max(0, (old.cards[h.c].t ?? 0) - (old.cards[h.c].dmg || 0));
+    if (h.p && life[h.p] == null) life[h.p] = old.lives[h.p];
+  }
+  for (const h of hits) await strike(h, old, R, per, tLeft, life);
+  // Vidas: al final, las de verdad
+  setTimeout(() => {
+    for (const pid of Object.keys(life))
+      for (const el of document.querySelectorAll(`#app .life[data-id="${esc(pid)}"]`)) {
+        el.classList.remove('life-down');
+        const real = S.room?.view?.players.find((p) => p.id === pid)?.life;
+        if (real != null) el.textContent = String(real);
+      }
+  }, 500);
+}
+
+function rectOf(el) {
+  return el?.isConnected ? el.getBoundingClientRect() : null;
+}
+
+async function strike(h, old, R, per, tLeft, life) {
+  const so = old.cards[h.s];
+  const from = R[h.s]?.rect || rectOf(cardEl('battlefield', h.s)) || rectOf(q(`#app .pchip[data-id="${esc(so.ctrl)}"]`));
+  const proto = R[h.s]?.node || cardEl('battlefield', h.s);
+  let to;
+  if (h.c) to = R[h.c]?.rect || rectOf(cardEl('battlefield', h.c)) || rectOf(q(`#app .pchip[data-id="${esc(old.cards[h.c]?.ctrl)}"]`));
+  else to = rectOf(q(`#app .life[data-id="${esc(h.p)}"]`)) || rectOf(q(`#app .pchip[data-id="${esc(h.p)}"]`));
+  if (!from || !proto || !to) return;
+  flying.add(h.s);
+  hideSync();
+  const box = cloneBox(from, proto, 'striker');
+  const atk = document.createElement('b');
+  atk.className = 'anim-pt atk';
+  atk.textContent = `⚔ ${h.n}`;
+  box.appendChild(atk);
+  // Lo que se resta en el objetivo: su F/R (si es una criatura que se ve) o sus vidas
+  let tb = null;
+  const tc = h.c && old.cards[h.c];
+  if (tc) {
+    tb = document.createElement('b');
+    tb.className = 'anim-pt target';
+    tb.textContent = `${tc.p ?? '?'}/${tLeft[h.c]}`;
+    Object.assign(tb.style, { left: `${to.right - 48}px`, top: `${to.bottom - 28}px` });
+    document.body.appendChild(tb);
+  }
+  const { dx, dy } = delta(from, to);
+  const ax = dx * 0.72;
+  const ay = dy * 0.72;
+  try {
+    await box.animate([{ transform: 'translate(0,0) scale(1)' }, { transform: `translate(${ax}px, ${ay}px) scale(1.08)` }], { duration: 320, easing: 'cubic-bezier(.3,.7,.3,1)', fill: 'forwards' }).finished;
+    const n = strikes(h.n);
+    const chunk = Math.ceil(h.n / n);
+    let left = h.n;
+    const len = Math.hypot(dx, dy) || 1;
+    const ux = (dx / len) * 22;
+    const uy = (dy / len) * 22;
+    for (let k = 0; k < n; k++) {
+      const d = Math.min(chunk, left);
+      left -= d;
+      const hit = box.animate(
+        [
+          { transform: `translate(${ax}px, ${ay}px) scale(1.08)` },
+          { transform: `translate(${ax + ux}px, ${ay + uy}px) scale(1.12) rotate(${k % 2 ? 4 : -4}deg)`, offset: 0.45 },
+          { transform: `translate(${ax}px, ${ay}px) scale(1.08)` },
+        ],
+        { duration: per, easing: 'ease-out' }
+      );
+      await wait(per * 0.45);
+      impact(to, d);
+      atk.textContent = `⚔ ${left}`;
+      if (tb) {
+        tLeft[h.c] = tLeft[h.c] - d;
+        tb.textContent = `${tc.p ?? '?'}/${tLeft[h.c]}`;
+        tb.classList.toggle('neg', tLeft[h.c] <= 0);
+      }
+      if (h.p && life[h.p] != null) {
+        life[h.p] -= d;
+        for (const el of document.querySelectorAll(`#app .life[data-id="${esc(h.p)}"]`)) {
+          el.textContent = String(life[h.p]);
+          el.classList.add('life-down');
+        }
+      }
+      await hit.finished;
+    }
+    await box.animate([{ transform: `translate(${ax}px, ${ay}px) scale(1.08)` }, { transform: 'translate(0,0) scale(1)' }], { duration: 260, easing: 'ease-in', fill: 'forwards' }).finished;
+  } catch {}
+  box.remove();
+  if (tb) setTimeout(() => tb.remove(), 350);
+  flying.delete(h.s);
+  hideSync();
+}
+const strikes = (n) => Math.min(n, 10);
+
+// Destello del golpe sobre el objetivo, con «−1» flotando
+function impact(r, d) {
+  const f = document.createElement('div');
+  f.className = 'impact';
+  Object.assign(f.style, { left: `${r.left + r.width / 2}px`, top: `${r.top + r.height / 2}px` });
+  document.body.appendChild(f);
+  f.animate([{ transform: 'translate(-50%,-50%) scale(.3)', opacity: 1 }, { transform: 'translate(-50%,-50%) scale(1.4)', opacity: 0 }], { duration: 320, easing: 'ease-out' }).onfinish = () => f.remove();
+  const t = document.createElement('div');
+  t.className = 'life-float life-down';
+  t.textContent = `−${d}`;
+  Object.assign(t.style, { left: `${r.left + r.width / 2 + (Math.random() * 30 - 15)}px`, top: `${r.top + r.height / 3}px` });
+  document.body.appendChild(t);
+  t.animate([{ transform: 'translate(-50%, 0)', opacity: 1 }, { transform: 'translate(-50%, -30px)', opacity: 0 }], { duration: 800, easing: 'ease-out' }).onfinish = () => t.remove();
+}
+
 const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+
+function skullAnim(pid) {
+  const at = q(`#app .pchip[data-id="${esc(pid)}"]`) || q(`#app .life[data-id="${esc(pid)}"]`);
+  if (!at) return;
+  const r = at.getBoundingClientRect();
+  const s = document.createElement('div');
+  s.className = 'skull';
+  s.textContent = '☠';
+  Object.assign(s.style, { left: `${r.left + r.width / 2}px`, top: `${r.top + r.height / 2}px` });
+  document.body.appendChild(s);
+  s.animate(
+    [
+      { transform: 'translate(-50%,-50%) scale(.3)', opacity: 0 },
+      { transform: 'translate(-50%,-60%) scale(1.3)', opacity: 1, offset: 0.25 },
+      { transform: 'translate(-50%,-70%) scale(1.2)', opacity: 1, offset: 0.7 },
+      { transform: 'translate(-50%,-110%) scale(1.4)', opacity: 0 },
+    ],
+    { duration: 2200, easing: 'ease-out' }
+  ).onfinish = () => s.remove();
+}
 
 // Giro de una carta (girar o enderezar)
 function tapAnim(iid, tapped) {

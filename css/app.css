@@ -855,3 +855,44 @@ input[type='range'] { width: 100%; min-height: 44px; accent-color: var(--brass);
 .life-float.life-down { color: #ff5a4a; }
 .life-float.life-up { color: #39d98a; }
 @media (prefers-reduced-motion: reduce) { .cd.anim-tap, .cd.anim-untap, .cd.anim-hit { animation: none; } }
+
+/* Quemadura (del campo al cementerio): la carta se consume de arriba abajo tras una línea de brasas */
+.fly.burn .ember, .fly.burn .spark { display: none; }
+.fly.burning > :first-child { animation: burn-card 1s ease-in forwards; }
+.fly.burning .ember { display: block; position: absolute; left: -6%; right: -6%; height: 16px; top: 0; z-index: 3; border-radius: 50%; background: radial-gradient(ellipse at center, #fff6c0 0%, #ffb02e 35%, #ff4a12 65%, transparent 75%); filter: blur(2px); box-shadow: 0 0 18px 6px rgba(255, 110, 30, 0.8); animation: ember-down 1s ease-in forwards; }
+.fly.burning .spark { display: block; position: absolute; bottom: 10%; width: 5px; height: 5px; border-radius: 50%; z-index: 3; background: #ffd36a; box-shadow: 0 0 6px 2px #ff7a1a; opacity: 0; animation: spark-up 0.7s ease-out forwards; }
+@keyframes burn-card {
+  0% { clip-path: inset(0 0 0 0); filter: none; }
+  25% { filter: sepia(1) saturate(4) hue-rotate(-25deg) brightness(1.25); }
+  100% { clip-path: inset(100% 0 0 0); filter: sepia(1) saturate(4) hue-rotate(-25deg) brightness(0.25); }
+}
+@keyframes ember-down { from { top: -8px; opacity: 1; } 90% { opacity: 1; } to { top: calc(100% - 8px); opacity: 0; } }
+@keyframes spark-up { 0% { opacity: 0; transform: translateY(0) scale(1); } 20% { opacity: 1; } 100% { opacity: 0; transform: translateY(-70px) translateX(10px) scale(0.3); } }
+.zone.gy-glow { box-shadow: 0 0 0 2px #ff8a2a, 0 0 18px 4px rgba(255, 120, 40, 0.7) !important; transition: box-shadow 0.2s; }
+/* Exilio: un portal se abre, la carta se va girando y el portal se cierra */
+.portal { position: fixed; z-index: 44; pointer-events: none; border-radius: 50%; background: radial-gradient(circle, rgba(10, 0, 30, 0.95) 0 38%, transparent 39%), conic-gradient(from 0deg, #7a3cff, #33d1ff, #b13cff, #3c7aff, #7a3cff); -webkit-mask: radial-gradient(circle, #000 0 62%, transparent 63%); mask: radial-gradient(circle, #000 0 62%, transparent 63%); box-shadow: 0 0 30px 10px rgba(122, 60, 255, 0.55); animation: portal-open 0.3s ease-out forwards, portal-spin 1.1s linear infinite; }
+.portal.closing { animation: portal-close 0.3s ease-in forwards, portal-spin 1.1s linear infinite; }
+@keyframes portal-open { from { scale: 0; opacity: 0; } to { scale: 1; opacity: 1; } }
+@keyframes portal-close { from { scale: 1; opacity: 1; } to { scale: 0; opacity: 0; } }
+@keyframes portal-spin { to { rotate: 360deg; } }
+/* Combate: el que golpea, la fuerza que le queda (⚔), la F/R del objetivo y el destello de cada golpe */
+.fly.striker { z-index: 47; }
+.fly .anim-pt.atk { right: auto; left: 4px; top: 4px; bottom: auto; background: #ff8a2a; color: #1a0b00; }
+.anim-pt.target { position: fixed; z-index: 48; pointer-events: none; font-size: 15px; font-weight: 800; padding: 1px 7px; border-radius: 6px; background: #1e2c4f; color: #fff; border: 1px solid #4fb0ff; }
+.anim-pt.target.neg { background: var(--red); border-color: #ffb0a6; box-shadow: 0 0 10px rgba(255, 70, 70, 0.8); }
+.impact { position: fixed; z-index: 48; pointer-events: none; width: 70px; height: 70px; border-radius: 50%; background: radial-gradient(circle, rgba(255, 255, 255, 0.95) 0 20%, rgba(255, 190, 80, 0.8) 35%, transparent 70%); }
+@media (prefers-reduced-motion: reduce) { .portal, .fly.burning > :first-child, .fly.burning .ember, .fly.burning .spark { animation: none; } }
+
+/* ---------- gestos de la mano (js/ui/handgest.js) ---------- */
+/* El dedo desplaza la mano de lado; hacia arriba, arrastra la carta al campo */
+.hand .hcard { touch-action: pan-x; -webkit-user-drag: none; user-select: none; -webkit-touch-callout: none; }
+.hand .hcard img { -webkit-user-drag: none; }
+.hcard.dragging { opacity: 0.35; }
+body.hand-drag { user-select: none; cursor: grabbing; }
+.drag-ghost { position: fixed; left: 0; top: 0; z-index: 50; pointer-events: none; border-radius: 6%; box-shadow: 0 16px 28px rgba(0, 0, 0, 0.6); opacity: 0.92; will-change: transform; }
+.drag-ghost img { width: 100%; height: 100%; object-fit: cover; border-radius: 6%; display: block; }
+.drag-ghost.ok { box-shadow: 0 0 0 3px #4fb0ff, 0 0 22px 6px rgba(79, 176, 255, 0.7); opacity: 1; }
+.board.drop-hot { outline: 2px dashed #4fb0ff; outline-offset: -6px; background-color: rgba(79, 176, 255, 0.08); border-radius: 12px; }
+/* Explosión roja al morir y calavera verde (veneno) */
+.boom { position: fixed; z-index: 48; pointer-events: none; width: 90px; height: 90px; border-radius: 50%; background: radial-gradient(circle, rgba(255, 240, 200, 0.95) 0 12%, rgba(255, 70, 40, 0.85) 30%, rgba(200, 20, 10, 0.4) 55%, transparent 70%); }
+.skull { position: fixed; z-index: 49; pointer-events: none; font-size: 54px; color: #4dff7a; text-shadow: 0 0 12px #1aff5a, 0 -10px 18px rgba(120, 255, 150, 0.6), 0 -22px 26px rgba(160, 255, 180, 0.35); }

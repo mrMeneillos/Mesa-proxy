@@ -279,7 +279,7 @@ with sync_playwright() as pw:
     starter = active_name(a)
     # Apunta las animaciones que van saliendo (vuelos, muertes, vidas que flotan)
     for q in both:
-        q.evaluate("""() => { window.__anim = { fly: 0, dying: 0, floats: [] }; new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) { if (!n.classList) continue; if (n.classList.contains('fly')) window.__anim.fly++; if (n.classList.contains('dying')) window.__anim.dying++; if (n.classList.contains('life-float')) window.__anim.floats.push(n.textContent); } }).observe(document.body, { childList: true }); }""")
+        q.evaluate("""() => { window.__anim = { fly: 0, dying: 0, burn: 0, portal: 0, striker: 0, floats: [] }; new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) { if (!n.classList) continue; const k = n.classList; if (k.contains('fly')) window.__anim.fly++; for (const x of ['dying', 'burn', 'portal', 'striker']) if (k.contains(x)) window.__anim[x]++; if (k.contains('life-float')) window.__anim.floats.push(n.textContent); } }).observe(document.body, { childList: true }); }""")
     for q in both:
         if q.name != starter and q.locator('.mull [data-a=keep]').count():
             q.locator('.mull [data-a=keep]').click()
@@ -447,6 +447,7 @@ with sync_playwright() as pw:
     gone = lambda: [c for c in G(a)['cards'] if c['z'] == 'exile' and a.evaluate(f"window.__mesa.S.room.game.cards['{c['iid']}'].exBy") == dup]
     until(lambda: gone(), 6, 'Duplicant exilia algo')
     victim = gone()[0]
+    until(lambda: b.evaluate('window.__anim.portal') >= 1, 4, 'Luis ve el portal del exilio')
     vdef = a.evaluate(f"(() => {{ const r = window.__mesa.S.room; const c = r.game.cards['{victim['iid']}']; const d = r.getDef(c.def); return [d.power, d.toughness]; }})()")
     close_sheets(a)
     a.locator('.board .cd:has(img[alt="Duplicant"])').first.click()
@@ -476,6 +477,7 @@ with sync_playwright() as pw:
     a.locator('.board .cd:has(img[alt="Oblivion Ring"])').first.click()
     sheet_btn(a, 'Al cementerio')
     until(lambda: cards(a, 'Oblivion Ring', z='graveyard'), 5, 'el anillo al cementerio')
+    until(lambda: a.evaluate('window.__anim.burn') >= 1, 4, 'el anillo se quema al ir al cementerio')
     assert 'tenía exiliada Smuggler\'s Copter' in logs(a)
     close_sheets(a)
     a.evaluate(f"() => window.__mesa.A.cardMenu({{ i: '{cop_ex}' }})") if a.evaluate("!!window.__mesa.A") else a.evaluate(f"() => {{ const S = window.__mesa.S; S.sheets.push({{ type: 'gcard', iid: '{cop_ex}' }}); window.__mesa.render(); }}")
@@ -543,6 +545,78 @@ with sync_playwright() as pw:
     until(lambda: b.locator('#prioTimer').count() == 0, 3, 'la cuenta atrás desaparece')
     for q in both:
         q.evaluate("() => { const k = 'mtgprox.settings'; const s = JSON.parse(localStorage.getItem(k) || '{}'); s.prioTimer = false; localStorage.setItem(k, JSON.stringify(s)); delete window.__prioTimes; }")
+
+    step('Combate animado: el oso de Luis va hasta Ana y le da dos golpes (uno por punto de fuerza)')
+    end_turn(a, a)
+    make_active(a, 'Luis', both)
+    goto_phase(b, 'Declarar atacantes')
+    settle(a, both)
+    life_a = player(a, 'Ana')['life']
+    s0 = [q.evaluate('window.__anim.striker') for q in both]
+    f0 = len(a.evaluate('window.__anim.floats'))
+    close_sheets(b)
+    b.locator('.board .cd:has(img[alt="Grizzly Bears"])').first.click()
+    until(lambda: any(c['att'] for c in cards(a, 'Grizzly Bears', z='battlefield')), 5, 'el oso ataca')
+    btn(b, 'Ir a bloqueos ›')
+    until(lambda: player(a, 'Ana')['life'] == life_a - 2, 8, 'Ana recibe 2')
+    for q, k in zip(both, s0):
+        until(lambda: q.evaluate('window.__anim.striker') > k, 4, f'{q.name} ve el golpe')
+    until(lambda: a.evaluate('window.__anim.floats')[f0:].count('−1') >= 2, 5, 'dos golpes de 1 en el móvil de Ana')
+    shot(a, 'sim-11c-combate')
+    time.sleep(1.5)
+    until(lambda: a.inner_text(f'.life[data-id="{pid_of(a, "Ana")}"]').strip() == str(life_a - 2), 4, 'las vidas de Ana quedan bien')
+
+    step('Gestos de la mano: doble toque y arrastrar al campo lanzan; «Sacrificar» quema la carta')
+    goto_phase(b, 'Principal 2')
+    settle(a, both)
+    fetch(b, [('Grizzly Bears', 'A la mano'), ('Grizzly Bears', 'A la mano')])
+    nbf = lambda: len(cards(a, 'Grizzly Bears', z='battlefield'))
+
+    def finish_cast(n_want, what):
+        # Si sale algo que confirmar (pago, «lanzar igualmente»), se acepta
+        for _ in range(3):
+            time.sleep(0.5)
+            if nbf() >= n_want:
+                break
+            if sheet_open(b):
+                assert b.locator('#sheet .card-detail').count() == 0, f'{what}: no debe abrir el menú de la carta'
+                b.locator('#sheet .btn.primary, #sheet [data-a=nmGo]').first.click()
+        settle(a, both)
+        until(lambda: nbf() >= n_want, 6, what)
+
+    n0 = nbf()
+    close_sheets(b)
+    b.locator('.hand .hcard:has(img[alt="Grizzly Bears"])').first.dblclick()
+    finish_cast(n0 + 1, 'doble toque: el oso se lanza')
+    # Arrastrar la otra hacia arriba hasta el campo
+    close_sheets(b)
+    hb = b.locator('.hand .hcard:has(img[alt="Grizzly Bears"])').first.bounding_box()
+    bb = b.locator('#app .board').first.bounding_box()
+    x0, y0 = hb['x'] + hb['width'] / 2, hb['y'] + hb['height'] / 2
+    b.mouse.move(x0, y0)
+    b.mouse.down()
+    b.mouse.move(x0, y0 - 30, steps=4)
+    b.mouse.move(bb['x'] + bb['width'] / 2, bb['y'] + bb['height'] / 2, steps=10)
+    assert b.locator('.drag-ghost.ok').count() == 1 and b.locator('#app .board.drop-hot').count() == 1, 'se ve la carta arrastrada sobre el campo'
+    shot(b, 'sim-11d-arrastrar')
+    b.mouse.up()
+    finish_cast(n0 + 2, 'arrastrar: el oso se lanza')
+    assert b.locator('.drag-ghost').count() == 0
+    # Un toque sigue abriendo el menú (tras un instante)
+    fetch(b, [('Forest', 'A la mano')])
+    close_sheets(b)
+    b.locator('.hand .hcard:has(img[alt="Forest"])').first.click()
+    b.wait_for_selector('#sheet .card-detail', timeout=3000)
+    close_sheets(b)
+    # Sacrificar uno de los osos: se quema en los dos móviles... en el de Luis se ve su campo
+    burn0 = b.evaluate('window.__anim.burn')
+    oso = [c for c in cards(a, 'Grizzly Bears', z='battlefield') if not c['att']][-1]['iid']
+    b.evaluate(f"() => {{ const S = window.__mesa.S; S.sheets.push({{ type: 'gcard', iid: '{oso}' }}); window.__mesa.render(); }}")
+    sheet_btn(b, 'Sacrificar')
+    dialog(b, True)
+    until(lambda: a.evaluate(f"window.__mesa.S.room.game.cards['{oso}'].z") == 'graveyard', 5, 'el oso sacrificado al cementerio')
+    until(lambda: b.evaluate('window.__anim.burn') > burn0, 4, 'Luis ve quemarse el oso')
+    assert 'Luis sacrifica Grizzly Bears' in logs(a)
 
     step('Estadísticas: durante la partida desde el menú y, al rendirse Luis, se abren solas en los dos móviles')
     close_sheets(a)

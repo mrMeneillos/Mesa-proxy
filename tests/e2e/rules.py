@@ -266,7 +266,9 @@ def fetch(p, items):
 
 
 def hand_card(p, name):
+    # Un toque abre su menú tras un instante (espera por si es un doble toque, que la lanza)
     p.locator(f'.hand .hcard:has(img[alt="{name}"])').first.click()
+    p.wait_for_selector('#sheet.open .card-detail', timeout=3000)
 
 
 def board_card(p, name, nth=0):
@@ -414,7 +416,9 @@ def handle_pending(p):
         if bar.locator('[data-a=openChoice]').count() or p.locator('#sheet [data-a=chooseKeep], #sheet [data-a=chooseDiscard], #sheet [data-a=chooseCounter]').count():
             if not p.locator('#sheet [data-a=chooseKeep], #sheet [data-a=chooseDiscard], #sheet [data-a=chooseCounter]').count():
                 close_sheets(p)
-                bar.locator('[data-a=openChoice]').click()
+                if not bar.locator('[data-a=openChoice]').count():  # ya se decidió (o se abrió sola): otra vuelta
+                    continue
+                bar.locator('[data-a=openChoice]').click(timeout=5000)
                 time.sleep(0.2)
             if p.locator('#sheet [data-a=chooseCounter]').count():
                 sheet_btn(p, 'Sí, contrarrestar')  # ¿contrarrestar? (al resolverse)

@@ -833,3 +833,15 @@ test('fichas: la de texto apunta qué carta la crea (para cambiarla por la de su
     assert.deepEqual(t.tokSpec, { name: 'Soldier', pt: '1/1', colors: ['W'] });
   }
 });
+
+test('sacrificar: un permanente tuyo va al cementerio de su dueño (una ficha deja de existir)', () => {
+  const st = toMain(setup());
+  const bear = give(st, 'a', 'bear');
+  no(apply(st, 'b', { type: 'sacrifice', iid: bear }, ctx), /tus permanentes/);
+  ok(apply(st, 'a', { type: 'sacrifice', iid: bear }, ctx));
+  assert.equal(st.cards[bear].z, 'graveyard');
+  assert.match(st.log.at(-1).m, /Ana sacrifica Grizzly Bears/);
+  const tok = give(st, 'a', 'bear', 'battlefield', { tok: true });
+  ok(apply(st, 'a', { type: 'sacrifice', iid: tok }, ctx));
+  assert.ok(!st.cards[tok], 'la ficha deja de existir');
+});

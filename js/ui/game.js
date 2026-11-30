@@ -900,6 +900,7 @@ SHEETS.gcard = {
       // Permanentes que exilian «con» ellos (Duplicant, Oblivion Ring...): se elige qué carta y queda enlazada
       if (mine && !hidden && d && /\bexile/i.test(face(d, c.face)?.oracle_text || d.oracle_text || '')) acts.push(B(`Exiliar una carta con ${nameOf(d, c.face)}`, 'gExWith'));
       if (!hidden && d && (creatureNow(d, c) || /\bPlaneswalker\b/.test(typeNow(d, c)))) acts.push(B('Hacer daño', 'gHurt'));
+      if (mine) acts.push(B('Sacrificar', 'gSac'));
       acts.push(B('Contadores', 'gCtr'));
       if (mine && !hidden && /\b(Aura|Equipment)\b/.test(typeNow(d, c))) {
         acts.push(B(c.attach ? 'Anexar a otra…' : 'Anexar a…', 'gAttach'));
@@ -1243,6 +1244,13 @@ A.gCtrlTo = (ds) => doClose({ type: 'control', iid: ds.i, to: ds.id });
 // ---------- hacer daño a mano ----------
 // Se escribe el daño y se ve el cálculo antes de hacerlo: resistencia − daño que ya tiene − el nuevo
 A.gHurt = () => openSheet('hurt', { iid: topSheet().iid, n: 1 });
+A.gSac = async () => {
+  const c = sheetCard();
+  if (!c) return;
+  const nm = nameOf(def(c.def), c.face);
+  if (!(await confirmDlg(`¿Sacrificar ${nm}?`, c.tok ? 'Es una ficha: deja de existir.' : 'Va a tu cementerio (lo que dispare al morir o al dejar el campo, se dispara).', 'Sacrificar'))) return;
+  doClose({ type: 'sacrifice', iid: c.iid });
+};
 function hurtCalc(c, n) {
   const d = def(c.def);
   const nm = nameOf(d, c.face);
