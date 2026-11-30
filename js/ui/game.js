@@ -212,7 +212,7 @@ function stackHtml() {
         const src = d ? imgOf(d, c.face, 'small') : null;
         const nm = it.kind === 'spell' ? (d ? nameOf(d, c.face) : 'Hechizo') : it.srcName;
         const insp = it.iid || it.src;
-        return `<li><button data-a="stackItem" data-sid="${esc(it.sid)}" ${insp ? `data-insp="${esc(insp)}"` : ''} class="${k === 0 ? 'top' : ''}">
+        return `<li><button data-a="stackItem" data-sid="${esc(it.sid)}" ${insp ? `data-insp="${esc(insp)}"` : ''} ${it.kind === 'spell' && it.iid ? `data-card="${esc(it.iid)}"` : ''} class="${k === 0 ? 'top' : ''}">
         ${src ? `<img src="${esc(src)}" alt="">` : `<span class="abil">${it.kind === 'trigger' ? 'Disparo' : 'Habilidad'}</span>`}
         <span><b>${esc(nm)}${it.copy ? ' (copia)' : ''}</b><small>${esc(pl(it.ctrl)?.name || '')}${k === 0 ? ' · se resuelve primero' : ''}</small>${it.fxText || it.text ? `<em>${esc(it.fxText || it.text)}</em>` : ''}</span></button></li>`;
       })
@@ -899,6 +899,7 @@ SHEETS.gcard = {
       }
       // Permanentes que exilian «con» ellos (Duplicant, Oblivion Ring...): se elige qué carta y queda enlazada
       if (mine && !hidden && d && /\bexile/i.test(face(d, c.face)?.oracle_text || d.oracle_text || '')) acts.push(B(`Exiliar una carta con ${nameOf(d, c.face)}`, 'gExWith'));
+      if (!hidden && d && (creatureNow(d, c) || /\bPlaneswalker\b/.test(typeNow(d, c)))) acts.push(B('Hacer daño', 'gHurt'));
       acts.push(B('Contadores', 'gCtr'));
       if (mine && !hidden && /\b(Aura|Equipment)\b/.test(typeNow(d, c))) {
         acts.push(B(c.attach ? 'Anexar a otra…' : 'Anexar a…', 'gAttach'));
@@ -1239,6 +1240,67 @@ SHEETS.control = {
 A.gCtrlTo = (ds) => doClose({ type: 'control', iid: ds.i, to: ds.id });
 
 // Anexar a mano un aura o un equipo (sin pagar: para equipar pagando, usa su habilidad «Equipar»)
+// ---------- hacer daño a mano ----------
+// Se escribe el daño y se ve el cálculo antes de hacerlo: resistencia − daño que ya tiene − el nuevo
+A.gHurt = () => openSheet('hurt', { iid: topSheet().iid, n: 1 });
+function hurtCalc(c, n) {
+  const d = def(c.def);
+  const nm = nameOf(d, c.face);
+  if (!creatureNow(d, c)) {
+    const loy = c.ctr?.loyalty || 0;
+    const left = loy - n;
+    return { dies: left <= 0, html: `<b>${esc(nm)}</b>: lealtad ${loy} − ${n} = <b>${left}</b> → ${left <= 0 ? '<strong>va al cementerio</strong>' : `se queda con ${left}`}` };
+  }
+  const ch = chars(c);
+  const t = ch.tn;
+  const had = c.dmg || 0;
+  const left = t - had - n;
+  const ind = ch.kw.has('indestructible');
+  const dies = left <= 0 && !ind;
+  return {
+    dies,
+    html: `<b>${esc(nm)}</b> ${esc(ch.p)}/${esc(ch.t)}: resistencia ${t}${had ? ` − ${had} que ya tiene` : ''} − ${n} = <b>${left}</b> → ${ind && left <= 0 ? 'no muere: es indestructible' : dies ? '<strong>muere y va al cementerio</strong>' : `sobrevive (le queda${left === 1 ? '' : 'n'} ${left})`}`,
+  };
+}
+SHEETS.hurt = {
+  title: (sh) => `Hacer daño a ${nameOf(def(V()?.cards[sh.iid]?.def), V()?.cards[sh.iid]?.face || 0)}`,
+  form: true,
+  html(sh) {
+    const c = V()?.cards[sh.iid];
+    if (!c || c.z !== 'battlefield') return '<p class="empty">La carta ya no está en el campo.</p>';
+    const r = hurtCalc(c, sh.n);
+    return `<div class="hurt-row"><button class="qty" data-a="hurtStep" data-d="-1" aria-label="Menos daño">${icon('minus')}</button>
+        <input type="number" inputmode="numeric" min="1" max="999" value="${sh.n}" data-in="hurtN" aria-label="Puntos de daño">
+        <button class="qty" data-a="hurtStep" data-d="1" aria-label="Más daño">${icon('plus')}</button></div>
+      <p class="check hurt-calc ${r.dies ? 'bad' : ''}">${r.html}</p>
+      <div class="actions"><button class="btn primary block" data-a="hurtGo">Hacer ${sh.n} de daño</button></div>`;
+  },
+};
+A.hurtStep = (ds) => {
+  const sh = topSheet();
+  sh.n = Math.max(1, Math.min(999, sh.n + parseInt(ds.d, 10)));
+  renderSheet();
+};
+A.hurtN = (val) => {
+  const sh = topSheet();
+  sh.n = Math.max(1, Math.min(999, parseInt(val, 10) || 1));
+  // Solo el cálculo y el botón (redibujar la hoja quitaría el teclado)
+  const c = V()?.cards[sh.iid];
+  if (!c) return;
+  const r = hurtCalc(c, sh.n);
+  const p = document.querySelector('#sheet .hurt-calc');
+  if (p) {
+    p.innerHTML = r.html;
+    p.classList.toggle('bad', r.dies);
+  }
+  const b = document.querySelector('#sheet [data-a=hurtGo]');
+  if (b) b.textContent = `Hacer ${sh.n} de daño`;
+};
+A.hurtGo = () => {
+  const sh = topSheet();
+  doClose({ type: 'hurt', iid: sh.iid, n: sh.n });
+};
+
 // ---------- exiliar «con» un permanente (Duplicant, Oblivion Ring, Banisher Priest...) ----------
 function exiledWith(c) {
   const v = V();

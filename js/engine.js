@@ -1918,6 +1918,21 @@ const ACTIONS = {
     log(st, `${P.name} endereza todos sus permanentes${keep.length ? ` (menos ${keep.map((i) => nameFor(st, st.cards[i], ctx)).join(', ')}, que ha${keep.length > 1 ? 'n' : ''} entrado girada${keep.length > 1 ? 's' : ''} este turno)` : ''}.`, { by: P.id });
   },
 
+  // Hacer daño a mano a una criatura o un planeswalker (lo demás lo deciden las reglas: si es letal, muere)
+  hurt(st, P, a, ctx) {
+    const [c, e] = cardFor(st, P, a.iid);
+    if (!c) return err(e);
+    if (c.z !== 'battlefield') return err('Esa carta ya no está en el campo');
+    const n = clampInt(a.n, 0, 1, 999);
+    if (!n) return err('Escribe cuánto daño');
+    const d = ctx.getDef(c.def);
+    const pw = /\bPlaneswalker\b/.test(typeNow(d, c));
+    if (!creatureNow(d, c) && !pw) return err('Solo se hace daño a criaturas y planeswalkers');
+    damageCard(st, c, n, ctx);
+    statDamage(st, P.id, { c }, n);
+    log(st, `${P.name} hace ${n} de daño a ${nameFor(st, c, ctx)}${pw ? ` (queda con ${c.ctr.loyalty || 0} de lealtad)` : ''}.`, { by: P.id, k: 'combat' });
+  },
+
   // Exiliar una carta «con» un permanente tuyo (Duplicant, Oblivion Ring, Banisher Priest...)
   exileWith(st, P, a, ctx) {
     const [src, e1] = cardFor(st, P, a.by);

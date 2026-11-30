@@ -60,8 +60,10 @@ export const layoutNow = () => layoutFor(innerWidth, innerHeight);
 
 // Otros módulos (p. ej. la música) se enganchan aquí para actuar tras cada pintado (pantalla u hoja), sin importarse en bucle
 export const afterRender = [];
+export const beforeRender = []; // antes de cambiar el DOM (p. ej. para apuntar dónde estaban las cartas)
 
 export function render(opts = {}) {
+  for (const h of beforeRender) h();
   const scr = SCREENS[S.screen] || SCREENS.home;
   const app = $('#app');
   S.layout = layoutNow();

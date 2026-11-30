@@ -277,12 +277,15 @@ with sync_playwright() as pw:
         q.wait_for_selector('.game', timeout=20000)
     time.sleep(0.5)
     starter = active_name(a)
+    # Apunta las animaciones que van saliendo (vuelos, muertes, vidas que flotan)
+    for q in both:
+        q.evaluate("""() => { window.__anim = { fly: 0, dying: 0, floats: [] }; new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) { if (!n.classList) continue; if (n.classList.contains('fly')) window.__anim.fly++; if (n.classList.contains('dying')) window.__anim.dying++; if (n.classList.contains('life-float')) window.__anim.floats.push(n.textContent); } }).observe(document.body, { childList: true }); }""")
     for q in both:
         if q.name != starter and q.locator('.mull [data-a=keep]').count():
             q.locator('.mull [data-a=keep]').click()
     time.sleep(0.4)
     for q in both:
-        q.evaluate("() => { const k = 'mtgprox.settings'; const s = JSON.parse(localStorage.getItem(k) || '{}'); s.fx = true; localStorage.setItem(k, JSON.stringify(s)); }")
+        q.evaluate("() => { const k = 'mtgprox.settings'; const s = JSON.parse(localStorage.getItem(k) || '{}'); s.fx = true; s.anim = true; localStorage.setItem(k, JSON.stringify(s)); }")
     a.evaluate("() => window.__mesa.render()")
     b.evaluate("() => window.__mesa.render()")
 
@@ -348,6 +351,11 @@ with sync_playwright() as pw:
     settle(a, both)
     until(lambda: cards(a, 'Leatherback Baloth', z='battlefield'), 5, 'Baloth en el campo')
     assert player(a, 'Luis')['life'] == life0 - 1, (player(a, 'Luis')['life'], life0)
+    # Al lanzarla vuela: en el móvil de Luis desde su mano; en el de Ana, desde el recuadro de Luis
+    for q in both:
+        until(lambda: q.evaluate('window.__anim.fly') >= 1, 4, f'{q.name} ve volar la carta lanzada')
+    # La vida de Luis baja (tierra de dolor) en rojo con «−1» flotando
+    until(lambda: '−1' in b.evaluate('window.__anim.floats'), 4, 'Luis ve su vida bajar')
 
     step('El mareo de invocación se ve en el centro de la carta')
     sick = b.locator('.board .cd:has(img[alt="Leatherback Baloth"]) .sick')
@@ -412,7 +420,8 @@ with sync_playwright() as pw:
     cast_at(a, 'Lightning Bolt', 'Leatherback Baloth')
     settle(a, both)
     until(lambda: b.locator('.board .cd:has(img[alt="Leatherback Baloth"]) .pt.hurt').count() == 1, 5, 'Luis ve el daño en Baloth')
-    assert b.inner_text('.board .cd:has(img[alt="Leatherback Baloth"]) .pt.hurt').strip() == '4/2', b.inner_text('.board .cd:has(img[alt="Leatherback Baloth"]) .pt.hurt')
+    # La resistencia baja poco a poco (animación) hasta 4/2
+    until(lambda: b.inner_text('.board .cd:has(img[alt="Leatherback Baloth"]) .pt.hurt').strip() == '4/2', 3, 'Baloth queda 4/2')
     # Ana (que en vertical ve su campo) recibe el mismo daño y lo ve al mirar el campo de Luis
     baloth = cards(a, 'Leatherback Baloth', z='battlefield')[0]['iid']
     until(lambda: a.evaluate(f"window.__mesa.S.room.view.cards['{baloth}'].dmg") == 3, 5, 'Ana recibe el daño de Baloth')
@@ -474,6 +483,46 @@ with sync_playwright() as pw:
     until(lambda: cards(a, "Smuggler's Copter", z='battlefield'), 5, 'el vehículo vuelve al campo')
     assert cards(a, "Smuggler's Copter", z='battlefield')[0]['ctrl'] == pid_of(a, 'Luis')
     check_views(a, both)
+
+    step('Animaciones: girar, «Hacer daño» (cálculo, daño que baja y muerte con viaje al cementerio) y vidas en verde')
+    close_sheets(a)
+    a.locator('.board .brow.lands .slot:not(.tapped) .cd:has(img[alt="Mountain"])').first.click()
+    a.wait_for_selector('.board .cd.anim-tap', timeout=2000)
+    time.sleep(0.7)
+    a.evaluate("() => window.__mesa.S.room.do({ type: 'tap', iid: Object.values(window.__mesa.S.room.view.cards).find((c) => c.z === 'battlefield' && c.tapped && c.ctrl === window.__mesa.S.room.view.me).iid })")
+    a.wait_for_selector('.board .cd.anim-untap', timeout=2000)
+    # Hacer daño a Duplicant: primero 1 (sobrevive y tiembla) y luego letal (muere y va al cementerio)
+    dupc = '.board .cd:has(img[alt="Duplicant"])'
+    close_sheets(a)
+    a.locator(dupc).first.click()
+    sheet_btn(a, 'Hacer daño')
+    a.wait_for_selector('#sheet .hurt-calc')
+    calc = a.inner_text('#sheet .hurt-calc')
+    assert 'resistencia' in calc and '− 1 =' in calc and 'sobrevive' in calc, calc
+    shot(a, 'sim-11a-hacer-dano')
+    sheet_btn(a, 'Hacer 1 de daño')
+    a.wait_for_selector(dupc + '.anim-hit', timeout=3000)
+    until(lambda: a.locator(dupc + ' .pt.hurt').count() == 1, 4, 'Duplicant con el daño a la vista')
+    time.sleep(1)
+    close_sheets(a)
+    a.locator(dupc).first.click()
+    sheet_btn(a, 'Hacer daño')
+    a.fill('#sheet .hurt-row input', '9')
+    until(lambda: 'muere y va al cementerio' in a.inner_text('#sheet .hurt-calc'), 3, 'el cálculo dice que muere')
+    assert '− 1 que ya tiene' in a.inner_text('#sheet .hurt-calc')
+    sheet_btn(a, 'Hacer 9 de daño')
+    until(lambda: a.evaluate('window.__anim.dying') >= 1, 3, 'animación de muerte')
+    a.wait_for_timeout(500)
+    shot(a, 'sim-11b-muerte')
+    until(lambda: cards(a, 'Duplicant', z='graveyard'), 5, 'Duplicant al cementerio')
+    assert 'Ana hace 9 de daño a Duplicant' in logs(a)
+    # Luis gana 2 vidas: en el móvil de Ana suben en verde con «+2»
+    close_sheets(b)
+    b.locator(f'.life[data-id="{pid_of(a, "Luis")}"]').first.click()
+    b.locator('#sheet [data-a=pAdj][data-k=life][data-d="1"]').click()
+    b.locator('#sheet [data-a=pAdj][data-k=life][data-d="1"]').click()
+    close_sheets(b)
+    until(lambda: any(f in ('+1', '+2') for f in a.evaluate('window.__anim.floats')), 5, 'Ana ve subir la vida de Luis en verde')
 
     step('Temporizador de la prioridad: Luis no pasa, sale la cuenta atrás y pasa solo')
     for q in both:  # se activa (las pruebas lo quitan) y con tiempos cortos: 2,5 s de espera y 3 s de cuenta

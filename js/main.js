@@ -8,6 +8,7 @@ import './ui/help.js';
 import './ui/music.js';
 import './ui/priotimer.js';
 import './ui/stats.js';
+import './ui/anim.js';
 
 initEvents();
 

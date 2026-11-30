@@ -63,6 +63,8 @@ La **fase 5** (asistente de reglas) está empezada:
 - **Disparos de los rivales**: cuando se dispara una carta de otro jugador, sale arriba un aviso con la carta, su texto y lo que va a hacer, para comprobar que se cumple (solo informa; tocarlo lo cierra).
 - **Contadores de fuerza/resistencia**: +1/+1, -1/-1, +1/+0, +0/+1, -1/-0 y -0/-1 en «Contadores»; todos cuentan en la F/R de la carta.
 - **Vista previa al bloquear**: al elegir bloqueos (en la lista o tocando las cartas) se ve el daño que se harán y quién muere, con dañar primero, doble golpe, toque mortal, arrollar, indestructible, protección, vínculo vital y niebla.
+- **Animaciones**: al lanzar, la carta vuela en arco de la mano a la pila o al campo (la de un rival, desde su recuadro); al girar o enderezar, el giro entero; el daño a una criatura baja su resistencia poco a poco y, si muere, llega a 0, se apaga y viaja al cementerio; las vidas bajan en rojo o suben en verde poco a poco con «−3» / «+2». Se pueden quitar en Ajustes (`js/ui/anim.js`).
+- **Hacer daño**: en el menú de una criatura o un planeswalker; se escribe el daño y se ve el cálculo (resistencia − daño que ya tiene − el nuevo) antes de hacerlo.
 - **Temporizador de la prioridad**: si quien tiene la prioridad tarda más de 10 s, sale una cuenta atrás de otros 10 s (todos la ven) y al acabar pasa sola. Se pausa mientras ese jugador tiene abierta una hoja (está respondiendo) y se puede quitar en Ajustes.
 - **Mulligan sin decidir**: quien cambia de fase sin elegir se queda la mano (si le tocaba poner cartas en el fondo, se ponen las últimas de su mano).
 - **Música de fondo**: en la partida suena el audio de un vídeo o una lista de YouTube (por defecto, [este](https://www.youtube.com/watch?v=B_OB2ExizMM)), al 20 % de volumen. Cada jugador la apaga, cambia el enlace o el volumen en *Ajustes* o tocando la nota ♪ de la cabecera (también en Menú → Música). Usa el reproductor oficial de YouTube, que se ve en grande al abrir ese panel. Las mezclas automáticas (`list=RD…`) no se pueden incrustar: de ese enlace se toma el vídeo y se repite.
@@ -131,7 +133,7 @@ js/
   youtube.js    lectura de enlaces de YouTube para la música de fondo (la reproduce ui/music.js)
   stats.js      estadísticas de la partida (las apunta el motor; ui/stats.js las enseña)
   layout.js     cómo se coloca la mesa según la pantalla (móvil en vertical, en horizontal u ordenador)
-  ui/           pantallas (con music.js: música de fondo, y priotimer.js: temporizador de la prioridad) (inicio, mazos, buscador, sala, partida) y componentes
+  ui/           pantallas (con music.js: música de fondo, priotimer.js: temporizador de la prioridad, anim.js: animaciones, stats.js: estadísticas y trigfeed.js: disparos de los rivales) (inicio, mazos, buscador, sala, partida) y componentes
 data/precons.json                          listas de los mazos precon
 tools/precons.py                           genera data/precons.json
 data/booster-sets.json                     ediciones con sobres para Sellado

@@ -804,3 +804,19 @@ test('vista previa del combate: la protección y la niebla previenen el daño', 
   assert.ok(r.fog);
   assert.deepEqual([r.att.taken, r.att.dies, r.blk[0].taken], [0, false, 0]);
 });
+
+test('hacer daño a mano: a una criatura (si es letal, muere) y a un planeswalker (pierde lealtad)', () => {
+  const st = toMain(setup());
+  const bear = give(st, 'b', 'bear');
+  ok(apply(st, 'a', { type: 'hurt', iid: bear, n: 1 }, ctx));
+  assert.equal(st.cards[bear].dmg, 1);
+  assert.equal(st.cards[bear].z, 'battlefield');
+  ok(apply(st, 'a', { type: 'hurt', iid: bear, n: 1 }, ctx));
+  assert.equal(st.cards[bear].z, 'graveyard');
+  assert.ok(st.log.some((e) => /Ana hace 1 de daño a Grizzly Bears/.test(e.m)));
+  D.pw = C('pw', 'Jace', 'Legendary Planeswalker — Jace', '+1: Draw a card.', { loyalty: '3' });
+  const jace = give(st, 'b', 'pw', 'battlefield', { ctr: { loyalty: 3 } });
+  ok(apply(st, 'a', { type: 'hurt', iid: jace, n: 2 }, ctx));
+  assert.equal(st.cards[jace].ctr.loyalty, 1);
+  no(apply(st, 'a', { type: 'hurt', iid: give(st, 'b', 'mtn'), n: 2 }, ctx), /criaturas y planeswalkers/);
+});

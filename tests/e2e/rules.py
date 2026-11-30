@@ -21,7 +21,7 @@ BASE = 'http://localhost:8080/'
 SHOTS = '/tmp/shots-rules'
 os.makedirs(SHOTS, exist_ok=True)
 # Las cartas en inglés: las pruebas buscan las cartas por su nombre oficial (las de castellano se prueban en run.py)
-NET = {'peerHost': '127.0.0.1', 'peerPort': '9000', 'peerPath': '/myapp', 'peerSecure': False, 'cardLang': 'en', 'fx': False, 'prioTimer': False}  # combate desde los menús (el visual se prueba en run.py)
+NET = {'peerHost': '127.0.0.1', 'peerPort': '9000', 'peerPath': '/myapp', 'peerSecure': False, 'cardLang': 'en', 'fx': False, 'prioTimer': False, 'anim': False}  # combate desde los menús (el visual se prueba en run.py)
 ONLY = sys.argv[1] if len(sys.argv) > 1 else '12345'
 
 DECK_RU = """Deck
