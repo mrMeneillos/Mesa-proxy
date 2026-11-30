@@ -1,5 +1,5 @@
 // Arranque de la app
-import { S, go, initEvents, render } from './ui/core.js';
+import { S, go, initEvents, render, toast } from './ui/core.js';
 import './ui/screens.js';
 import './ui/game.js';
 import './ui/precons.js';
@@ -28,8 +28,24 @@ window.addEventListener('beforeunload', (e) => {
 });
 
 // App instalable y disponible sin conexión (las cartas necesitan internet la primera vez)
+// Cuando sale una versión nueva, se aplica sola recargando la página; en mitad de una partida
+// solo se avisa, para no cortarla.
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
-  navigator.serviceWorker.register('./sw.js').catch(() => {});
+  const hadSW = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then((reg) => {
+    // Al volver a la app (el móvil la deja abierta días) se busca si hay versión nueva
+    document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && reg.update().catch(() => {}));
+  }).catch(() => {});
+  let reloading = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadSW || reloading) return;
+    if (S.room?.game) {
+      toast('Hay una versión nueva de Mesa Proxy: recarga la página al terminar la partida.');
+      return;
+    }
+    reloading = true;
+    location.reload();
+  });
 }
 
 window.__mesa = { S, render };

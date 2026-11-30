@@ -1,5 +1,5 @@
 // Service worker: la app funciona sin conexión una vez abierta; las imágenes de cartas y los fondos se guardan al verlas.
-const VERSION = 'mesa-proxy-v35';
+const VERSION = 'mesa-proxy-v36';
 const SHELL = [
   './', './index.html', './css/app.css', './manifest.webmanifest', './lib/peerjs.min.js',
   './js/main.js', './js/util.js', './js/cardinfo.js', './js/parser.js', './js/formats.js', './js/scryfall.js',
@@ -35,7 +35,8 @@ self.addEventListener('fetch', (e) => {
   // La propia app: primero la red (para recibir actualizaciones), si no hay conexión, la caché
   if (url.origin === self.location.origin) {
     e.respondWith(
-      fetch(e.request)
+      // no-cache: pregunta siempre al servidor si hay versión nueva (si no la hay, responde 304 y no se descarga nada)
+      fetch(e.request, { cache: 'no-cache' })
         .then((res) => {
           const copy = res.clone();
           caches.open(VERSION).then((c) => c.put(e.request, copy));
