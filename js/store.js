@@ -90,7 +90,7 @@ export function deckDefs(deck) {
 }
 
 // ---- Ajustes ----
-const DEFAULT_SETTINGS = { name: '', cardLang: 'es', peerHost: '', peerPort: '', peerPath: '/', peerSecure: true, turnUrl: '', turnUser: '', turnPass: '' };
+const DEFAULT_SETTINGS = { name: '', cardLang: 'es', fx: true, peerHost: '', peerPort: '', peerPath: '/', peerSecure: true, turnUrl: '', turnUser: '', turnPass: '' };
 export function settings() {
   return { ...DEFAULT_SETTINGS, ...get('settings', {}) };
 }

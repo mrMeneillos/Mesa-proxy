@@ -20,7 +20,7 @@ BASE = 'http://localhost:8080/'
 SHOTS = '/tmp/shots-rules'
 os.makedirs(SHOTS, exist_ok=True)
 # Las cartas en inglés: las pruebas buscan las cartas por su nombre oficial (las de castellano se prueban en run.py)
-NET = {'peerHost': '127.0.0.1', 'peerPort': '9000', 'peerPath': '/myapp', 'peerSecure': False, 'cardLang': 'en'}
+NET = {'peerHost': '127.0.0.1', 'peerPort': '9000', 'peerPath': '/myapp', 'peerSecure': False, 'cardLang': 'en', 'fx': False}  # combate desde los menús (el visual se prueba en run.py)
 ONLY = sys.argv[1] if len(sys.argv) > 1 else '12345'
 
 DECK_RU = """Deck
@@ -956,8 +956,10 @@ def rules_game(host, X, Y, tag):
     assert player(host, YN)['life'] == 2
 
     step(f'Limpieza: Reliquary Tower no obliga a descartarse; {YN} sí')
-    fetch(X, [('Mountain', 'A la mano')] * 3)
-    assert player(host, XN)['hand'] > 7
+    # Las que hagan falta para pasar de 7 (la mano de antes depende de la partida)
+    need = max(3, 8 - player(host, XN)['hand'])
+    fetch(X, [('Mountain', 'A la mano')] * need + [('Island', 'A la mano')] * need)
+    assert player(host, XN)['hand'] > 7, player(host, XN)['hand']
     end_turn(host, X)
     assert active_name(host) == YN
     fetch(Y, [('Forest', 'A la mano')] * 3)

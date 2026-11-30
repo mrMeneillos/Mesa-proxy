@@ -102,6 +102,11 @@ SCREENS.home = {
   },
 };
 A.restore = () => restoreHost();
+// Combate visual (brillos y flechas): un ajuste de cada jugador, en su móvil
+A.fxToggle = (on) => {
+  store.saveSettings({ ...store.settings(), fx: !!on });
+  toast(on ? 'Combate visual activado' : 'Combate visual quitado');
+};
 // Interruptor de la portada: el mismo ajuste que en Ajustes; se ofrece cambiar también los mazos guardados
 A.homeLang = async (on) => {
   const cardLang = on ? 'es' : 'en';
@@ -577,6 +582,8 @@ function roomForm(mode) {
       <p class="hint">Solo se puede lanzar lo que se puede pagar: la app gira tus tierras para pagar y apaga las cartas que no te llegan. Siempre se puede lanzar igualmente, avisando a todos.</p></div>
       <div><label class="check-l"><input type="checkbox" name="rules" ${store.get('rulesCheck') !== false ? 'checked' : ''}> Aplicar las reglas</label>
       <p class="hint">No deja hacer jugadas ilegales: lanzar sin la prioridad, elegir objetivos con antimaleficio o protección, bloqueos imposibles… Quien pierde (0 vidas, veneno, comandante, robar sin cartas) sale de la partida. Si la app lee mal una carta, siempre se puede hacer igualmente, avisando a todos.</p></div>
+      ${mode === 'solo' ? `<label class="home-lang"><span><b>Combate visual</b><small>Brillos y flechas al atacar y bloquear, como en MTG Arena. Solo cambia tu pantalla: quítalo si te da algún problema.</small></span>
+        <input type="checkbox" class="switch" data-ch="fxToggle" ${store.settings().fx !== false ? 'checked' : ''}></label>` : ''}
       <p class="hint">${mode === 'create' ? 'Al crear la sala, tu móvil hará de servidor: mantén la app abierta durante la partida.' : 'Juegas tú solo: ideal para probar manos y el mazo.'}</p>`
           : '<p class="hint">Pide el código de 6 letras al anfitrión. Funciona en la misma WiFi y por internet.</p>'
       }
@@ -644,6 +651,8 @@ SCREENS.lobby = {
         )
         .join('')}</ul>
       ${!r.offline && L.seats.length > 1 ? drawHtml(L, r) : ''}
+      <label class="home-lang"><span><b>Combate visual</b><small>Brillos y flechas al atacar y bloquear, como en MTG Arena. Solo cambia tu pantalla: quítalo si te da algún problema.</small></span>
+        <input type="checkbox" class="switch" data-ch="fxToggle" ${store.settings().fx !== false ? 'checked' : ''}></label>
       <label class="field"><span>Tu mazo</span><select data-ch="lobbyDeck">${deckOptions(myDeck)}</select><small class="hint deck-status"></small></label>
       ${r.isHost ? `<button class="btn primary block" data-a="startGame" ${r.status !== 'ready' ? 'disabled' : ''}>Empezar partida</button><p class="hint">Los mazos que no cumplen el formato muestran avisos, pero se puede jugar igualmente.</p>` : `<p class="hint pulse">Esperando a que el anfitrión empiece la partida…</p>`}
     </main>`;

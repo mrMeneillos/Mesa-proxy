@@ -685,25 +685,35 @@ with sync_playwright() as pw:
     att.locator('.phase').click()
     sheet_btn(att, 'Declarar atacantes', exact=False)
     time.sleep(0.3)
+    # Combate visual (como en MTG Arena): tocar la criatura ataca directamente
     att.locator(f'.board img[alt="{att_card}"]').first.click()
-    sheet_btn(att, 'Atacar')
-    # Acaba de llegar al campo: tiene mareo de invocación y se pregunta (se puede hacer igualmente)
+    # Acaba de llegar al campo: no brilla, tiene mareo de invocación y se pregunta (se puede hacer igualmente)
     att.wait_for_selector('#dialog.open', timeout=4000)
     assert 'mareo de invocación' in att.inner_text('#dialog'), att.inner_text('#dialog')
     shot(att, '15b-attack-sick')
     att.locator('#dialog [data-x="1"]').click()
-    time.sleep(0.3)
+    # La atacante se eleva y una flecha naranja señala al rival
+    att.wait_for_selector('.board .cd.att.lev', timeout=5000)
+    att.wait_for_selector('#fxArrows path.arr.att', state='attached', timeout=5000)
+    shot(att, '15c-attack-arrow')
     try:
         att.get_by_role('button', name='Ir a bloqueos ›').click(timeout=8000)
     except Exception:
         shot(att, 'FAIL-bloqueos'); print('BAR', att.inner_text('.g-bar'), 'DIALOG', att.locator('#dialog.open').count()); raise
-    # al defensor se le abre sola la hoja de bloqueos
-    dfn.wait_for_selector('#sheet .att-h', timeout=8000)
-    assert att_card in dfn.inner_text('#sheet')
+    # El defensor no recibe la hoja: ve arriba «Te atacan» y su criatura brilla en azul
+    dfn.wait_for_selector('.incoming .cd.att', timeout=8000)
+    assert att_card in dfn.inner_html('.incoming')
+    assert dfn.locator('#sheet.open').count() == 0
     assert 'Esperando los bloqueos' in att.inner_text('.g-bar')
+    mine = dfn.locator(f'.board .brow:not(.incoming .brow) .cd.can-blk:has(img[alt="{dfn_card}"])')
+    mine.first.wait_for(timeout=5000)
     shot(dfn, '16b-blocks')
-    dfn.locator('#sheet .tgc', has_text=dfn_card).first.click()
-    sheet_btn(dfn, 'Confirmar bloqueos')
+    # Solo hay un atacante: al tocar la suya bloquea a ese, con una flecha azul a trazos hasta confirmar
+    mine.first.click()
+    dfn.wait_for_selector('.cd.blkp', timeout=4000)
+    dfn.wait_for_selector('#fxArrows path.arr.plan', state='attached', timeout=4000)
+    shot(dfn, '16b2-block-arrow')
+    dfn.get_by_role('button', name='Confirmar bloqueos (1)').click()
     att.wait_for_function("document.querySelector('.phase em')?.textContent.includes('Daño')", timeout=8000)
     time.sleep(0.4)
     att.get_by_role('button', name='Registro').click()

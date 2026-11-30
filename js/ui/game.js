@@ -9,6 +9,7 @@ import { shownOpponent } from '../layout.js';
 import { leaveRoom } from './room.js';
 import { castEffects, activatedAbilities, triggeredAbilities, describe, matchTarget, xHint, kwName, castOptions, selfKeywords } from '../effects.js';
 import { bgById, bgUrl, bgAuthor } from '../backgrounds.js';
+import { setArrowSource } from './arrows.js';
 import { MANA, parseCost, manaCostOf, manaSources, planPayment, costText, manaOptions, potential, poolSize, convokeApply } from '../mana.js';
 import { rulesOn, fieldStatics, charsOf, sourceOf, canTarget, blockIssue, spellCost, colorsOf, landIssues, castTiming, abilityTiming, attackIssues, tapIssues } from '../rules.js';
 
@@ -98,6 +99,11 @@ function badges(c) {
 }
 
 function cardBtn(c, { a = 'cardMenu', extraCls = '', count = 0, ids = '' } = {}) {
+  const fx = a === 'cardMenu' ? fxCard(c) : null;
+  if (fx) {
+    a = fx.a || a;
+    extraCls += ` ${fx.cls}`;
+  }
   return `<div class="slot ${c.tapped ? 'tapped' : ''} ${count > 1 ? 'pile' : ''}">
     <button class="cd ${c.att ? 'att' : ''} ${c.blk ? 'blk' : ''} ${extraCls}" data-a="${a}" data-lp="cardMenu" data-i="${esc(c.iid)}" ${ids ? `data-ids="${esc(ids)}"` : ''}>
       ${cardFace(c)}${badges(c)}${count > 1 ? `<b class="cnt">×${count}</b>` : ''}
@@ -136,11 +142,12 @@ function boardHtml(pid, compact = false) {
         .join('');
     })
     .join('');
-  const empty = !cs.length ? `<p class="board-empty">${mine ? 'Tu campo de batalla está vacío. Juega una tierra desde tu mano.' : 'Campo vacío'}</p>` : '';
+  const inc = mine ? incomingHtml() : '';
+  const empty = !cs.length && !inc ? `<p class="board-empty">${mine ? 'Tu campo de batalla está vacío. Juega una tierra desde tu mano.' : 'Campo vacío'}</p>` : '';
   const front = rows.creature.length ? `<div class="brow">${rows.creature.map((c) => cardBtn(c)).join('')}</div>` : '';
   const others = rows.other.map((c) => cardBtn(c)).join('');
-  if (compact) return empty + front + (others || lands ? `<div class="brow lands">${others}${lands}</div>` : '');
-  return `${empty}${front}${others ? `<div class="brow">${others}</div>` : ''}${rows.land.length ? `<div class="brow lands">${lands}</div>` : ''}`;
+  if (compact) return inc + empty + front + (others || lands ? `<div class="brow lands">${others}${lands}</div>` : '');
+  return `${inc}${empty}${front}${others ? `<div class="brow">${others}</div>` : ''}${rows.land.length ? `<div class="brow lands">${lands}</div>` : ''}`;
 }
 
 function playersHtml(viewed = S.viewPid) {
@@ -214,7 +221,11 @@ function barHtml() {
   if (trigs.length && !v.stack.length) return `<span class="bar-msg">Esperando a que ${esc([...new Set(trigs.map((t) => pl(t.pid)?.name))].join(', '))} decida su disparo…</span>`;
   if (choices.length) return `<span class="bar-msg">Esperando a que ${esc(pl(choices[0].pid)?.name || '')} ${choices[0].kind === 'discard' ? 'se descarte' : 'elija qué leyenda se queda'}…</span>${myTurn || R().isHost ? '<button class="btn" data-a="forceChoice">Seguir</button>' : ''}`;
   // Bloqueos: el defensor decide; los demás esperan (el activo puede seguir sin esperar)
-  if (blocksPendingFor(v, v.me)) return `<button class="btn primary grow" data-a="openBlocks">Decidir bloqueos</button>`;
+  if (blocksPendingFor(v, v.me)) {
+    if (!fxOn()) return `<button class="btn primary grow" data-a="openBlocks">Decidir bloqueos</button>`;
+    const n = Object.keys(blkPlan(v).assign).length;
+    return `<button class="btn" data-a="openBlocks">Lista</button><button class="btn primary grow" data-a="fxBlkGo">${n ? `Confirmar bloqueos (${n})` : 'No bloquear'}</button>`;
+  }
   const waiting = v.combat && PHASES[v.turn.phase]?.k === 'block' ? v.combat.asked.filter((pid) => !v.combat.done.includes(pid)) : [];
   if (waiting.length) return `<span class="bar-msg">Esperando los bloqueos de ${esc(waiting.map((pid) => pl(pid)?.name).join(', '))}…</span>${myTurn || R().isHost ? '<button class="btn" data-a="forceNext">Seguir</button>' : ''}`;
   if (myTurn)
@@ -510,7 +521,14 @@ SCREENS.game = {
     if (blocksPendingFor(v, v.me) && S.blockAsked !== `${v.turn.n}` && !S.sheets.length) {
       S.blockAsked = `${v.turn.n}`;
       navigator.vibrate?.([40, 60, 40]);
-      openSheet('blocks', {});
+      if (!fxOn()) openSheet('blocks', {});
+      else {
+        toast('Te atacan: toca una criatura tuya y luego al atacante para bloquear', 'warn');
+        if (S.viewPid !== v.me) {
+          S.viewPid = v.me;
+          setTimeout(render);
+        }
+      }
     }
     keepAwake();
   },
@@ -1470,7 +1488,7 @@ A.blockOf = (ds) => blockOne(topSheet().iid, ds.i);
 
 // Hoja de bloqueos: se abre sola al defensor. Para cada atacante, eliges con qué criaturas lo bloqueas
 const blocksPendingFor = (v, pid) => v.combat && PHASES[v.turn.phase]?.k === 'block' && v.combat.asked.includes(pid) && !v.combat.done.includes(pid);
-A.openBlocks = () => openSheet('blocks', {});
+A.openBlocks = () => openSheet('blocks', { assign: fxOn() ? { ...blkPlan(V()).assign } : {} });
 SHEETS.blocks = {
   title: () => 'Te atacan: ¿bloqueas?',
   wide: true,
@@ -1517,9 +1535,8 @@ A.blkPick = (ds) => {
   if (why && strict()) toast(`${nameOf(def(v.cards[ds.b].def), v.cards[ds.b].face)} no puede: ${why}`, 'warn');
   renderSheet();
 };
-A.blkGo = async () => {
-  const sh = topSheet();
-  const assign = Object.fromEntries(Object.entries(sh.assign || {}).filter(([, a]) => a));
+A.blkGo = () => submitBlocks(Object.fromEntries(Object.entries(topSheet().assign || {}).filter(([, a]) => a)));
+async function submitBlocks(assign) {
   // Las mismas comprobaciones que hace el anfitrión: volar, alcance, amenaza, protección...
   const v = V();
   const nm = (c) => nameOf(def(c.def), c.face);
@@ -1541,7 +1558,7 @@ A.blkGo = async () => {
     force = r.force;
   }
   doClose({ type: 'blocks', assign, force });
-};
+}
 A.blkNone = () => doClose({ type: 'blocks', assign: {} });
 A.forceNext = async () => {
   if (await confirmDlg('¿Seguir sin esperar los bloqueos?', 'Úsalo si el otro jugador no responde. Sus criaturas no bloquearán.')) act({ type: 'next', force: true });
@@ -1937,6 +1954,7 @@ SHEETS.gmenu = {
       ${B('Dado de 20', 'roll', { s: 20 })}${B('Enderezar lo mío', 'untapAll')}
       ${B('Crear ficha', 'gTokensFree')}${B('Efecto a la pila', 'gAbilFree')}
       ${B('Revelar mi mano', 'revealHand')}${r.isHost ? B('Revancha', 'rematch') : ''}
+      ${B(fxOn() ? 'Quitar el combate visual' : 'Poner el combate visual', 'fxMenu')}
       ${fsOk() ? B(fsEl() ? 'Salir de pantalla completa' : touchDevice() ? 'Pantalla completa en horizontal' : 'Pantalla completa', 'fullscreen') : ''}
     </div>
     ${!fsOk() && touchDevice() && !standalone() ? '<p class="hint">Para jugar sin barras en iPhone: en Safari pulsa Compartir › «Añadir a pantalla de inicio», abre Mesa Proxy desde ese icono y gira el móvil.</p>' : ''}
@@ -1977,3 +1995,114 @@ SHEETS.log = {
       .map((e) => `<li class="k-${esc(e.k)}"><time>${new Date(e.t).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}</time>${esc(e.m)}</li>`)
       .join('')}</ol>`,
 };
+
+// ---------- combate visual (estilo MTG Arena) ----------
+// Al declarar atacantes se iluminan tus criaturas que pueden atacar; al tocarlas atacan, se elevan y una
+// flecha naranja señala a quién. Al bloquear se iluminan las tuyas: tocas una y luego al atacante, y una
+// flecha azul los une; «Confirmar bloqueos» los envía. Todo pasa en este móvil (cada jugador lo activa o
+// lo quita en la sala de espera o en el menú); el anfitrión recibe las mismas acciones que sin él.
+const fxOn = () => store.settings().fx !== false;
+const defenderOf = (c) => c.attTo?.p || V().cards[c.attTo?.c]?.ctrl;
+
+// Bloqueos marcados en la mesa y aún sin confirmar (se olvidan al cambiar de turno)
+function blkPlan(v) {
+  const key = `${v.gid}:${v.turn.n}`;
+  if (S.blkPlan?.key !== key) S.blkPlan = { key, assign: {}, sel: null };
+  for (const [b, at] of Object.entries(S.blkPlan.assign)) if (!v.cards[b] || v.cards[b].z !== 'battlefield' || !v.cards[at]?.att) delete S.blkPlan.assign[b];
+  return S.blkPlan;
+}
+
+// Qué hace el toque en una carta de la mesa y cómo se ve. null: lo de siempre (su menú)
+function fxCard(c) {
+  if (!fxOn() || c.z !== 'battlefield') return null;
+  const v = V();
+  const d = c.def && def(c.def);
+  const cre = !!d && !c.down && isCreature(d, c.face);
+  const mine = c.ctrl === v.me;
+  if (blocksPendingFor(v, v.me)) {
+    const P = blkPlan(v);
+    if (mine && cre && !c.tapped) return { a: 'fxBlk', cls: P.assign[c.iid] ? 'lev blkp' : P.sel === c.iid ? 'lev sel' : 'can-blk' };
+    if (c.att && defenderOf(c) === v.me) return { a: 'fxBlkAt', cls: `lev ${P.sel ? 'tgt' : ''}` };
+  }
+  if (mine && cre && v.turn.active === v.me && PHASES[v.turn.phase].k === 'attack') {
+    if (c.att) return { a: 'fxAtt', cls: 'lev' };
+    // Sin brillo también se puede tocar: sale el aviso de siempre y se puede atacar igualmente
+    return { a: 'fxAtt', cls: !attackIssues(v, v.me, c, def, 'attack', statics()).length ? 'can-att' : '' };
+  }
+  return c.att || c.blk ? { cls: 'lev' } : null;
+}
+
+// Encima de tu campo: las criaturas que te atacan (en el móvil no se ve a la vez el campo del rival)
+function incomingHtml() {
+  const v = V();
+  if (!fxOn()) return '';
+  const opp = S.layout === 'split' ? shownOpponent(v.players, v.me, S.viewPid) : null;
+  const atts = attackersOn(v.me).filter((c) => c.ctrl !== opp);
+  if (!atts.length) return '';
+  return `<div class="incoming"><span class="inc-h">Te atacan</span><div class="brow">${atts.map((c) => cardBtn(c)).join('')}</div></div>`;
+}
+
+A.fxAtt = (ds) => A.gAttack({ i: ds.i });
+A.fxBlk = (ds) => {
+  const v = V();
+  const P = blkPlan(v);
+  const iid = ds.i;
+  if (P.assign[iid]) delete P.assign[iid];
+  else if (P.sel === iid) P.sel = null;
+  else {
+    const atts = attackersOn(v.me);
+    if (atts.length === 1) return fxAssign(iid, atts[0].iid);
+    P.sel = iid;
+    if (!S.fxHint) {
+      S.fxHint = 1;
+      toast('Ahora toca la criatura a la que bloquea');
+    }
+  }
+  render();
+};
+A.fxBlkAt = (ds, el) => {
+  const P = blkPlan(V());
+  if (!P.sel) return A.cardMenu(ds, el);
+  fxAssign(P.sel, ds.i);
+};
+function fxAssign(b, at) {
+  const v = V();
+  const P = blkPlan(v);
+  P.assign[b] = at;
+  P.sel = null;
+  navigator.vibrate?.(15);
+  // Si no puede bloquearla se dice ya; al confirmar se puede hacer igualmente
+  const why = blockIssue(v, v.cards[at], v.cards[b], def, statics());
+  if (why && strict()) toast(`${nameOf(def(v.cards[b].def), v.cards[b].face)} no puede: ${why}`, 'warn');
+  render();
+}
+A.fxBlkGo = () => submitBlocks({ ...blkPlan(V()).assign });
+A.fxMenu = () => {
+  const on = !fxOn();
+  store.saveSettings({ ...store.settings(), fx: on });
+  closeSheet(true);
+  toast(on ? 'Combate visual activado' : 'Combate visual quitado');
+  render();
+};
+
+// Las flechas: atacante → jugador o planeswalker (naranja), bloqueador → atacante (azul; a trazos si
+// aún no está confirmado). Solo se dibujan las que tienen los dos extremos a la vista.
+setArrowSource(() => {
+  const v = V();
+  if (S.screen !== 'game' || !v || !fxOn()) return [];
+  const game = document.querySelector('#app .game');
+  if (!game) return [];
+  const el = (iid) => (iid ? game.querySelector(`.board .cd[data-i="${CSS.escape(iid)}"]`) : null);
+  const chip = (pid) => (pid ? game.querySelector(`.pchip[data-id="${CSS.escape(pid)}"]`) : null);
+  const out = [];
+  for (const c of Object.values(v.cards)) {
+    if (c.z !== 'battlefield') continue;
+    if (c.att && c.attTo) {
+      const to = c.attTo.c ? el(c.attTo.c) || chip(v.cards[c.attTo.c]?.ctrl) : chip(c.attTo.p);
+      out.push({ kind: 'att', key: `${c.iid}>${c.attTo.c || c.attTo.p}`, from: el(c.iid), to });
+    }
+    if (c.blk && c.blkOf) out.push({ kind: 'blk', key: `${c.iid}>${c.blkOf}`, from: el(c.iid), to: el(c.blkOf) });
+  }
+  if (blocksPendingFor(v, v.me)) for (const [b, at] of Object.entries(blkPlan(v).assign)) out.push({ kind: 'plan', key: `${b}>${at}`, from: el(b), to: el(at) });
+  return out;
+});

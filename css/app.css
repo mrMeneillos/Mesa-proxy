@@ -611,3 +611,30 @@ body[data-layout='wide'][data-screen='game'] #toasts { top: auto; bottom: calc(1
   .menu-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .tile { min-height: 72px; padding: 10px 12px; }
 }
+
+/* Combate visual (estilo MTG Arena): brillos, cartas que se elevan y flechas */
+.cd { transition: transform 0.15s, translate 0.2s, scale 0.2s; }
+.cd.lev { translate: 0 -7px; scale: 1.05; z-index: 3; }
+.cd.lev > img { box-shadow: 0 14px 18px rgba(0, 0, 0, 0.65); }
+.cd.can-att > img { animation: glow-att 1.6s ease-in-out infinite; }
+.cd.can-blk > img { animation: glow-blk 1.6s ease-in-out infinite; }
+.cd.tgt > img { animation: glow-att 1.2s ease-in-out infinite; }
+.cd.sel > img { outline: 3px solid #4fb0ff; outline-offset: 1px; box-shadow: 0 0 16px 6px rgba(79, 176, 255, 0.85); }
+.cd.blkp > img { outline: 3px dashed #4fb0ff; outline-offset: 1px; }
+@keyframes glow-att { 0%, 100% { box-shadow: 0 0 6px 2px rgba(255, 138, 42, 0.5); } 50% { box-shadow: 0 0 16px 6px rgba(255, 138, 42, 0.95); } }
+@keyframes glow-blk { 0%, 100% { box-shadow: 0 0 6px 2px rgba(79, 176, 255, 0.45); } 50% { box-shadow: 0 0 16px 6px rgba(79, 176, 255, 0.9); } }
+.incoming { display: flex; flex-direction: column; gap: 6px; padding: 6px 6px 12px; border-radius: 12px; background: rgba(236, 90, 67, 0.12); border: 1px solid rgba(236, 90, 67, 0.45); }
+.inc-h { font-size: 13px; font-weight: 800; color: var(--red); }
+#fxArrows { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 20; pointer-events: none; overflow: visible; }
+#fxArrows .arr { fill: none; stroke-width: 5; stroke-linecap: round; filter: drop-shadow(0 0 3px rgba(0, 0, 0, 0.7)); }
+#fxArrows .arr.att { stroke: #ff8a2a; }
+#fxArrows .arr.blk, #fxArrows .arr.plan { stroke: #4fb0ff; }
+#fxArrows .arr.plan { stroke-dasharray: 10 7; }
+#fxArrows .ah-att { fill: #ff8a2a; }
+#fxArrows .ah-blk, #fxArrows .ah-plan { fill: #4fb0ff; }
+#fxArrows .arr.new:not(.plan) { stroke-dasharray: calc(var(--len) * 1px); animation: arr-in 0.35s ease-out; }
+@keyframes arr-in { from { stroke-dashoffset: calc(var(--len) * 1px); } to { stroke-dashoffset: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .cd.can-att > img, .cd.can-blk > img, .cd.tgt > img, #fxArrows .arr.new:not(.plan) { animation: none; }
+  .cd.lev { translate: none; scale: none; }
+}

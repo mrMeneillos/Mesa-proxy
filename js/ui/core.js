@@ -2,6 +2,7 @@
 import { esc } from '../util.js';
 import { symbolUrl, shownText } from '../cardinfo.js';
 import { layoutFor } from '../layout.js';
+import { refreshArrows } from './arrows.js';
 
 export const S = {
   screen: 'home',
@@ -68,6 +69,7 @@ export function render(opts = {}) {
   document.body.dataset.screen = S.screen;
   scr.after?.();
   renderSheet(opts);
+  refreshArrows();
 }
 
 export function renderSheet(opts = {}) {

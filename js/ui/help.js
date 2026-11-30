@@ -39,8 +39,9 @@ const SECTIONS = [
     'combat',
     'Combate',
     [
-      'En tu turno, ve a «Declarar atacantes», toca cada criatura y «Atacar». Después, «Ir a bloqueos ›».',
-      'Al defensor se le abre la hoja de bloqueos: toca qué criatura bloquea a cuál y «Confirmar bloqueos», o «No bloquear».',
+      'En tu turno, ve a «Declarar atacantes»: tus criaturas que pueden atacar brillan en naranja. Tócalas para atacar (se elevan y una flecha señala a quién); tócalas otra vez para retirarlas. Después, «Ir a bloqueos ›».',
+      'Al defensor le salen arriba las criaturas que le atacan y sus posibles bloqueadoras brillan en azul: toca una tuya y luego al atacante (una flecha los une) y «Confirmar bloqueos», o «No bloquear». «Lista» abre los bloqueos en una lista.',
+      'Ese «combate visual» se puede quitar en la sala de espera o en el menú de la partida; sin él, se ataca desde el menú de cada carta y los bloqueos se deciden en una lista.',
       'El daño se reparte solo (dañar primero, arrollar, toque mortal, vínculo vital, infectar…).',
     ],
   ],
