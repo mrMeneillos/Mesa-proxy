@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseCost, planPayment, manaSources, manaOptions, emptyPool, costText } from '../js/mana.js';
+import { parseCost, planPayment, manaSources, manaOptions, emptyPool, costText, commanderIdentity } from '../js/mana.js';
 import { activatedAbilities } from '../js/effects.js';
 import { createGame, apply, phaseIndex } from '../js/engine.js';
 
@@ -21,6 +21,9 @@ const D = {
   path: C('path', 'Path of Ancestry', 'Land', "Path of Ancestry enters tapped.\n{T}: Add one mana of any color in your commander's color identity. When that mana is spent to cast a creature spell that shares a creature type with your commander, scry 1."),
   orchard: C('orchard', 'Exotic Orchard', 'Land', '{T}: Add one mana of any color that a land an opponent controls could produce.'),
   talis: C('talis', 'Talisman of Impulse', 'Artifact', '{T}: Add {C}.\n{T}: Add {R} or {G}. Talisman of Impulse deals 1 damage to you.', '{2}'),
+  tower: C('tower', 'Command Tower', 'Land', "{T}: Add one mana of any color in your commander's color identity."),
+  krenko: C('krenko', 'Krenko, Mob Boss', 'Legendary Creature — Goblin Warrior', '', '{2}{R}{R}', { power: '3', toughness: '3', ci: ['R'] }),
+  gruul: C('gruul', 'Gruul Commander', 'Legendary Creature — Ogre', '', '{R}{G}', { power: '3', toughness: '3', ci: ['R', 'G'] }),
   bears: C('bears', 'Grizzly Bears', 'Creature — Bear', '', '{1}{G}', { power: '2', toughness: '2' }),
   gg: C('gg', 'Leatherback Baloth', 'Creature — Beast', '', '{G}{G}{G}', { power: '4', toughness: '5' }),
 };
@@ -185,4 +188,31 @@ test('motor: City of Brass hace 1 de daño al girarse (al pagar o a mano), no al
   ok(apply(st, 'a', { type: 'activate', iid: city, idx: 0, opt: 3 }, ctx));
   for (let k = 0; k < 6 && st.stack.length; k++) ok(apply(st, st.turn.prio, { type: 'pass' }, ctx));
   assert.equal(A.life, 18);
+});
+
+test('maná de la identidad de tu comandante: solo sus colores (sin comandante, todos)', () => {
+  const t = "one mana of any color in your commander's color identity";
+  assert.deepEqual(manaOptions(t), [['W'], ['U'], ['B'], ['R'], ['G']]);
+  assert.deepEqual(manaOptions(t, ['R', 'G']), [['R'], ['G']]);
+  assert.deepEqual(manaOptions('one mana of any color', ['R']), [['W'], ['U'], ['B'], ['R'], ['G']]); // City of Brass: cualquiera
+  const S = { cards: { k: { iid: 'k', def: 'gruul', owner: 'p', cmd: true, z: 'command' }, x: { iid: 'x', def: 'krenko', owner: 'q', cmd: true } } };
+  assert.deepEqual(commanderIdentity(S, 'p', get), ['R', 'G']);
+  assert.equal(commanderIdentity(S, 'z', get), null);
+  const src = manaSources([{ iid: 't', def: 'tower', z: 'battlefield', ctrl: 'p' }], get, 'p', null, ['R', 'G']);
+  assert.deepEqual(src[0].opts.map((o) => o.bundle), [['R'], ['G']]);
+});
+
+test('motor: Command Tower da a elegir los colores del comandante; Path of Ancestry da maná y recuerda su adivinar', () => {
+  const st = setup();
+  const A = st.players[0];
+  give(st, 'a', 'gruul', 'command', { cmd: true });
+  const tower = give(st, 'a', 'tower', 'battlefield');
+  ok(apply(st, 'a', { type: 'activate', iid: tower, idx: 0, opt: 1 }, ctx)); // [R, G] -> G
+  assert.equal(A.pool.G, 1);
+  assert.equal(A.pool.W, 0);
+  const path = give(st, 'a', 'path', 'battlefield');
+  ok(apply(st, 'a', { type: 'activate', iid: path, idx: 0, opt: 0 }, ctx)); // R
+  assert.equal(A.pool.R, 1);
+  assert.ok(!st.pendingFx, 'no adivina al momento');
+  assert.ok(st.log.some((e) => /Path of Ancestry: si ese maná se gasta/.test(e.m)));
 });

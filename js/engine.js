@@ -3,9 +3,9 @@
 // jugador y aplica las reglas que entiende (rules.js). Con «Aplicar las reglas» desactivado, solo avisa.
 
 import { shuffle as shuf, clampInt } from './util.js';
-import { typeOf, nameOf, isPermanentType, loyaltyOf, isLand, isCreature } from './cardinfo.js';
+import { typeOf, nameOf, isPermanentType, loyaltyOf, isLand, isCreature, creatureNow, typeNow, crewOf } from './cardinfo.js';
 import { castEffects, activatedAbilities, triggeredAbilities, entersWith, describe, normText, kwName } from './effects.js';
-import { emptyPool, parseCost, manaCostOf, manaSources, planPayment, allocate, costText, manaOptions, convokeApply, MANA, manaPain } from './mana.js';
+import { emptyPool, parseCost, manaCostOf, manaSources, planPayment, allocate, costText, manaOptions, convokeApply, MANA, manaPain, commanderIdentity } from './mana.js';
 import { rulesOn, fieldCards, fieldStatics, charsOf, sourceOf, canTarget, quality, qualityName, blockIssue, legendDupes, maxHand, spellCost, colorsOf, landIssues, castTiming, abilityTiming, attackIssues, tapIssues } from './rules.js';
 
 export const PHASES = [
@@ -198,6 +198,7 @@ function resetPerm(c) {
   delete c.attach;
   delete c.attachP;
   delete c.kicked;
+  delete c.crew;
 }
 
 // Mueve una carta a una zona. Devuelve la carta o null si era una ficha y deja de existir.
@@ -206,10 +207,26 @@ function moveTo(st, c, to, ctx, { pos = 'top', ctrl, down = false, x = 0 } = {})
   // Sale del campo: puede activar disparos («when ~ dies», «whenever another creature dies»...)
   if (from === 'battlefield' && to !== 'battlefield' && ctx) {
     const d = ctx.getDef(c.def);
-    raise(st, { type: 'leave', to, card: { ...c }, creature: !c.down && isCreature(d, c.face), typeLine: c.down ? '' : typeOf(d, c.face) }, ctx);
+    raise(st, { type: 'leave', to, card: { ...c }, creature: !c.down && creatureNow(d, c), typeLine: c.down ? '' : typeNow(d, c) }, ctx);
   }
   detach(st, c);
-  if (from === 'battlefield' && to !== 'battlefield') resetPerm(c);
+  if (from === 'exile' && to !== 'exile') {
+    delete c.exBy;
+    delete c.exAt;
+    delete c.exWas;
+  }
+  if (from === 'battlefield' && to !== 'battlefield') {
+    const held = Object.values(st.cards).filter((x) => x.exBy === c.iid && x.z === 'exile');
+    if (held.length && ctx) {
+      log(st, `${nameFor(st, c, ctx)} sale del campo: tenía exiliada${held.length > 1 ? 's' : ''} ${held.map((x) => nameFor(st, x, ctx)).join(', ')}. Si su texto dice que vuelve${held.length > 1 ? 'n' : ''}, tócala${held.length > 1 ? 's' : ''} en el exilio y «Devolver al campo».`, { k: 'warn' });
+    }
+    for (const x of held) {
+      delete x.exBy;
+      delete x.exAt;
+      x.exWas = c.iid; // para ofrecer devolverla aunque ya no esté enlazada
+    }
+    resetPerm(c);
+  }
   if (from === 'stack' && to !== 'battlefield') c.down = false;
   if (c.tok && to !== 'battlefield' && to !== 'stack') {
     delete st.cards[c.iid];
@@ -249,7 +266,7 @@ function moveTo(st, c, to, ctx, { pos = 'top', ctrl, down = false, x = 0 } = {})
         c.etbT = st.turn?.n ?? 0; // entró girada este turno: no da maná hasta enderezarse en su paso
       }
     }
-    raise(st, { type: 'enter', card: c, typeLine: c.down ? '' : typeOf(d, c.face) }, ctx);
+    raise(st, { type: 'enter', card: c, typeLine: c.down ? '' : typeNow(d, c) }, ctx);
   }
   return c;
 }
@@ -307,14 +324,14 @@ const defenderOf = (st, c) => (c.attTo?.p ? c.attTo.p : c.attTo?.c ? st.cards[c.
 const powerOf = (st, c, ctx) => Math.max(0, charsOf(st, c, ctx.getDef).pn);
 const toughOf = (st, c, ctx) => charsOf(st, c, ctx.getDef).tn;
 const untappedCreatures = (st, pid, ctx) =>
-  st.zones[pid].battlefield.map((i) => st.cards[i]).filter((c) => !c.tapped && !c.down && isCreature(ctx.getDef(c.def), c.face));
+  st.zones[pid].battlefield.map((i) => st.cards[i]).filter((c) => !c.tapped && !c.down && creatureNow(ctx.getDef(c.def), c));
 
 // A quién ataca: el jugador o el planeswalker/batalla pedido, o el primer rival
 function attackTarget(st, P, to, ctx) {
   if (to?.p && to.p !== P.id && player(st, to.p) && !player(st, to.p).out) return { p: to.p };
   if (to?.c) {
     const t = st.cards[to.c];
-    if (t && t.z === 'battlefield' && t.ctrl !== P.id && /\b(Planeswalker|Battle)\b/.test(typeOf(ctx.getDef(t.def), t.face))) return { c: to.c };
+    if (t && t.z === 'battlefield' && t.ctrl !== P.id && /\b(Planeswalker|Battle)\b/.test(typeNow(ctx.getDef(t.def), t))) return { c: to.c };
   }
   const o = others(st, P.id)[0];
   return o ? { p: o.id } : null;
@@ -416,7 +433,7 @@ function dealDamage(st, src, to, n, ctx, { combat = false, ctrl = src?.ctrl, not
   const infect = sq.kw.has('infect');
   if (tc) {
     const d = ctx.getDef(tc.def);
-    const cr = isCreature(d, tc.face) && !tc.down;
+    const cr = creatureNow(d, tc) && !tc.down;
     if (cr && (infect || sq.kw.has('wither'))) tc.ctr['-1/-1'] = (tc.ctr['-1/-1'] || 0) + n;
     else damageCard(st, tc, n, ctx);
     if (cr && sq.kw.has('deathtouch')) tc.dtouch = true;
@@ -561,14 +578,14 @@ function resolveTop(st, ctx) {
     if (c) {
       const nm = nameFor(st, c, ctx);
       const d = ctx.getDef(c.def);
-      if (isPermanentType(typeOf(d, c.face))) {
+      if (isPermanentType(typeNow(d, c))) {
         // Aura: entra anexada a lo que eligió; si ya no es legal, va al cementerio
         const aura = it.fx?.find((e) => e.t === 'attach');
         let host = null;
         if (aura?.ref) {
           const ref = aura.ref;
           const there = ref.p ? player(st, ref.p) && !player(st, ref.p).out : st.cards[ref.c]?.z === 'battlefield';
-          const r = there && !it.forced ? canTarget(st, { ctrl: it.ctrl, colors: colorsOf(d), typeLine: typeOf(d, c.face) }, ref, ctx.getDef) : { ok: there };
+          const r = there && !it.forced ? canTarget(st, { ctrl: it.ctrl, colors: colorsOf(d), typeLine: typeNow(d, c) }, ref, ctx.getDef) : { ok: there };
           if (!there || (!r.ok && rulesOn(st.settings))) {
             spellAway(st, it, 'graveyard', ctx);
             log(st, `${nm} no se resuelve: ${refName(st, ref, ctx)} ${there ? r.why : 'ya no está'}. Va al cementerio.`, { k: 'stack' });
@@ -679,7 +696,7 @@ function permsFor(st, all, P, src, ctx) {
       if (all.other && src && c.iid === src.iid) continue;
       if (all.ctrl === 'you' && c.ctrl !== P.id) continue;
       if (all.ctrl === 'opp' && c.ctrl === P.id) continue;
-      const t = typeOf(ctx.getDef(c.def), c.face);
+      const t = typeNow(ctx.getDef(c.def), c);
       if (all.not?.some((n) => new RegExp(`\\b${n}\\b`, 'i').test(t))) continue;
       if (all.types.some((ty) => ty === 'permanent' || new RegExp(`\\b${ty}\\b`, 'i').test(t))) out.push(c);
     }
@@ -688,8 +705,14 @@ function permsFor(st, all, P, src, ctx) {
 
 function damageCard(st, c, n, ctx) {
   const d = ctx.getDef(c.def);
-  if (isCreature(d, c.face)) c.dmg = (c.dmg || 0) + n;
-  else if (/\bPlaneswalker\b/.test(typeOf(d, c.face))) c.ctr.loyalty = Math.max(0, (c.ctr.loyalty || 0) - n);
+  if (creatureNow(d, c)) c.dmg = (c.dmg || 0) + n;
+  else if (/\bPlaneswalker\b/.test(typeNow(d, c))) c.ctr.loyalty = Math.max(0, (c.ctr.loyalty || 0) - n);
+}
+
+// Cartas exiliadas «con» un permanente: se enlazan para verlas junto a él y devolverlas
+function linkExile(st, c, src) {
+  c.exBy = src.iid;
+  c.exAt = st.nid++;
 }
 
 function destroyCard(st, c, ctx, how = 'destroy') {
@@ -719,16 +742,16 @@ function stateChecks(st, ctx) {
           if (!c.ctr[k]) delete c.ctr[k];
         }
       }
-      if (isCreature(d, c.face) && !c.down) {
+      if (creatureNow(d, c) && !c.down) {
         const ch = charsOf(st, c, ctx.getDef, sts);
         const t = parseInt(ch.t, 10);
         if (Number.isFinite(t) && (t <= 0 || (c.dmg && (c.dmg >= t || c.dtouch) && !ch.kw.has('indestructible')))) dead.push([c, `muere (${t <= 0 ? 'resistencia 0' : 'daño letal'})`]);
-      } else if (/\bPlaneswalker\b/.test(typeOf(d, c.face)) && c.ctr.loyalty === 0) dead.push([c, 'se queda sin lealtad y va al cementerio']);
+      } else if (/\bPlaneswalker\b/.test(typeNow(d, c)) && c.ctr.loyalty === 0) dead.push([c, 'se queda sin lealtad y va al cementerio']);
       if (c.attach && !c.down) {
         const host = st.cards[c.attach];
-        const aura = /\bAura\b/.test(typeOf(d, c.face));
+        const aura = /\bAura\b/.test(typeNow(d, c));
         let why = !host || host.z !== 'battlefield' ? 'ya no está anexada a nada' : '';
-        if (!why && !aura && !isCreature(ctx.getDef(host.def), host.face)) why = `${nameFor(st, host, ctx)} ya no es una criatura`;
+        if (!why && !aura && !creatureNow(ctx.getDef(host.def), host)) why = `${nameFor(st, host, ctx)} ya no es una criatura`;
         if (!why) {
           const pr = charsOf(st, host, ctx.getDef, sts).prot.find((q) => quality(q, sourceOf(st, c, ctx.getDef, c.ctrl, sts)));
           if (pr) why = `${nameFor(st, host, ctx)} tiene protección contra ${qualityName(pr)}`;
@@ -1060,7 +1083,7 @@ function payMana(st, P, costStr, { x = 0, extra = 0, reduce = 0, skip = null, co
   }
   if (!cost.total && !conv.length) return { ok: true, txt: extra || reduce ? `paga {0}` : '' };
   const field = st.zones[P.id].battlefield.map((i) => st.cards[i]);
-  const plan = planPayment(P.pool, manaSources(field, ctx.getDef, P.id, [...[].concat(skip || []), ...conv.map((c) => c.iid)]), cost);
+  const plan = planPayment(P.pool, manaSources(field, ctx.getDef, P.id, [...[].concat(skip || []), ...conv.map((c) => c.iid)], commanderIdentity(st, P.id, ctx.getDef)), cost);
   if (!plan.ok) return { ok: false, missing: costText(plan.missing) };
   const names = [];
   const pains = [];
@@ -1089,8 +1112,8 @@ function payMana(st, P, costStr, { x = 0, extra = 0, reduce = 0, skip = null, co
 }
 
 // Añade maná a la reserva: opt elige entre «{R} or {G}», «cualquier color»...
-function addMana(st, P, manaText, opt) {
-  const opts = manaOptions(manaText);
+function addMana(st, P, manaText, opt, ctx) {
+  const opts = manaOptions(manaText, ctx ? commanderIdentity(st, P.id, ctx.getDef) : null);
   if (!opts.length) return '';
   const bundle = opts[clampInt(opt, 0, 0, opts.length - 1)];
   P.pool ||= emptyPool();
@@ -1181,6 +1204,8 @@ function applyFx(st, it, ctx, from = 0) {
         const verb = { destroy: 'destruye', exile: 'exilia', bounce: 'devuelve a la mano' }[e.t];
         const cs = e.all ? permsFor(st, e.all, P, srcCard, ctx) : [tg];
         const names = cs.map((c) => destroyCard(st, c, ctx, e.t)).filter(Boolean);
+        // «Exiliada con» el permanente que lo hace (Duplicant, Banisher Priest...): queda enlazada a él
+        if (e.t === 'exile' && it.kind !== 'spell' && srcCard?.z === 'battlefield') for (const c of cs) if (c.z === 'exile') linkExile(st, c, srcCard);
         say(names.length ? `${verb} ${names.length > 4 ? names.length + ' permanentes' : names.join(', ')}` : `no ${verb} nada`);
         break;
       }
@@ -1233,6 +1258,16 @@ function applyFx(st, it, ctx, from = 0) {
         say(`${e.t === 'tap' ? 'gira' : 'endereza'} ${cs.length === 1 ? nameFor(st, cs[0], ctx) : cs.length + ' permanentes'}`);
         break;
       }
+      // Tripular: el vehículo es una criatura artefacto hasta el final del turno (junto a quien lo tripula)
+      case 'crew': {
+        if (srcCard?.z !== 'battlefield') {
+          warn('el vehículo ya no está en el campo.');
+          break;
+        }
+        srcCard.crew = { by: (e.by || []).filter((i) => st.cards[i]?.z === 'battlefield'), n: st.turn.n };
+        say(`${nameFor(st, srcCard, ctx)} está tripulado: es una criatura hasta el final del turno`);
+        break;
+      }
       case 'pump':
       case 'grant': {
         const val = (v) => (v.endsWith('x') ? (v[0] === '-' ? -e.x : e.x) : parseInt(v, 10) || 0);
@@ -1276,7 +1311,7 @@ function applyFx(st, it, ctx, from = 0) {
           warn('el equipo ya no está en el campo.');
           break;
         }
-        if (!isCreature(ctx.getDef(tg.def), tg.face) || (tg.ctrl !== P.id && rulesOn(st.settings))) {
+        if (!creatureNow(ctx.getDef(tg.def), tg) || (tg.ctrl !== P.id && rulesOn(st.settings))) {
           warn(`no puede equipar a ${nameFor(st, tg, ctx)} (tiene que ser una criatura tuya).`);
           break;
         }
@@ -1285,8 +1320,8 @@ function applyFx(st, it, ctx, from = 0) {
         break;
       }
       case 'mana': {
-        const got = addMana(st, P, e.mana, 0);
-        if (got) say(`añade ${got} a la reserva de ${P.name}${manaOptions(e.mana).length > 1 ? ' (si querías otro color, cámbialo en tu reserva)' : ''}`);
+        const got = addMana(st, P, e.mana, 0, ctx);
+        if (got) say(`añade ${got} a la reserva de ${P.name}${manaOptions(e.mana, commanderIdentity(st, P.id, ctx.getDef)).length > 1 ? ' (si querías otro color, cámbialo en tu reserva)' : ''}`);
         break;
       }
       case 'mill':
@@ -1339,6 +1374,7 @@ function newTurn(st, ctx) {
       delete c.pump;
       delete c.gain;
       delete c.dtouch;
+      delete c.crew; // la tripulación dura hasta el final del turno
     }
   st.fog = null;
   st.shields = [];
@@ -1558,7 +1594,7 @@ const ACTIONS = {
     if (!c) return err(e);
     if (!['hand', 'command', 'graveyard', 'exile', 'library'].includes(c.z)) return err('No se puede lanzar desde ahí');
     const d = ctx.getDef(c.def);
-    const t = typeOf(d, c.face);
+    const t = typeNow(d, c);
     if (isLand(d, c.face) && !/\b(Creature|Artifact|Enchantment|Instant|Sorcery|Planeswalker|Battle)\b/.test(t))
       return err('Las tierras no se lanzan: usa «Jugar tierra»');
     const from = c.z;
@@ -1585,7 +1621,7 @@ const ACTIONS = {
       const gy = st.zones[P.id].graveyard;
       const delve = sc.opts.delve && Array.isArray(a.delve) ? [...new Set(a.delve)].filter((i) => i !== c.iid && gy.includes(i)).slice(0, 40) : [];
       const nDelve = Math.min(delve.length, parseCost(sc.str + wardMana, clampInt(a.x, 0, 0, 99), sc.extra, sc.reduce).generic);
-      const conv = sc.opts.convoke && Array.isArray(a.convoke) ? [...new Set(a.convoke)].map((i) => st.cards[i]).filter((x) => x && x.z === 'battlefield' && x.ctrl === P.id && !x.tapped && !x.down && isCreature(ctx.getDef(x.def), x.face)) : [];
+      const conv = sc.opts.convoke && Array.isArray(a.convoke) ? [...new Set(a.convoke)].map((i) => st.cards[i]).filter((x) => x && x.z === 'battlefield' && x.ctrl === P.id && !x.tapped && !x.down && creatureNow(ctx.getDef(x.def), x)) : [];
       const pay = payMana(st, P, sc.str + wardMana, { x: a.x, extra: sc.extra, reduce: sc.reduce + nDelve, convoke: conv }, ctx);
       if (!pay.ok) return err(`No tienes maná suficiente para ${nm0}: te falta ${pay.missing}${wardMana ? ` (contando la guarda de ${wards.filter((w) => w.mana).map((w) => w.name).join(', ')})` : ''}`);
       const gone = delve.slice(0, nDelve).map((i) => (moveTo(st, st.cards[i], 'exile', ctx), nameFor(st, st.cards[i], ctx)));
@@ -1606,7 +1642,7 @@ const ACTIONS = {
     if (sc.kicked) it.kicked = true;
     if (a.force && problems.length) it.forced = true;
     st.stack.push(it);
-    raise(st, { type: 'cast', pid: P.id, card: c, typeLine: typeOf(d, c.face) }, ctx);
+    raise(st, { type: 'cast', pid: P.id, card: c, typeLine: typeNow(d, c) }, ctx);
     let extra = '';
     if (from === 'command' && c.cmd && owner) {
       owner.cmdTax[c.iid] = (owner.cmdTax[c.iid] || 0) + 1;
@@ -1684,9 +1720,13 @@ const ACTIONS = {
     const costTxt = paid.length ? ` (${paid.join(', ')})` : '';
     if (ab.mana) {
       // Habilidad de maná: no usa la pila; el maná va a la reserva
-      const got = manaOn(st) ? addMana(st, P, ab.fx.find((x) => x.t === 'mana').mana, a.opt) : '';
+      const got = manaOn(st) ? addMana(st, P, ab.fx.find((x) => x.t === 'mana').mana, a.opt, ctx) : '';
       log(st, `${P.name} activa ${nm}${costTxt}: ${got ? `añade ${got}` : ab.fx.filter((x) => x.t === 'mana').map((x) => describe(x)).join(', ')}.`, { by: P.id });
-      if (ab.side) {
+      // «Cuando ese maná se gaste en…» (Path of Ancestry): depende de en qué se gaste, se recuerda y se hace a mano
+      const later = ab.side && ab.rest.find((r) => /when(?:ever)? that mana is spent/i.test(r));
+      if (later) log(st, `${nm}: si ese maná se gasta como dice la carta, hazlo a mano: «${later.replace(/~/g, nm)}»`, { by: P.id });
+      // Lo demás que haga (tierras de dolor y talismanes: daño) se aplica al momento
+      else if (ab.side) {
         const sideFx = bindFx(st, { fx: ab.fx.filter((x) => x.t !== 'mana'), rest: ab.rest }, {}, ctx);
         applyFx(st, { ctrl: P.id, src: c.iid, srcName: nm, fx: sideFx.fx, rest: sideFx.rest }, ctx);
       }
@@ -1795,6 +1835,7 @@ const ACTIONS = {
   next(st, P, a, ctx) {
     const e = canDriveTurn(st, P, ctx);
     if (e) return err(e);
+    autoKeep(st, P, ctx);
     if (blocksPending(st, ctx)) {
       if (!a.force) return err(`Esperando a que ${pendingNames(st, ctx)} decida los bloqueos`);
       log(st, `${P.name} sigue sin esperar los bloqueos de ${pendingNames(st, ctx)}.`, { k: 'warn', by: P.id });
@@ -1814,6 +1855,7 @@ const ACTIONS = {
   phase(st, P, a, ctx) {
     const e = canDriveTurn(st, P, ctx);
     if (e) return err(e);
+    autoKeep(st, P, ctx);
     const target = clampInt(a.to, -1, 0, PHASES.length - 1);
     if (target <= st.turn.phase) return err('Solo puedes avanzar a una fase posterior');
     const n = st.turn.n;
@@ -1833,6 +1875,7 @@ const ACTIONS = {
   endTurn(st, P, a, ctx) {
     const e = canDriveTurn(st, P, ctx);
     if (e) return err(e);
+    autoKeep(st, P, ctx);
     const n = st.turn.n;
     if (blocksPending(st, ctx)) return err(`Esperando a que ${pendingNames(st, ctx)} decida los bloqueos`);
     if (trigPending(st, ctx).length) return err('Antes hay que decidir los disparos pendientes');
@@ -1851,6 +1894,67 @@ const ACTIONS = {
     const keep = rulesOn(st.settings) ? st.zones[P.id].battlefield.filter((i) => enteredTapped(st, st.cards[i], ctx)) : [];
     for (const iid of st.zones[P.id].battlefield) if (!keep.includes(iid)) st.cards[iid].tapped = false;
     log(st, `${P.name} endereza todos sus permanentes${keep.length ? ` (menos ${keep.map((i) => nameFor(st, st.cards[i], ctx)).join(', ')}, que ha${keep.length > 1 ? 'n' : ''} entrado girada${keep.length > 1 ? 's' : ''} este turno)` : ''}.`, { by: P.id });
+  },
+
+  // Exiliar una carta «con» un permanente tuyo (Duplicant, Oblivion Ring, Banisher Priest...)
+  exileWith(st, P, a, ctx) {
+    const [src, e1] = cardFor(st, P, a.by);
+    if (!src) return err(e1);
+    if (src.z !== 'battlefield' || src.ctrl !== P.id) return err('Tiene que ser un permanente tuyo del campo');
+    const [c, e2] = cardFor(st, P, a.iid);
+    if (!c) return err(e2);
+    if (c.iid === src.iid) return err('No puede exiliarse a sí misma');
+    if (!['battlefield', 'graveyard'].includes(c.z)) return err('Solo se exilian cartas del campo o de un cementerio');
+    const nm = nameFor(st, c, ctx);
+    const from = c.z;
+    moveTo(st, c, 'exile', ctx);
+    if (!st.cards[c.iid]) {
+      log(st, `${P.name} exilia ${nm} con ${nameFor(st, src, ctx)} (era una ficha: desaparece).`, { by: P.id });
+      return;
+    }
+    linkExile(st, c, src);
+    log(st, `${P.name} exilia ${nm}${from === 'graveyard' ? ' del cementerio' : ''} con ${nameFor(st, src, ctx)}.`, { by: P.id });
+  },
+
+  // Devolver al campo una carta exiliada (bajo el control de su dueño), p. ej. al irse Oblivion Ring
+  unexile(st, P, a, ctx) {
+    const [c, e] = cardFor(st, P, a.iid);
+    if (!c) return err(e);
+    if (c.z !== 'exile') return err('Esa carta ya no está en el exilio');
+    const by = st.cards[c.exBy || c.exWas];
+    if (c.owner !== P.id && by?.ctrl !== P.id && by?.owner !== P.id) return err('Solo puedes devolver tus cartas o las que exilió un permanente tuyo');
+    const nm = nameFor(st, c, ctx);
+    moveTo(st, c, 'battlefield', ctx, { ctrl: c.owner });
+    delete c.exWas;
+    log(st, `${P.name} devuelve ${nm} del exilio al campo de ${pname(st, c.owner)}.`, { by: P.id });
+  },
+
+  // Tripular un vehículo (Crew N): se giran criaturas tuyas con fuerza total N o más y la habilidad va a la pila
+  crew(st, P, a, ctx) {
+    const [c, e] = cardFor(st, P, a.iid);
+    if (!c) return err(e);
+    const d = ctx.getDef(c.def);
+    const nm = nameFor(st, c, ctx);
+    if (c.z !== 'battlefield' || c.ctrl !== P.id || c.down) return err('Solo puedes tripular tus vehículos del campo');
+    const n = crewOf(d, c.face);
+    if (n == null) return err(`${nm} no tiene «Tripular»`);
+    const ids = [...new Set(Array.isArray(a.crew) ? a.crew.slice(0, 30) : [])];
+    const cs = ids.map((i) => st.cards[i]).filter((x) => x && x.z === 'battlefield' && x.ctrl === P.id && x.iid !== c.iid && !x.down && creatureNow(ctx.getDef(x.def), x));
+    if (!cs.length) return err('Elige qué criaturas lo tripulan');
+    const sts = fieldStatics(st, ctx.getDef);
+    const power = cs.reduce((s, x) => s + Math.max(0, charsOf(st, x, ctx.getDef, sts).pn), 0);
+    const problems = [];
+    if (a.prio !== false && st.stack.length && st.turn.prio !== P.id) problems.push({ me: 'No tienes la prioridad', all: `tripula ${nm} sin tener la prioridad` });
+    const tapped = cs.filter((x) => x.tapped);
+    if (tapped.length) problems.push({ me: `${tapped.map((x) => nameFor(st, x, ctx)).join(', ')} ya está${tapped.length === 1 ? '' : 'n'} girada${tapped.length === 1 ? '' : 's'}`, all: `tripula ${nm} con criaturas ya giradas` });
+    if (power < n) problems.push({ me: `Para tripular ${nm} hace falta fuerza ${n} y las elegidas suman ${power}`, all: `tripula ${nm} con fuerza ${power} (necesita ${n})` });
+    const stop = ruleCheck(st, P, a, problems);
+    if (stop) return err(stop);
+    for (const x of cs) tapCard(st, x, ctx);
+    const names = cs.map((x) => nameFor(st, x, ctx)).join(', ');
+    st.stack.push({ sid: 's' + st.nid++, kind: 'ability', src: c.iid, srcName: nm, ctrl: P.id, text: `Crew ${n}`, fx: [{ t: 'crew', by: cs.map((x) => x.iid) }], rest: [], fxText: `tripulado por ${names}`, ...(a.force && problems.length ? { forced: true } : {}) });
+    log(st, `${P.name} tripula ${nm} (tripular ${n}) girando ${names}.`, { k: 'stack', by: P.id });
+    afterStackAdd(st, P.id, ctx);
   },
 
   tap(st, P, a, ctx) {
@@ -2230,6 +2334,19 @@ function settleChoices(st, P, a, ctx) {
   log(st, `${P.name} sigue sin esperar: las elecciones pendientes se hacen solas.`, { k: 'warn', by: P.id });
   for (const ch of [...left]) autoChoice(st, ch, ctx);
   return null;
+}
+
+// Quien avanza el turno sin haber decidido el mulligan se queda la mano. Si le tocaba poner cartas en el
+// fondo (tras un mulligan), se ponen las últimas de su mano y el registro solo dice cuántas (no cuáles).
+function autoKeep(st, P, ctx) {
+  if (P.kept || P.out) return;
+  const free = st.settings.freeMull === 'always' || st.players.length > 2 ? 1 : 0;
+  const need = Math.max(0, P.mull - free);
+  const z = st.zones[P.id];
+  const bottom = need ? z.hand.slice(-need) : [];
+  for (const iid of bottom) moveTo(st, st.cards[iid], 'library', ctx, { pos: 'bottom' });
+  P.kept = true;
+  log(st, `${P.name} cambia de fase sin decidir el mulligan: se queda con ${z.hand.length} cartas${need ? ` (pone ${need} en el fondo de la biblioteca)` : ''}.`, { by: P.id, k: 'warn' });
 }
 
 function canDriveTurn(st, P, ctx) {

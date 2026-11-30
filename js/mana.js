@@ -3,7 +3,7 @@
 // Lo usan el motor (para pagar de verdad) y la interfaz (para saber si una carta se puede pagar).
 
 import { activatedAbilities } from './effects.js';
-import { face, isCreature, hasKw } from './cardinfo.js';
+import { face, isCreature, hasKw, creatureNow } from './cardinfo.js';
 
 export const MANA = ['W', 'U', 'B', 'R', 'G', 'C'];
 const COLORS = ['W', 'U', 'B', 'R', 'G'];
@@ -79,9 +79,12 @@ export function costText(c) {
 }
 
 // Qué puede producir una habilidad de maná: «{C}{C}» → [['C','C']]; «{R} or {G}» → [['R'],['G']]
-export function manaOptions(text) {
+// ident: colores de la identidad de tu comandante (Command Tower, Arcane Signet, Path of Ancestry...).
+// Si no hay comandante (partida normal), se ofrecen todos los colores.
+export function manaOptions(text, ident = null) {
   const t = String(text || '').trim();
   const low = t.toLowerCase();
+  if (/commander'?s? colou?r identity/.test(low) && ident?.length) return COLORS.filter((c) => ident.includes(c)).map((c) => [c]);
   if (/one mana of any (color|type)/.test(low)) return (low.includes('type') ? MANA : COLORS).map((c) => [c]);
   const any = low.match(/^(two|three) mana of any one color/);
   if (any) return COLORS.map((c) => Array(any[1] === 'two' ? 2 : 3).fill(c));
@@ -97,21 +100,33 @@ export function manaOptions(text) {
 // Lo que una habilidad de maná hace además y se aplica al pagar con ella: daño o pérdida de vida para ti
 export const manaPain = (e) => (e.t === 'damage' || e.t === 'lose' || e.t === 'loseLife') && e.who === 'you';
 
-export function manaSources(cards, getDef, pid, skip = null) {
+// Identidad de color de los comandantes de un jugador (unión si son dos), o null si no tiene
+export function commanderIdentity(S, pid, getDef) {
+  const set = new Set();
+  let any = false;
+  for (const c of Object.values(S?.cards || {})) {
+    if (!c?.cmd || c.owner !== pid || !c.def) continue;
+    any = true;
+    for (const x of getDef(c.def)?.ci || getDef(c.def)?.color_identity || []) set.add(x);
+  }
+  return any ? COLORS.filter((x) => set.has(x)) : null;
+}
+
+export function manaSources(cards, getDef, pid, skip = null, ident = null) {
   const out = [];
   const no = new Set([].concat(skip || []));
   for (const c of cards) {
     if (!c || c.z !== 'battlefield' || c.ctrl !== pid || c.tapped || c.down || no.has(c.iid)) continue;
     const d = getDef(c.def);
     if (!d) continue;
-    if (isCreature(d, c.face) && c.sick && !hasKw(d, 'Haste')) continue; // mareo de invocación
+    if (creatureNow(d, c) && c.sick && !hasKw(d, 'Haste')) continue; // mareo de invocación
     const opts = [];
     activatedAbilities(d, c.face).forEach((ab, idx) => {
       const k = ab.cost;
       if (!ab.mana || !k.tap || k.mana || k.untap || k.sacSelf || k.life || k.ctr || k.other.length || k.loyalty != null) return;
       // Con algo más (tierras de dolor, talismanes, Path of Ancestry...): cuentan igual; si te hacen daño, se apunta
       const pain = ab.side ? ab.fx.filter(manaPain).reduce((n, e) => n + (e.n || 0), 0) : 0;
-      for (const bundle of manaOptions(ab.fx.find((e) => e.t === 'mana').mana)) opts.push({ idx, bundle, ...(pain ? { pain } : {}) });
+      for (const bundle of manaOptions(ab.fx.find((e) => e.t === 'mana').mana, ident)) opts.push({ idx, bundle, ...(pain ? { pain } : {}) });
     });
     if (opts.length) out.push({ iid: c.iid, name: d.name, opts });
   }

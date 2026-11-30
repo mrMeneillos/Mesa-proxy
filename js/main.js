@@ -6,6 +6,7 @@ import './ui/precons.js';
 import './ui/sealed.js';
 import './ui/help.js';
 import './ui/music.js';
+import './ui/priotimer.js';
 
 initEvents();
 

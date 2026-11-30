@@ -403,6 +403,9 @@ body[data-screen='game'] { overflow: hidden; overscroll-behavior: none; }
 .flag.att { background: var(--red); }
 .flag.blk { background: var(--blue); color: #061522; }
 .flag.tok { bottom: auto; top: 44%; background: rgba(0, 0, 0, 0.7); color: var(--muted); font-weight: 500; }
+.flag.crew { bottom: auto; top: 4px; left: 4px; transform: none; background: #4fb0ff; color: #021029; }
+.tgc.off { opacity: 0.55; }
+.flag.exw { bottom: auto; top: 4px; left: 4px; transform: none; background: #8a5cff; color: #fff; }
 .flag.cmd { bottom: auto; top: 4px; left: auto; right: 4px; transform: none; background: rgba(0, 0, 0, 0.75); color: var(--brass); padding: 1px 3px; }
 .flag.cmd .ic { width: 14px; height: 14px; }
 /* Aura o equipo: a qué está anexado */
@@ -752,3 +755,13 @@ body[data-screen='game']::after { opacity: 0.4; }
 .music-sheet { display: grid; gap: 12px; }
 .music-url { display: grid; gap: 8px; }
 input[type='range'] { width: 100%; min-height: 44px; accent-color: var(--brass); }
+
+
+/* ---------- temporizador de la prioridad ----------
+   Encima de la barra de botones; no se puede tocar (deja pasar los toques a lo de debajo). */
+#prioTimer { position: fixed; left: 50%; bottom: calc(66px + var(--safe-b)); transform: translateX(-50%); z-index: 26; width: min(92vw, 340px); display: grid; gap: 5px; padding: 7px 12px 8px; border-radius: 12px; background: rgba(5, 12, 31, 0.92); border: 1px solid var(--line); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5); pointer-events: none; font-size: 14px; text-align: center; }
+#prioTimer.mine { border-color: rgba(255, 138, 42, 0.9); box-shadow: 0 0 14px rgba(255, 138, 42, 0.55); font-weight: 700; }
+#prioTimer.paused { opacity: 0.75; }
+#prioTimer .pt-bar { height: 6px; border-radius: 99px; background: rgba(255, 255, 255, 0.12); overflow: hidden; }
+#prioTimer .pt-bar i { display: block; height: 100%; background: #4fb0ff; border-radius: inherit; transition: width 0.2s linear; }
+#prioTimer.mine .pt-bar i { background: linear-gradient(90deg, #ff5a3c, #ff8a2a); }

@@ -514,6 +514,7 @@ SCREENS.settings = {
         <label class="field"><span>Tu nombre en las partidas</span><input name="name" value="${esc(s.name)}" maxlength="24" placeholder="Por ejemplo, Toni"></label>
         <div><label class="check-l"><input type="checkbox" name="cardLang" ${s.cardLang !== 'en' ? 'checked' : ''}> Cartas en castellano cuando existan</label>
         <p class="hint">Al importar o añadir cartas se usa su versión en castellano si Scryfall la tiene; si no, la inglesa. Las reglas se leen siempre del texto oficial en inglés.</p></div>
+        <label class="check-l"><input type="checkbox" name="prioTimer" ${s.prioTimer !== false ? 'checked' : ''}> Pasar la prioridad sola si tardo más de 20 s (a los 10 s sale una cuenta atrás)</label>
         <fieldset class="music-set"><legend>Música en la partida</legend>
           <label class="check-l"><input type="checkbox" name="music" ${s.music !== false ? 'checked' : ''}> Música de fondo en el campo de batalla</label>
           <label class="field"><span>Volumen: <b class="music-vol">${musicSettings().vol}%</b></span><input type="range" name="musicVol" min="0" max="100" step="5" value="${musicSettings().vol}" data-in="musicVolLabel"></label>
@@ -549,6 +550,7 @@ A.saveSettings = async (f) => {
   store.saveSettings({
     ...store.settings(),
     music: e.music.checked,
+    prioTimer: e.prioTimer.checked,
     musicUrl: musicUrl || DEFAULT_MUSIC,
     musicVol: +e.musicVol.value,
     name: e.name.value.trim().slice(0, 24),

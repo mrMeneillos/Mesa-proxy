@@ -27,6 +27,19 @@ export function shownText(f) {
 const has = (t, w) => new RegExp(`\\b${w}\\b`).test(t);
 export const isLand = (d, i = 0) => has(typeOf(d, i), 'Land');
 export const isCreature = (d, i = 0) => has(typeOf(d, i), 'Creature');
+
+// Tripular (Crew N) de los vehículos: el número, o null si no tiene
+export function crewOf(d, i = 0) {
+  const m = (face(d, i)?.oracle_text || d?.oracle_text || '').match(/^Crew (\d+)/m);
+  return m ? parseInt(m[1], 10) : null;
+}
+// Una carta del campo tal como está ahora: un vehículo tripulado es una criatura artefacto hasta el final del turno
+const crewed = (c) => !!c?.crew && c.z === 'battlefield';
+export const typeNow = (d, c) => {
+  const t = typeOf(d, c?.face || 0);
+  return crewed(c) && !has(t, 'Creature') ? t.replace(/\bArtifact\b/, 'Artifact Creature') : t;
+};
+export const creatureNow = (d, c) => isCreature(d, c?.face || 0) || (crewed(c) && !!d);
 export const isBasic = (d) => /\bBasic\b/.test(d?.type_line || '');
 export const isToken = (d) => /\bToken\b/.test(d?.type_line || '') || !!d?.custom;
 export const isPermanentType = (t) => /\b(Creature|Artifact|Enchantment|Planeswalker|Land|Battle)\b/.test(t || '');

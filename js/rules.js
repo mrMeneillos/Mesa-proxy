@@ -3,7 +3,7 @@
 // bloqueos legales, regla de leyendas, tamaño máximo de mano y coste final de un hechizo.
 // Funcionan con el estado del anfitrión y con la vista de un jugador: los dos tienen players, zones y cards.
 
-import { face, typeOf, nameOf, enName, isCreature, hasKw } from './cardinfo.js';
+import { face, typeOf, nameOf, enName, isCreature, hasKw, creatureNow, typeNow } from './cardinfo.js';
 import { staticAbilities, selfKeywords, castOptions, kwName } from './effects.js';
 import { manaCostOf } from './mana.js';
 
@@ -45,7 +45,7 @@ export function fieldStatics(S, getDef) {
     if (c.down || !alive.has(c.ctrl)) continue;
     const d = getDef(c.def);
     if (!d) continue;
-    for (const ab of staticAbilities(d, c.face)) out.push({ src: c, ab, srcType: typeOf(d, c.face), srcName: nameOf(d, c.face) });
+    for (const ab of staticAbilities(d, c.face)) out.push({ src: c, ab, srcType: typeNow(d, c), srcName: nameOf(d, c.face) });
   }
   return out;
 }
@@ -69,7 +69,7 @@ export function charsOf(S, c, getDef, statics = null) {
   const d = c ? getDef(c.def) : null;
   const f = d ? face(d, c.face || 0) : null;
   const up = d && !c.down;
-  const typeLine = up ? typeOf(d, c.face) : '';
+  const typeLine = up ? typeNow(d, c) : '';
   const colors = up ? colorsOf(d) : [];
   const own = up ? selfKeywords(d, c.face) : null;
   const kw = new Set(own ? own.kw : []);
@@ -97,7 +97,20 @@ export function charsOf(S, c, getDef, statics = null) {
     const m = k.match(/^protection from (.+)$/);
     if (m && !r.prot.includes(m[1])) r.prot.push(m[1]);
   }
-  if (f && f.power != null && f.toughness != null) {
+  // Duplicant: tiene la fuerza y la resistencia de la última carta de criatura exiliada con él
+  let base = f;
+  if (up && c.z === 'battlefield' && /last creature card exiled with/i.test(f?.oracle_text || d?.oracle_text || '')) {
+    const ex = Object.values(S?.cards || {})
+      .filter((x) => x?.exBy === c.iid && x.z === 'exile' && x.def && !x.down && /\bCreature\b/.test(typeOf(getDef(x.def), x.face)))
+      .sort((a, b) => (b.exAt || 0) - (a.exAt || 0))[0];
+    const ef = ex && face(getDef(ex.def), ex.face || 0);
+    if (ef?.power != null && ef?.toughness != null) {
+      base = ef;
+      r.copied = nameOf(getDef(ex.def), ex.face || 0);
+    }
+  }
+  if (base && base.power != null && base.toughness != null) {
+    const f = base;
     const delta = (c.ctr?.['+1/+1'] || 0) - (c.ctr?.['-1/-1'] || 0);
     const ap = delta + (c.pump?.p || 0) + dp;
     const at = delta + (c.pump?.t || 0) + dt;
@@ -110,7 +123,7 @@ export function charsOf(S, c, getDef, statics = null) {
     r.t = add(f.toughness, at);
     r.pn = parseInt(r.p, 10) || 0;
     r.tn = parseInt(r.t, 10) || 0;
-    r.changed = ap !== 0 || at !== 0;
+    r.changed = ap !== 0 || at !== 0 || !!r.copied;
   }
   return r;
 }
@@ -145,7 +158,7 @@ export function sourceOf(S, card, getDef, ctrl = card?.ctrl, statics = null) {
     return { ctrl, colors: ch.colors, typeLine: ch.typeLine, kw: ch.kw, iid: card.iid };
   }
   const d = getDef(card.def);
-  return { ctrl, colors: colorsOf(d), typeLine: d ? typeOf(d, card.face) : '', kw: new Set(d ? selfKeywords(d, card.face).kw : []), iid: card.iid };
+  return { ctrl, colors: colorsOf(d), typeLine: d ? typeNow(d, card) : '', kw: new Set(d ? selfKeywords(d, card.face).kw : []), iid: card.iid };
 }
 
 // ¿Se puede elegir como objetivo? ref: {p} | {c}. Devuelve { ok, why } y, si hay que pagar guarda, ward.
@@ -182,7 +195,7 @@ export const blockersOf = (S, at) => Object.values(S.cards).filter((c) => c && c
 export function blockIssue(S, at, b, getDef, statics = null) {
   const sts = statics || fieldStatics(S, getDef);
   const bd = getDef(b.def);
-  if (!bd || b.down || !isCreature(bd, b.face)) return 'no es una criatura';
+  if (!bd || b.down || !creatureNow(bd, b)) return 'no es una criatura';
   if (b.z !== 'battlefield') return 'no está en el campo';
   if (b.tapped) return 'está girada';
   const def = defenderOf(S, at);
@@ -220,7 +233,7 @@ export function legendDupes(S, getDef) {
   for (const c of fieldCards(S)) {
     if (c.down) continue;
     const d = getDef(c.def);
-    if (!d || !/\bLegendary\b/.test(typeOf(d, c.face))) continue;
+    if (!d || !/\bLegendary\b/.test(typeNow(d, c))) continue;
     // Mismo nombre oficial: la misma leyenda impresa en castellano y en inglés cuenta como la misma
     const k = `${c.ctrl}|${enName(d, c.face)}`;
     if (!groups.has(k)) groups.set(k, { pid: c.ctrl, key: enName(d, c.face), name: nameOf(d, c.face), iids: [] });
@@ -267,7 +280,7 @@ export function landIssues(S, pid, getDef, phaseKey, statics = null) {
 // Permanentes de un tipo que controla un jugador: «artifacts», «creature», «Equipment», «Plains»
 function countMine(S, pid, getDef, what) {
   const w = String(what).toLowerCase().replace(/s$/, '');
-  return fieldCards(S).filter((c) => c.ctrl === pid && !c.down && new RegExp(`\\b${esc(w)}s?\\b`, 'i').test(typeOf(getDef(c.def), c.face))).length;
+  return fieldCards(S).filter((c) => c.ctrl === pid && !c.down && new RegExp(`\\b${esc(w)}s?\\b`, 'i').test(typeNow(getDef(c.def), c))).length;
 }
 
 function spellFilter(f, tl, colors) {
@@ -315,7 +328,7 @@ export function spellCost(S, pid, c, getDef, { from = c?.z, kick = false, evoke 
     out.reduce += n;
     if (n) out.notes.push(`−${n} por tus ${pe.what}s`);
   }
-  const tl = typeOf(d, c.face);
+  const tl = typeNow(d, c);
   const colors = colorsOf(d);
   for (const s of statics || fieldStatics(S, getDef)) {
     if (s.ab.k !== 'cost') continue;
@@ -354,7 +367,7 @@ const SPELL_WORDS = [
 export function castTiming(S, pid, card, getDef, phaseKey) {
   const d = getDef(card.def);
   if (!d) return [];
-  const t = typeOf(d, card.face);
+  const t = typeNow(d, card);
   const f = face(d, card.face);
   if (/\bInstant\b/.test(t) || hasKw(d, 'Flash') || /^Flash\b/m.test(f?.oracle_text || '')) return [];
   const w = SPELL_WORDS.find(([k]) => new RegExp(`\\b${k}\\b`).test(t));
@@ -389,7 +402,7 @@ export function tapIssues(S, c, ab, getDef, statics = null) {
   const d = getDef(c.def);
   const nm = nameOf(d, c.face);
   if (c.tapped) return [{ code: 'tapped', me: `${nm} ya está girada`, all: `activa ${nm}, que ya estaba girada` }];
-  if (c.sick && isCreature(d, c.face) && !charsOf(S, c, getDef, statics).kw.has('haste'))
+  if (c.sick && creatureNow(d, c) && !charsOf(S, c, getDef, statics).kw.has('haste'))
     return [{ code: 'sick', me: `${nm} tiene mareo de invocación: hasta tu próximo turno no puede usar habilidades que la giran`, all: `gira ${nm} con mareo de invocación` }];
   return [];
 }

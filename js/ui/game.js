@@ -3,7 +3,7 @@ import { esc } from '../util.js';
 import * as store from '../store.js';
 import { PHASES, ZONE_NAMES, phaseIndex } from '../engine.js';
 import { cardById, searchTokens } from '../scryfall.js';
-import { imgOf, nameOf, face, boardRow, ptOf, isLand, isCreature, hasKw, abilityLines, typeOf } from '../cardinfo.js';
+import { imgOf, nameOf, face, boardRow, ptOf, isLand, isCreature, hasKw, abilityLines, typeOf, creatureNow, typeNow, crewOf } from '../cardinfo.js';
 import { S, SCREENS, SHEETS, A, go, render, renderSheet, toast, openSheet, closeSheet, topSheet, ask, confirmDlg, icon, symText, faceHtml } from './core.js';
 import { shownOpponent } from '../layout.js';
 import { leaveRoom } from './room.js';
@@ -11,7 +11,7 @@ import { castEffects, activatedAbilities, triggeredAbilities, describe, matchTar
 import { bgById, bgUrl, bgAuthor } from '../backgrounds.js';
 import { setArrowSource } from './arrows.js';
 import { musicSettings } from './music.js';
-import { MANA, parseCost, manaCostOf, manaSources, planPayment, costText, manaOptions, potential, poolSize, convokeApply } from '../mana.js';
+import { MANA, parseCost, manaCostOf, manaSources, planPayment, costText, manaOptions, potential, poolSize, convokeApply, commanderIdentity } from '../mana.js';
 import { rulesOn, fieldStatics, charsOf, sourceOf, canTarget, blockIssue, spellCost, colorsOf, landIssues, castTiming, abilityTiming, attackIssues, tapIssues, maxHand } from '../rules.js';
 import { guideTips, cardHelp, PHASE_HELP, KW_HELP, TYPE_HELP } from '../guide.js';
 
@@ -73,7 +73,7 @@ function cardFace(c, size = 'small') {
   const pt = ptN(c);
   const body = src
     ? `<img src="${esc(src)}" alt="${esc(nm)}" loading="lazy" draggable="false">`
-    : `<span class="txtcard"><b>${esc(nm)}</b><i>${esc(typeOf(d, c.face || 0))}</i>${pt ? `<em>${esc(pt.p)}/${esc(pt.t)}</em>` : ''}</span>`;
+    : `<span class="txtcard"><b>${esc(nm)}</b><i>${esc(typeNow(d, c))}</i>${pt ? `<em>${esc(pt.p)}/${esc(pt.t)}</em>` : ''}</span>`;
   return body + (c.down ? '<span class="downmark">Boca abajo</span>' : '');
 }
 
@@ -85,18 +85,21 @@ function badges(c) {
     out.push(`<b class="ctr ${k === 'loyalty' ? 'loy' : ''}">${k === 'loyalty' ? v : `${esc(k)} ${v}`}</b>`);
   }
   const ch = c.z === 'battlefield' && d ? chars(c) : null;
-  const pt = ch && isCreature(d, c.face) && ch.p != null ? ch : null;
+  const pt = ch && creatureNow(d, c) && ch.p != null ? ch : null;
   let extra = '';
   // Fuerza/resistencia de ahora: con efectos o contadores, y con el daño recibido restado de la resistencia
   const hurt = pt && c.dmg > 0 && Number.isFinite(parseInt(pt.t, 10)) ? Math.max(0, parseInt(pt.t, 10) - c.dmg) : null;
   if (hurt != null) extra += `<b class="pt hurt" title="${esc(`${pt.p}/${pt.t} con ${c.dmg} de daño`)}">${esc(pt.p)}/${hurt}</b>`;
   else if (pt?.changed) extra += `<b class="pt">${esc(pt.p)}/${esc(pt.t)}</b>`;
-  if (c.sick && d && isCreature(d, c.face) && !ch?.kw.has('haste') && c.z === 'battlefield') extra += '<b class="sick" title="Mareo de invocación">zz</b>';
+  if (c.sick && d && creatureNow(d, c) && !ch?.kw.has('haste') && c.z === 'battlefield') extra += '<b class="sick" title="Mareo de invocación">zz</b>';
   const host = c.attach && V().cards[c.attach];
   if (host) extra += `<b class="on">→ ${esc(host.def && !(host.down && host.ctrl !== V().me) ? nameOf(def(host.def), host.face) : 'boca abajo')}</b>`;
   if (c.att) extra += '<b class="flag att">Ataca</b>';
   if (c.blk) extra += '<b class="flag blk">Bloquea</b>';
   if (c.tok) extra += '<b class="flag tok">Ficha</b>';
+  const exN = c.z === 'battlefield' ? exiledWith(c).length : 0;
+  if (exN) extra += `<b class="flag exw" title="Ha exiliado ${exN} carta${exN === 1 ? '' : 's'}">Exilió ${exN}</b>`;
+  if (c.crew && c.z === 'battlefield') extra += `<b class="flag crew" title="${esc(`Tripulado por ${c.crew.by.map((i) => nameOf(def(V().cards[i]?.def), V().cards[i]?.face || 0)).join(', ')}`)}">Tripulado</b>`;
   if (c.cmd) extra += `<b class="flag cmd">${icon('crown')}</b>`;
   if (c.note) extra += `<b class="note">${esc(c.note)}</b>`;
   if (c.dmg && c.z === 'battlefield' && hurt == null) extra += `<b class="dmg">${c.dmg} daño</b>`;
@@ -140,7 +143,13 @@ function boardHtml(pid, compact = false) {
   const z = v.zones[pid];
   const cs = z.battlefield.map((i) => v.cards[i]).filter(Boolean);
   const rows = { creature: [], other: [], land: [] };
-  for (const c of cs) rows[c.def && !(c.down && c.ctrl !== v.me) ? boardRow(def(c.def), c.face) : 'creature'].push(c);
+  for (const c of cs) rows[c.crew ? 'creature' : c.def && !(c.down && c.ctrl !== v.me) ? boardRow(def(c.def), c.face) : 'creature'].push(c);
+  // Un vehículo tripulado se coloca justo después de la última criatura que lo tripula
+  for (const veh of rows.creature.filter((c) => c.crew?.by?.length)) {
+    const row = rows.creature.filter((c) => c !== veh);
+    const at = Math.max(...veh.crew.by.map((i) => row.findIndex((c) => c.iid === i)));
+    if (at >= 0) rows.creature = [...row.slice(0, at + 1), veh, ...row.slice(at + 1)];
+  }
   const mine = pid === v.me;
   const lands = landGroups(rows.land)
     .map((g) => {
@@ -289,7 +298,7 @@ function learn() {
   const spells = [...hand.filter((c) => !isLand(def(c.def), c.face)), ...cards(z.command)];
   const castNow = spells.filter((c) => (!manaOn() || castable(c)) && !castTiming(v, v.me, c, def, ph).length);
   const landNow = !!lands.length && !landIssues(v, v.me, def, ph, st).length;
-  const field = cards(z.battlefield).filter((c) => !c.down && isCreature(def(c.def), c.face));
+  const field = cards(z.battlefield).filter((c) => !c.down && creatureNow(def(c.def), c));
   const attackers = field.filter((c) => !c.att && !attackIssues(v, v.me, c, def, 'attack', st).length);
   const facts = {
     over: !!v.over,
@@ -361,7 +370,7 @@ function learnCardHtml(c, d, mine) {
         why.push(`No te llega el maná: cuesta ${cost || 'lo que pone arriba a la derecha'} y ahora puedes conseguir ${have}`);
       }
     }
-  } else if (mine && c.z === 'battlefield' && isCreature(d, c.face) && !c.down) {
+  } else if (mine && c.z === 'battlefield' && creatureNow(d, c) && !c.down) {
     const at = attackIssues(v, v.me, c, def, 'attack', st).filter((x) => ['sick', 'defender', 'noAttack'].includes(x.code));
     why.push(...at.map((x) => x.me));
   }
@@ -416,7 +425,7 @@ const manaOn = () => V()?.settings.mana !== false;
 // Fuentes de maná sin girar del jugador (skip: carta que se gira como parte del coste)
 function mySources(skip = null) {
   const v = V();
-  return manaSources(v.zones[v.me].battlefield.map((i) => v.cards[i]), def, v.me, skip);
+  return manaSources(v.zones[v.me].battlefield.map((i) => v.cards[i]), def, v.me, skip, commanderIdentity(v, v.me, def));
 }
 function canPay(costStr, srcs = mySources(), x = 0, extra = 0) {
   return planPayment(me()?.pool || {}, srcs, parseCost(costStr, x, extra));
@@ -442,7 +451,7 @@ function castPlan(c, opt = {}) {
 }
 const myUntappedCreatures = () => {
   const v = V();
-  return v.zones[v.me].battlefield.map((i) => v.cards[i]).filter((c) => c && !c.tapped && !c.down && isCreature(def(c.def), c.face));
+  return v.zones[v.me].battlefield.map((i) => v.cards[i]).filter((c) => c && !c.tapped && !c.down && creatureNow(def(c.def), c));
 };
 // ¿Se puede pagar de alguna forma (con todo lo que convoque o excave, o evocándola)?
 function castable(c) {
@@ -553,10 +562,10 @@ function inspectHtml() {
   const hidden = !d || (c.down && c.ctrl !== v.me && c.owner !== v.me);
   if (hidden) return '<span class="back big"></span>';
   const src = imgOf(d, c.face || 0, 'normal');
-  const pt = c.z === 'battlefield' && isCreature(d, c.face) ? ptN(c) : null;
+  const pt = c.z === 'battlefield' && creatureNow(d, c) ? ptN(c) : null;
   const left = pt && c.dmg && Number.isFinite(parseInt(pt.t, 10)) ? Math.max(0, parseInt(pt.t, 10) - c.dmg) : null;
   const notes = [left != null ? `Ahora ${pt.p}/${left} (${c.dmg} daño)` : pt?.changed ? `Ahora ${pt.p}/${pt.t}` : '', left == null && c.dmg && c.z === 'battlefield' ? `${c.dmg} daño` : '', c.note || ''].filter(Boolean);
-  return `${src ? `<img src="${esc(src)}" alt="${esc(nameOf(d, c.face || 0))}">` : `<span class="txtcard big"><b>${esc(nameOf(d, c.face || 0))}</b><i>${esc(typeOf(d, c.face || 0))}</i></span>`}
+  return `${src ? `<img src="${esc(src)}" alt="${esc(nameOf(d, c.face || 0))}">` : `<span class="txtcard big"><b>${esc(nameOf(d, c.face || 0))}</b><i>${esc(typeNow(d, c))}</i></span>`}
     ${notes.length ? `<p>${esc(notes.join(' · '))}</p>` : ''}`;
 }
 function showInspect(iid) {
@@ -790,10 +799,21 @@ A.landTap = async (ds) => {
   const target = cs.find((c) => !c.tapped) || cs.find((c) => !justTapped(c)) || cs[0];
   if (!target) return;
   const d = def(target.def);
-  const n = !target.tapped && manaOn() && d && !target.down ? activatedAbilities(d, target.face).findIndex((ab) => ab.mana && ab.cost.tap && !ab.cost.mana && !ab.side) : -1;
-  if (n >= 0) return activateFlow(target.iid, n);
+  const n = !target.tapped && manaOn() && d && !target.down ? activatedAbilities(d, target.face).findIndex((ab) => ab.mana && ab.cost.tap && !ab.cost.mana && !ab.cost.sacSelf && !ab.cost.life && !ab.cost.other.length) : -1;
+  if (n >= 0) return manaTapFlow(target, n);
   untapGo(target);
 };
+// Girar para sacar maná: si la carta tiene varias habilidades de maná ({C} y la de color de una tierra de
+// dolor), se elige entre todas; si solo hay una, como siempre (con su elección de color si la tiene)
+function manaTapFlow(c, n) {
+  const abs = activatedAbilities(def(c.def), c.face);
+  const idxs = abs.map((ab, i) => (ab.mana && ab.cost.tap && !ab.cost.mana && !ab.cost.sacSelf && !ab.cost.life && !ab.cost.other.length ? i : -1)).filter((i) => i >= 0);
+  if (idxs.length < 2) return activateFlow(c.iid, n);
+  const items = manaItems(c, idxs);
+  // Antes se comprueba lo mismo que al activar (mareo, ya girada...): se usa la primera para eso
+  return activateFlow(c.iid, n, { pick: items });
+}
+
 // Tierra que ha entrado girada este turno: no da maná hasta tu próximo paso de enderezar
 const justTapped = (c) => !!c?.tapped && c.etbT === V().turn.n && isLand(def(c.def), c.face);
 async function untapGo(c, close = false) {
@@ -861,15 +881,20 @@ SHEETS.gcard = {
       mv('library', 'Fondo de la biblioteca', { pos: 'bottom' });
     } else if (z === 'battlefield') {
       // Lo que da maná al girarse (tierras, Llanowar Elves, Sol Ring...): «Girar» añade su maná
-      const manaTap = mine && manaOn() && !c.tapped && abs.some((ab) => ab.mana && ab.cost.tap && !ab.cost.mana && !ab.side);
+      const manaTap = mine && manaOn() && !c.tapped && abs.some((ab) => ab.mana && ab.cost.tap && !ab.cost.mana && !ab.cost.sacSelf && !ab.cost.life && !ab.cost.other.length);
+      // Vehículos: tripularlos con tus criaturas (se convierten en criatura hasta el final del turno)
+      const crewN = mine && !hidden && d && !c.down ? crewOf(d, c.face) : null;
+      if (crewN != null) acts.push(B(c.crew ? `Tripular otra vez (fuerza ${crewN})` : `Tripular (fuerza ${crewN})`, 'gCrew', {}, c.crew ? '' : 'primary'));
       acts.push(B(c.tapped ? 'Enderezar' : manaTap ? 'Girar y añadir su maná' : 'Girar', 'gTap', {}, 'primary'));
       if (manaTap) acts.push(B('Girar sin añadir maná', 'gTapPlain'));
-      if (mine && isCreature(d, c.face) && !c.down) {
+      if (mine && creatureNow(d, c) && !c.down) {
         if (combat || c.att) acts.push(B(c.att ? 'Retirar del ataque' : 'Atacar', 'gAttack', {}, c.att ? '' : 'warn'));
         if (combat || c.blk) acts.push(B(c.blk ? 'No bloquear' : 'Bloquear', 'gBlock'));
       }
+      // Permanentes que exilian «con» ellos (Duplicant, Oblivion Ring...): se elige qué carta y queda enlazada
+      if (mine && !hidden && d && /\bexile/i.test(face(d, c.face)?.oracle_text || d.oracle_text || '')) acts.push(B(`Exiliar una carta con ${nameOf(d, c.face)}`, 'gExWith'));
       acts.push(B('Contadores', 'gCtr'));
-      if (mine && !hidden && /\b(Aura|Equipment)\b/.test(typeOf(d, c.face))) {
+      if (mine && !hidden && /\b(Aura|Equipment)\b/.test(typeNow(d, c))) {
         acts.push(B(c.attach ? 'Anexar a otra…' : 'Anexar a…', 'gAttach'));
         if (c.attach) acts.push(B('Desanexar', 'gUnattach'));
       }
@@ -887,9 +912,11 @@ SHEETS.gcard = {
       if (c.cmd) mv('command', 'A la zona de mando');
     } else {
       // cementerio, exilio, zona de mando
-      if (!(isLand(d, c.face) && !isCreature(d, c.face))) acts.push(B(z === 'command' ? `Lanzar${taxLabel(c)}` : 'Lanzar', 'gCast', {}, 'primary'));
+      if (!(isLand(d, c.face) && !creatureNow(d, c))) acts.push(B(z === 'command' ? `Lanzar${taxLabel(c)}` : 'Lanzar', 'gCast', {}, 'primary'));
       if (!hidden && d) acts.push(B('Habilidad a la pila', 'gAbil'));
       if (z === 'exile' && c.down && (c.owner === v.me || c.ctrl === v.me)) acts.push(B('Poner boca arriba', 'gDown'));
+      const exSrc = z === 'exile' && v.cards[c.exBy || c.exWas];
+      if (exSrc && (exSrc.ctrl === v.me || exSrc.owner === v.me) && c.owner !== v.me) acts.push(B(`Devolver al campo de ${pl(c.owner)?.name || 'su dueño'}`, 'gUnexile', {}, 'primary'));
       mv('battlefield', 'Al campo');
       mv('hand', 'A la mano');
       if (z !== 'graveyard') mv('graveyard', 'Al cementerio');
@@ -900,7 +927,7 @@ SHEETS.gcard = {
     }
     if (!hidden && d?.tokens?.length) acts.push(B(`Crear sus fichas (${d.tokens.length})`, 'gTokens'));
     const ch = z === 'battlefield' && !hidden ? chars(c) : null;
-    const ptNow = f && isCreature(d, c.face) ? (ch ? (ch.p != null ? ch : null) : ptOf(c, d)) : null;
+    const ptNow = f && creatureNow(d, c) ? (ch ? (ch.p != null ? ch : null) : ptOf(c, d)) : null;
     // Lo que tiene ahora sin ponerlo en su texto (señores, equipos, auras, «hasta el final del turno»)
     const gained = ch ? [...ch.kw].filter((k) => !selfKeywords(d, c.face).kw.includes(k)) : [];
     const host = c.attach && v.cards[c.attach];
@@ -917,6 +944,9 @@ SHEETS.gcard = {
         ${ch?.noBlock || ch?.noAttack ? `<p class="hint warn-t">${ch.noAttack && ch.noBlock ? 'No puede atacar ni bloquear' : ch.noBlock ? 'No puede bloquear' : 'No puede atacar'}</p>` : ''}
         ${host ? `<p class="hint">Anexada a ${esc(host.def && !(host.down && host.ctrl !== v.me) ? nameOf(def(host.def), host.face) : 'una carta boca abajo')}</p>` : ''}
         ${onIt.length ? `<p class="hint">Lleva: ${esc(onIt.map((x) => nameOf(def(x.def), x.face)).join(', '))}</p>` : ''}
+        ${exiledWith(c).length ? `<p class="hint">Ha exiliado (toca para verla):</p><div class="tgs">${exiledWith(c).map((x) => `<button class="tgc" data-a="exOpen" data-i="${esc(x.iid)}">${esc(nameOf(def(x.def), x.face))}<small>de ${esc(pl(x.owner)?.name || '')}</small></button>`).join('')}</div>` : ''}
+        ${ch?.copied ? `<p class="hint">Tiene la fuerza y la resistencia de ${esc(ch.copied)}</p>` : ''}
+        ${z === 'exile' && v.cards[c.exBy] ? `<p class="hint">Exiliada con ${esc(nameOf(def(v.cards[c.exBy].def), v.cards[c.exBy].face))}</p>` : ''}
         ${Object.keys(c.ctr || {}).length ? `<p class="hint">Contadores: ${Object.entries(c.ctr).map(([k, n]) => `${esc(k === 'loyalty' ? 'lealtad' : k)} ${n}`).join(', ')}</p>` : ''}
         ${c.note ? `<p class="hint">Nota: ${esc(c.note)}</p>` : ''}
         ${c.dmg ? `<p class="hint warn-t">Daño recibido este turno: ${c.dmg}${ptNow && Number.isFinite(parseInt(ptNow.t, 10)) ? ` · le queda${Math.max(0, parseInt(ptNow.t, 10) - c.dmg) === 1 ? '' : 'n'} ${Math.max(0, parseInt(ptNow.t, 10) - c.dmg)} de resistencia (se cura al final del turno)` : ''}</p>` : ''}
@@ -951,10 +981,10 @@ A.gTap = (ds) => {
   if (c?.tapped) return untapGo(c, true);
   // Girar algo tuyo que da maná al girarse (una criatura como Llanowar Elves, un artefacto...): añade su maná
   const d = c && def(c.def);
-  const n = c && c.ctrl === v.me && manaOn() && d && !c.down ? activatedAbilities(d, c.face).findIndex((ab) => ab.mana && ab.cost.tap && !ab.cost.mana && !ab.side) : -1;
+  const n = c && c.ctrl === v.me && manaOn() && d && !c.down ? activatedAbilities(d, c.face).findIndex((ab) => ab.mana && ab.cost.tap && !ab.cost.mana && !ab.cost.sacSelf && !ab.cost.life && !ab.cost.other.length) : -1;
   if (n >= 0) {
     closeSheet(true);
-    return activateFlow(c.iid, n);
+    return manaTapFlow(c, n);
   }
   doClose({ type: 'tap', iid: curIid(ds) });
 };
@@ -1019,7 +1049,7 @@ async function castFlow(iid, { free = false, force = false, pay = null } = {}) {
     payTxt = payPreview(cp.plan, cp);
   }
   const parsed = !c.down ? castEffects(d, c.face) : null;
-  const src = { ctrl: v.me, colors: colorsOf(d), typeLine: typeOf(d, c.face) };
+  const src = { ctrl: v.me, colors: colorsOf(d), typeLine: typeNow(d, c) };
   if (parsed?.fx.length) return openFx({ mode: 'cast', iid, parsed, d, c, free, force, pay, src, costX: hasX, cost, payTxt, notes: cp.sc.notes.filter((n) => !/^impuesto/.test(n)) });
   let x;
   if (hasX) {
@@ -1203,6 +1233,102 @@ SHEETS.control = {
 A.gCtrlTo = (ds) => doClose({ type: 'control', iid: ds.i, to: ds.id });
 
 // Anexar a mano un aura o un equipo (sin pagar: para equipar pagando, usa su habilidad «Equipar»)
+// ---------- exiliar «con» un permanente (Duplicant, Oblivion Ring, Banisher Priest...) ----------
+function exiledWith(c) {
+  const v = V();
+  return Object.values(v.cards).filter((x) => x.exBy === c.iid && x.z === 'exile' && x.def);
+}
+A.gExWith = () => openSheet('exWith', { by: topSheet().iid });
+SHEETS.exWith = {
+  title: (sh) => `Exiliar con ${nameOf(def(V()?.cards[sh.by]?.def), V()?.cards[sh.by]?.face || 0)}`,
+  wide: true,
+  html(sh) {
+    const v = V();
+    const groups = [];
+    for (const p of v.players) {
+      const chips = (ids) =>
+        ids
+          .map((i) => v.cards[i])
+          .filter((x) => x && x.iid !== sh.by && x.def && !(x.down && x.ctrl !== v.me))
+          .map((x) => `<button class="tgc" data-a="exWithGo" data-i="${esc(x.iid)}">${esc(nameOf(def(x.def), x.face))}<small>${esc(typeNow(def(x.def), x).split(' — ')[0])}</small></button>`)
+          .join('');
+      const bf = chips(v.zones[p.id].battlefield);
+      const gy = chips(v.zones[p.id].graveyard);
+      const mine = p.id === v.me;
+      if (bf) groups.push(`<h4 class="grp">${mine ? 'Tu campo' : `Campo de ${esc(p.name)}`}</h4><div class="tgs">${bf}</div>`);
+      if (gy) groups.push(`<h4 class="grp">${mine ? 'Tu cementerio' : `Cementerio de ${esc(p.name)}`}</h4><div class="tgs">${gy}</div>`);
+    }
+    return `<p class="hint">Toca la carta que exilia. Quedará enlazada: se verá en su ficha y, si vuelve (como con Oblivion Ring), podrás devolverla desde el exilio.</p>${groups.join('') || '<p class="hint">No hay cartas que exiliar.</p>'}`;
+  },
+};
+A.exWithGo = (ds) => doClose({ type: 'exileWith', by: topSheet().by, iid: ds.i });
+A.gUnexile = () => doClose({ type: 'unexile', iid: topSheet().iid });
+A.exOpen = (ds) => openSheet('gcard', { iid: ds.i });
+
+// ---------- tripular (Crew N) ----------
+// Se eligen criaturas tuyas sin girar que sumen la fuerza pedida. Se proponen primero las que tienen mareo de
+// invocación (no pueden atacar, pero sí tripular) y las de menos fuerza que basten.
+function crewPick(iid, n) {
+  const v = V();
+  const cand = v.zones[v.me].battlefield.map((i) => v.cards[i]).filter((x) => x && x.iid !== iid && !x.tapped && !x.down && creatureNow(def(x.def), x));
+  const pw = (x) => Math.max(0, chars(x).pn);
+  const rank = (x) => (x.sick ? 0 : 1000) + pw(x);
+  const one = cand.filter((x) => pw(x) >= n).sort((a, b) => rank(a) - rank(b))[0];
+  if (one) return [one.iid];
+  const out = [];
+  let sum = 0;
+  for (const x of [...cand].sort((a, b) => (b.sick ? 1 : 0) - (a.sick ? 1 : 0) || pw(b) - pw(a))) {
+    if (sum >= n) break;
+    out.push(x.iid);
+    sum += pw(x);
+  }
+  return out;
+}
+A.gCrew = () => {
+  const iid = topSheet().iid;
+  const c = V().cards[iid];
+  const n = crewOf(def(c.def), c.face);
+  openSheet('crew', { iid, n, sel: crewPick(iid, n) });
+};
+SHEETS.crew = {
+  title: (sh) => `Tripular ${nameOf(def(V()?.cards[sh.iid]?.def), V()?.cards[sh.iid]?.face || 0)}`,
+  html(sh) {
+    const v = V();
+    const mine = v.zones[v.me].battlefield.map((i) => v.cards[i]).filter((x) => x && x.iid !== sh.iid && !x.down && creatureNow(def(x.def), x));
+    const pw = (x) => Math.max(0, chars(x).pn);
+    const sum = mine.filter((x) => sh.sel.includes(x.iid)).reduce((s, x) => s + pw(x), 0);
+    const chip = (x) => {
+      const on = sh.sel.includes(x.iid);
+      const sub = [`fuerza ${pw(x)}`, x.tapped ? 'girada' : '', x.sick ? 'recién llegada' : ''].filter(Boolean).join(' · ');
+      return `<button class="tgc ${on ? 'on' : ''} ${x.tapped ? 'off' : ''}" data-a="crewSel" data-i="${esc(x.iid)}">${esc(nameOf(def(x.def), x.face))}<small>${esc(sub)}</small></button>`;
+    };
+    return `<p class="hint">Gira criaturas tuyas que sumen fuerza <b>${sh.n}</b> o más: el vehículo será una criatura hasta el final del turno y se colocará junto a ellas. Las que acaban de llegar también pueden tripular.</p>
+      <div class="tgs">${mine.map(chip).join('') || '<p class="hint">No tienes criaturas en el campo.</p>'}</div>
+      <p class="check ${sum >= sh.n ? '' : 'bad'}">Fuerza elegida: <b>${sum}</b> de ${sh.n}</p>
+      <div class="actions"><button class="btn primary block" data-a="crewGo" ${sh.sel.length ? '' : 'disabled'}>Tripular</button></div>`;
+  },
+};
+A.crewSel = (ds) => {
+  const sh = topSheet();
+  sh.sel = sh.sel.includes(ds.i) ? sh.sel.filter((i) => i !== ds.i) : [...sh.sel, ds.i];
+  renderSheet();
+};
+A.crewGo = async () => {
+  const sh = topSheet();
+  const v = V();
+  const cs = sh.sel.map((i) => v.cards[i]).filter(Boolean);
+  const sum = cs.reduce((s, x) => s + Math.max(0, chars(x).pn), 0);
+  const nm = nameOf(def(v.cards[sh.iid]?.def), v.cards[sh.iid]?.face || 0);
+  const why = [needPrio() ? prioIssue('tripular').me : '', cs.some((x) => x.tapped) ? 'Alguna de las elegidas ya está girada' : '', sum < sh.n ? `Para tripular ${nm} hace falta fuerza ${sh.n} y las elegidas suman ${sum}` : ''].filter(Boolean);
+  let force = false;
+  if (why.length) {
+    const r = await overrule('No se puede tripular así', why.join('. '));
+    if (!r.go) return;
+    force = r.force;
+  }
+  doClose({ type: 'crew', iid: sh.iid, crew: sh.sel, force });
+};
+
 A.gAttach = () => openSheet('attach', { iid: topSheet().iid });
 A.gUnattach = () => doClose({ type: 'attach', iid: topSheet().iid, to: null });
 SHEETS.attach = {
@@ -1214,7 +1340,7 @@ SHEETS.attach = {
       for (const iid of v.zones[p.id].battlefield) {
         const c = v.cards[iid];
         const d = c && def(c.def);
-        if (!c || iid === sh.iid || !d || (c.down && c.ctrl !== v.me) || !isCreature(d, c.face)) continue;
+        if (!c || iid === sh.iid || !d || (c.down && c.ctrl !== v.me) || !creatureNow(d, c)) continue;
         list.push(`<button class="tgc" data-a="attTo2" data-i="${esc(iid)}">${esc(nameOf(d, c.face))}<small>${c.ctrl === v.me ? 'tuya' : `de ${esc(pl(c.ctrl)?.name || '')}`}</small></button>`);
       }
     return `<p class="hint">Se anexa sin pagar nada. Para equipar pagando su coste, usa el botón «Equipar» de la carta.</p><div class="tgs">${list.join('') || '<p class="hint">No hay criaturas en el campo.</p>'}</div>`;
@@ -1313,7 +1439,7 @@ function candidates(spec, src = null) {
     for (const it of [...v.stack].reverse()) {
       const c = it.iid ? v.cards[it.iid] : null;
       const d = c && def(c.def);
-      const cand = { item: { ability: it.kind !== 'spell', type_line: d ? typeOf(d, c.face) : '' } };
+      const cand = { item: { ability: it.kind !== 'spell', type_line: d ? typeNow(d, c) : '' } };
       out.push({ ref: { s: it.sid }, label: it.kind === 'spell' ? (d ? nameOf(d, c.face) : 'Hechizo') : `Habilidad de ${it.srcName}`, sub: it.ctrl === v.me ? 'tuyo' : `de ${pl(it.ctrl)?.name || ''}`, ok: matchTarget(spec, cand), mine: it.ctrl === v.me });
     }
     return out;
@@ -1328,7 +1454,7 @@ function candidates(spec, src = null) {
       const c = v.cards[iid];
       const d = c && def(c.def);
       const hidden = !d || (c.down && c.ctrl !== v.me);
-      const fits = !hidden && matchTarget(spec, { card: { type_line: typeOf(d, c.face), mine: c.ctrl === v.me } });
+      const fits = !hidden && matchTarget(spec, { card: { type_line: typeNow(d, c), mine: c.ctrl === v.me } });
       const r = fits ? prot({ c: iid }) : { ok: true };
       out.push({ ref: { c: iid }, label: hidden ? 'Carta boca abajo' : nameOf(d, c.face), sub: sub(c.ctrl === v.me ? 'tuya' : `de ${pl(c.ctrl)?.name || ''}`, r), ok: fits && r.ok, fits, why: r.why, mine: c.ctrl === v.me });
     }
@@ -1514,7 +1640,7 @@ A.openTrig = () => {
 
 // Activar una habilidad: directa si no hay nada que elegir; si no, con la hoja de objetivos.
 // Las de maná no necesitan la prioridad; las demás sí.
-async function activateFlow(iid, n, { free = false, force = false } = {}) {
+async function activateFlow(iid, n, { free = false, force = false, pick = null } = {}) {
   const v = V();
   const c = v?.cards[iid];
   const d = c && def(c.def);
@@ -1531,7 +1657,7 @@ async function activateFlow(iid, n, { free = false, force = false } = {}) {
       if (tapIt && issues.length === 1) {
         const r = await overrule(tapIt.code === 'sick' ? 'Tiene mareo de invocación' : 'Ya está girada', tapIt.me);
         if (!r.go) return;
-        return activateFlow(iid, n, { free, force: r.force });
+        return activateFlow(iid, n, { free, force: r.force, pick });
       }
       const r = await timingGate(issues, 'activarla');
       if (!r.go) return;
@@ -1545,20 +1671,33 @@ async function activateFlow(iid, n, { free = false, force = false } = {}) {
   }
   if (ab.mana) {
     // Si da a elegir (tierra doble, «cualquier color»), se pregunta el color
-    const opts = manaOptions(ab.fx.find((e) => e.t === 'mana').mana);
-    if (opts.length > 1 && manaOn()) return openSheet('manaPick', { iid, n, name: nameOf(d, c.face), opts, free, force });
+    const items = pick || manaItems(c, [n]);
+    if (items.length > 1 && manaOn()) return openSheet('manaPick', { iid, name: nameOf(d, c.face), items, free, force });
     return doClose({ type: 'activate', iid, idx: n, free, force });
   }
   if (!(ab.fx.some((e) => e.tg) || needsX(ab) || ab.modal)) return doClose({ type: 'activate', iid, idx: n, free, force, tokDefs: tokenDefs(d, ab.fx) });
   openFx({ mode: 'act', iid, idx: n, parsed: ab, d, c, free, force, src: sourceOf(v, c, def, v.me, statics()) });
 }
+// Las opciones de maná de una carta: cada color de cada habilidad de maná (las de «tu comandante», solo sus colores)
+function manaItems(c, idxs) {
+  const v = V();
+  const d = def(c.def);
+  const abs = activatedAbilities(d, c.face);
+  const ident = commanderIdentity(v, v.me, def);
+  return idxs.flatMap((n) => {
+    const ab = abs[n];
+    const pain = ab.side ? ab.fx.filter((e) => e.t === 'damage' && e.who === 'you').reduce((s, e) => s + (e.n || 0), 0) : 0;
+    return manaOptions(ab.fx.find((e) => e.t === 'mana').mana, ident).map((b, o) => ({ n, o, b, pain }));
+  });
+}
 SHEETS.manaPick = {
   title: (sh) => `${sh.name}: ¿qué maná añades?`,
-  html: (sh) => `<div class="actions inline manapick">${sh.opts.map((b, i) => B(symText(b.map((m) => `{${m}}`).join('')), 'manaOpt', { o: i }, 'big')).join('')}</div>`,
+  html: (sh) => `<div class="actions inline manapick">${sh.items.map((it, i) => B(`${symText(it.b.map((m) => `{${m}}`).join(''))}${it.pain ? ` <small>(${it.pain} de daño)</small>` : ''}`, 'manaOpt', { k: i }, 'big')).join('')}</div>`,
 };
 A.manaOpt = (ds) => {
   const sh = topSheet();
-  doClose({ type: 'activate', iid: sh.iid, idx: sh.n, opt: parseInt(ds.o, 10), free: sh.free, force: sh.force });
+  const it = sh.items[parseInt(ds.k, 10)];
+  doClose({ type: 'activate', iid: sh.iid, idx: it.n, opt: it.o, free: sh.free, force: sh.force });
 };
 A.gAct = (ds) => activateFlow(topSheet().iid, parseInt(ds.n, 10));
 
@@ -1578,7 +1717,7 @@ SHEETS.respond = {
       topTxt = `<div class="check resp-top">Respondes a <b>${esc(nm)}</b> de ${esc(top.ctrl === v.me ? 'ti' : pl(top.ctrl)?.name || '')}${top.fxText || top.text ? `<br><small>${esc(top.fxText || top.text)}</small>` : ''}</div>`;
     }
     const hand = (v.zones[v.me].hand || []).map((i) => v.cards[i]).filter((c) => c && def(c.def));
-    const fast = hand.filter((c) => /\bInstant\b/.test(typeOf(def(c.def), c.face)) || hasKw(def(c.def), 'Flash'));
+    const fast = hand.filter((c) => /\bInstant\b/.test(typeNow(def(c.def), c)) || hasKw(def(c.def), 'Flash'));
     const slow = hand.filter((c) => !fast.includes(c) && !isLand(def(c.def), c.face));
     const abil = [];
     for (const iid of v.zones[v.me].battlefield) {
@@ -1631,7 +1770,7 @@ function attackOptions() {
     for (const iid of v.zones[p.id].battlefield) {
       const c = v.cards[iid];
       const d = c && def(c.def);
-      if (d && !c.down && /\b(Planeswalker|Battle)\b/.test(typeOf(d, c.face))) out.push({ ref: { c: iid }, label: nameOf(d, c.face), sub: `de ${p.name}${c.ctr?.loyalty != null ? ` · lealtad ${c.ctr.loyalty}` : ''}` });
+      if (d && !c.down && /\b(Planeswalker|Battle)\b/.test(typeNow(d, c))) out.push({ ref: { c: iid }, label: nameOf(d, c.face), sub: `de ${p.name}${c.ctr?.loyalty != null ? ` · lealtad ${c.ctr.loyalty}` : ''}` });
     }
   }
   return out;
@@ -1669,7 +1808,7 @@ SHEETS.blocks = {
     const v = V();
     sh.assign ||= {};
     const atts = attackersOn(v.me);
-    const mine = v.zones[v.me].battlefield.map((i) => v.cards[i]).filter((c) => c && !c.tapped && !c.down && isCreature(def(c.def), c.face));
+    const mine = v.zones[v.me].battlefield.map((i) => v.cards[i]).filter((c) => c && !c.tapped && !c.down && creatureNow(def(c.def), c));
     let dmg = 0;
     const rows = atts
       .map((a) => {
@@ -2191,7 +2330,7 @@ function fxCard(c) {
   if (!fxOn() || c.z !== 'battlefield') return null;
   const v = V();
   const d = c.def && def(c.def);
-  const cre = !!d && !c.down && isCreature(d, c.face);
+  const cre = !!d && !c.down && creatureNow(d, c);
   const mine = c.ctrl === v.me;
   if (blocksPendingFor(v, v.me)) {
     const P = blkPlan(v);

@@ -644,3 +644,105 @@ test('criaturas de maná: dan maná al girarse; con mareo de invocación o ya gi
   assert.equal(P(st, 'a').pool.G, 2);
   assert.ok(warned(st, /gira Llanowar Elves con mareo de invocación/));
 });
+
+// ---------- vehículos ----------
+
+test('tripular: con fuerza suficiente el vehículo es criatura hasta el final del turno; si no, se avisa', () => {
+  const st = toMain(setup());
+  D.copter = C('copter', "Smuggler's Copter", 'Artifact — Vehicle', 'Flying\nCrew 1', { power: '3', toughness: '3' });
+  D.tank = C('tank', 'Heavy Tank', 'Artifact — Vehicle', 'Crew 3', { power: '6', toughness: '6' });
+  D.bearc = cr('bearc', 'Grizzly Bears', 2, 2);
+  const copter = give(st, 'a', 'copter');
+  const tank = give(st, 'a', 'tank');
+  const bear = give(st, 'a', 'bearc', 'battlefield', { sick: true }); // recién llegada: puede tripular
+  const bear2 = give(st, 'a', 'bearc');
+  assert.equal(charsOf(st, st.cards[copter], getDef).typeLine, 'Artifact — Vehicle');
+  ok(apply(st, 'a', { type: 'crew', iid: copter, crew: [bear] }, ctx));
+  assert.ok(st.cards[bear].tapped);
+  assert.equal(st.stack.length, 1);
+  passAll(st);
+  assert.deepEqual(st.cards[copter].crew.by, [bear]);
+  assert.match(charsOf(st, st.cards[copter], getDef).typeLine, /Artifact Creature — Vehicle/);
+  // Ya es criatura: puede atacar (no tiene mareo) y recibe daño como criatura
+  toAttack(st);
+  ok(apply(st, 'a', { type: 'attack', iid: copter, to: { p: 'b' } }, ctx));
+  // Heavy Tank necesita 3 y un oso solo tiene 2: con las reglas no se deja; forzando, sí y se avisa
+  st.turn.phase = phaseIndex('main2');
+  no(apply(st, 'a', { type: 'crew', iid: tank, crew: [bear2] }, ctx), /hace falta fuerza 3 y las elegidas suman 2/);
+  no(apply(st, 'a', { type: 'crew', iid: tank, crew: [bear] }, ctx), /girada/);
+  ok(apply(st, 'a', { type: 'crew', iid: tank, crew: [bear2], force: true }, ctx));
+  assert.ok(warned(st, /tripula Heavy Tank con fuerza 2/));
+  passAll(st);
+  assert.ok(st.cards[tank].crew);
+  // Al final del turno deja de ser criatura
+  endTurn(st, 'a');
+  assert.ok(!st.cards[copter].crew && !st.cards[tank].crew);
+  assert.equal(charsOf(st, st.cards[copter], getDef).typeLine, 'Artifact — Vehicle');
+  // Sin «Tripular» no se puede
+  no(apply(st, 'a', { type: 'crew', iid: bear, crew: [bear2] }, ctx), /no tiene «Tripular»/);
+});
+
+// ---------- exiliar «con» un permanente ----------
+
+test('Duplicant: su disparo exilia enlazado y copia la fuerza/resistencia de la criatura exiliada', () => {
+  const st = toMain(setup());
+  D.dup = C('dup', 'Duplicant', 'Artifact Creature — Shapeshifter', "Devoid\nWhen Duplicant enters, you may exile target nontoken creature.\nAs long as a card exiled with Duplicant is a creature card, Duplicant has the power, toughness, and creature types of the last creature card exiled with Duplicant. It's still a Shapeshifter.", { power: '2', toughness: '4' });
+  D.big = cr('big', 'Craw Wurm', 6, 4);
+  const wurm = give(st, 'b', 'big');
+  const dup = give(st, 'a', 'dup', 'hand');
+  ok(apply(st, 'a', { type: 'cast', iid: dup }, ctx));
+  passAll(st);
+  const tq = (st.pendingTrig || []).find((t) => t.pid === 'a');
+  if (tq) ok(apply(st, 'a', { type: 'trigger', id: tq.id, targets: [{ c: wurm }] }, ctx));
+  else {
+    // El disparo pide objetivo en la pila: se elige al ponerlo
+    const it = st.stack.at(-1);
+    assert.ok(it, 'el disparo de Duplicant');
+  }
+  passAll(st);
+  assert.equal(st.cards[wurm].z, 'exile');
+  assert.equal(st.cards[wurm].exBy, dup);
+  const ch = charsOf(st, st.cards[dup], getDef);
+  assert.deepEqual([ch.p, ch.t, ch.copied], ['6', '4', 'Craw Wurm']);
+});
+
+test('exiliar con un permanente a mano (Oblivion Ring) y devolverla al campo cuando se va', () => {
+  const st = toMain(setup());
+  D.oring = C('oring', 'Oblivion Ring', 'Enchantment', "When Oblivion Ring enters, exile another target nonland permanent.\nWhen Oblivion Ring leaves the battlefield, return the exiled card to the battlefield under its owner's control.");
+  const ring = give(st, 'a', 'oring');
+  const bear = give(st, 'b', 'bear');
+  no(apply(st, 'b', { type: 'exileWith', by: ring, iid: bear }, ctx), /permanente tuyo/);
+  ok(apply(st, 'a', { type: 'exileWith', by: ring, iid: bear }, ctx));
+  assert.equal(st.cards[bear].z, 'exile');
+  assert.equal(st.cards[bear].exBy, ring);
+  assert.match(st.log.at(-1).m, /exilia Grizzly Bears con Oblivion Ring/);
+  // Se va el anillo: se avisa y se puede devolver el oso a su dueño
+  ok(apply(st, 'a', { type: 'move', iid: ring, to: 'graveyard' }, ctx));
+  assert.ok(warned(st, /tenía exiliada Grizzly Bears/));
+  assert.equal(st.cards[bear].exBy, undefined);
+  ok(apply(st, 'a', { type: 'unexile', iid: bear }, ctx));
+  assert.equal(st.cards[bear].z, 'battlefield');
+  assert.equal(st.cards[bear].ctrl, 'b');
+  assert.ok(st.zones.b.battlefield.includes(bear));
+});
+
+test('mulligan pendiente: quien cambia de fase sin decidir se queda la mano', () => {
+  const deck = { main: [{ id: 'mtn', n: 30 }] };
+  const st = createGame({ settings: { life: 20, rules: true }, seats: [{ id: 'a', name: 'Ana', deck }, { id: 'b', name: 'Luis', deck }], getDef, rng });
+  st.turn.active = 'a';
+  st.turn.first = 'a';
+  ok(apply(st, 'b', { type: 'keep', bottom: [] }, ctx));
+  // Ana no decide y pasa de fase: se queda sus 7
+  ok(apply(st, 'a', { type: 'next' }, ctx));
+  assert.ok(P(st, 'a').kept);
+  assert.equal(st.zones.a.hand.length, 7);
+  assert.ok(warned(st, /Ana cambia de fase sin decidir el mulligan: se queda con 7 cartas/));
+  // Tras un mulligan (a dos, no es gratis), al pasar el turno pone una en el fondo
+  const st2 = createGame({ settings: { life: 20, rules: true }, seats: [{ id: 'a', name: 'Ana', deck }, { id: 'b', name: 'Luis', deck }], getDef, rng });
+  st2.turn.active = 'a';
+  ok(apply(st2, 'a', { type: 'mulligan' }, ctx));
+  ok(apply(st2, 'a', { type: 'endTurn' }, ctx));
+  assert.ok(P(st2, 'a').kept);
+  assert.ok(warned(st2, /se queda con 6 cartas \(pone 1 en el fondo/));
+  assert.ok(!P(st2, 'b').kept, 'a Luis no se le decide nada');
+});

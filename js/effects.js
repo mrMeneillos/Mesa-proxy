@@ -748,6 +748,8 @@ function describeRaw(e, tgName) {
   const N = e.n === 'x' ? 'X' : e.n;
   const who = { you: 'Tú', each: 'Cada jugador', opps: 'Cada oponente' }[e.who];
   switch (e.t) {
+    case 'crew':
+      return 'Se convierte en una criatura artefacto hasta el final del turno';
     case 'draw':
       return e.tg ? `${T} roba ${pl(e.n, 'una carta', 'cartas')}` : e.who === 'you' ? `Robas ${pl(e.n, 'una carta', 'cartas')}` : `${who} roba ${pl(e.n, 'una carta', 'cartas')}`;
     case 'damage':

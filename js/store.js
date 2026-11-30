@@ -94,7 +94,7 @@ export function deckDefs(deck) {
 }
 
 // ---- Ajustes ----
-const DEFAULT_SETTINGS = { name: '', cardLang: 'es', fx: true, music: true, musicUrl: '', musicVol: 20, peerHost: '', peerPort: '', peerPath: '/', peerSecure: true, turnUrl: '', turnUser: '', turnPass: '' };
+const DEFAULT_SETTINGS = { name: '', cardLang: 'es', fx: true, music: true, musicUrl: '', musicVol: 20, prioTimer: true, peerHost: '', peerPort: '', peerPath: '/', peerSecure: true, turnUrl: '', turnUser: '', turnPass: '' };
 export function settings() {
   return { ...DEFAULT_SETTINGS, ...get('settings', {}) };
 }

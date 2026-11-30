@@ -20,16 +20,20 @@ DECK_CMD_BOLT = """Commander
 
 Deck
 1 Sol Ring
+1 Command Tower
 4 Lightning Bolt
-94 Mountain
+1 Duplicant
+1 Oblivion Ring
+91 Mountain
 """
 DECK_PAIN = """Deck
 2 City of Brass
 2 Karplusan Forest
 4 Leatherback Baloth
 4 Grizzly Bears
+2 Smuggler's Copter
 24 Forest
-24 Mountain
+22 Mountain
 """
 
 
@@ -265,18 +269,34 @@ with sync_playwright() as pw:
     import_deck(b, DECK_PAIN, 'Dolor')
     code = create_room(a, 'Krenko y rayos (100)', fmt='commander')
     join(b, code, 'Dolor (60)')
-    start(a, both)
+    # Sin «start»: quien empieza no decide el mulligan (se prueba abajo que cambiar de fase cuenta como quedársela)
+    a.wait_for_selector('.seats li:nth-child(2)', timeout=30000)
+    a.wait_for_function("!document.querySelector('[data-a=startGame]')?.disabled", timeout=30000)
+    btn(a, 'Empezar partida')
+    for q in both:
+        q.wait_for_selector('.game', timeout=20000)
+    time.sleep(0.5)
+    starter = active_name(a)
+    for q in both:
+        if q.name != starter and q.locator('.mull [data-a=keep]').count():
+            q.locator('.mull [data-a=keep]').click()
+    time.sleep(0.4)
     for q in both:
         q.evaluate("() => { const k = 'mtgprox.settings'; const s = JSON.parse(localStorage.getItem(k) || '{}'); s.fx = true; localStorage.setItem(k, JSON.stringify(s)); }")
     a.evaluate("() => window.__mesa.render()")
     b.evaluate("() => window.__mesa.render()")
 
-    step('Quien empieza no roba en su primer turno y se le avisa')
+    step('Quien empieza cambia de fase sin decidir el mulligan: se queda la mano; y no roba en su primer turno (se le avisa)')
     first = active_name(a)
     fp = pages[first]
     close_sheets(fp)
+    assert fp.locator('.mull [data-a=keep]').count() == 1, 'sigue pendiente el mulligan'
     hand0 = player(a, first)['hand']
+    assert hand0 == 7
     goto_phase(fp, 'Principal 1')
+    until(lambda: a.evaluate(f"window.__mesa.S.room.game.players.find((p) => p.name === '{first}').kept"), 5, 'se queda la mano al cambiar de fase')
+    until(lambda: fp.locator('.mull').count() == 0, 5, 'desaparece la pregunta del mulligan')
+    assert 'cambia de fase sin decidir el mulligan' in logs(a)
     until(lambda: phase_name(fp) == 'Principal 1', 5, 'fase principal')
     assert player(a, first)['hand'] == hand0
     until(lambda: any('quien empieza no roba' in t for t in toasts(fp)), 4, f'aviso de «no robas» a {first}')
@@ -300,6 +320,13 @@ with sync_playwright() as pw:
     zb = a.locator('.zone.cmd-ready').bounding_box()
     assert zb['x'] >= 0 and zb['x'] + zb['width'] <= 360, f'la zona de mando que brilla se ve entera a 360 px: {zb}'
     assert b.locator('.zone.cmd-ready').count() == 0, 'Luis no ve brillar el mando de Ana'
+
+    step('Command Tower solo da colores de tu comandante: con Krenko (rojo) añade {R} sin preguntar')
+    fetch(a, [('Command Tower', 'Al campo')])
+    close_sheets(a)
+    a.locator('.board .cd:has(img[alt="Command Tower"])').first.click()
+    until(lambda: a.evaluate("window.__mesa.S.room.game.players.find((p) => p.name === 'Ana').pool.R") == 1, 5, 'Command Tower añade {R}')
+    assert not sheet_open(a), 'no pregunta el color: Krenko solo es rojo'
     shot(a, 'sim-06-mando-brilla')
 
     step('Luis (invitado): la tierra de dolor cuenta para pagar y resta la vida; las tierras iguales se juntan')
@@ -340,6 +367,44 @@ with sync_playwright() as pw:
     until(lambda: player(a, 'Luis')['life'] == life0 - 1, 6, 'City of Brass hace daño a Luis')
     assert 'City of Brass' in logs(a)
 
+    step('Tierra de dolor con un toque: elige entre {C} y su color (que avisa del daño)')
+    fetch(b, [('Karplusan Forest', 'Al campo')])
+    life0 = player(a, 'Luis')['life']
+    close_sheets(b)
+    b.locator('.board .slot:not(.tapped) .cd:has(img[alt="Karplusan Forest"])').first.click()
+    b.wait_for_selector('#sheet .manapick')
+    opts = b.locator('#sheet .manapick .btn')
+    assert opts.count() == 3, b.inner_text('#sheet')
+    assert '1 de daño' in opts.nth(2).inner_text() and 'daño' not in opts.nth(0).inner_text()
+    shot(b, 'sim-08a-tierra-dolor')
+    opts.nth(2).click()  # {G}
+    until(lambda: a.evaluate("window.__mesa.S.room.game.players.find((p) => p.name === 'Luis').pool.G") == 1, 5, 'añade {G}')
+    until(lambda: player(a, 'Luis')['life'] == life0 - 1, 5, 'la tierra de dolor hace 1 de daño')
+
+    step('Vehículos: Luis tripula Smuggler\'s Copter con un oso y el vehículo se coloca junto a él')
+    fetch(b, [("Smuggler's Copter", 'Al campo'), ('Grizzly Bears', 'Al campo')])
+    cop = '.board .cd:has(img[alt="Smuggler\'s Copter"])'
+    # Antes de tripularlo es un artefacto: va en la fila de abajo, no con las criaturas
+    assert b.locator('.board .brow').first.locator('img[alt="Smuggler\'s Copter"]').count() == 0
+    close_sheets(b)
+    b.locator(cop).first.click()
+    sheet_btn(b, 'Tripular (fuerza 1)')
+    b.wait_for_selector('#sheet .tgc.on')
+    # Propone el oso (recién llegado y con la fuerza justa) en vez de Baloth
+    assert 'Grizzly Bears' in b.inner_text('#sheet .tgc.on'), b.inner_text('#sheet .tgs')
+    assert 'Fuerza elegida: 2 de 1' in b.inner_text('#sheet')
+    shot(b, 'sim-08-tripular')
+    sheet_btn(b, 'Tripular')
+    settle(a, both)
+    copter_iid = cards(a, "Smuggler's Copter", z='battlefield')[0]['iid']
+    until(lambda: a.evaluate(f"!!window.__mesa.S.room.game.cards['{copter_iid}'].crew"), 6, 'el vehículo queda tripulado')
+    assert cards(a, 'Grizzly Bears', z='battlefield')[0]['tapped'], 'el oso se gira al tripular'
+    until(lambda: b.locator(cop + ' .flag.crew').count() == 1, 5, 'Luis ve «Tripulado»')
+    row = b.locator('.board .brow').first.locator('.cd img').evaluate_all('(xs) => xs.map((x) => x.alt)')
+    assert "Smuggler's Copter" in row and row.index("Smuggler's Copter") == row.index('Grizzly Bears') + 1, row
+    shot(b, 'sim-09-tripulado')
+    check_views(a, both)
+
     step('Fuerza y resistencia al día tras recibir daño (Rayo a Baloth 4/5: queda 4/2)')
     end_turn(a, b)
     make_active(a, 'Ana', both)
@@ -355,6 +420,73 @@ with sync_playwright() as pw:
     # Al final del turno se cura: vuelve a 4/5 sin marca
     end_turn(a, a)
     until(lambda: b.locator('.board .cd:has(img[alt="Leatherback Baloth"]) .pt.hurt').count() == 0, 5, 'el daño se cura al final del turno')
+    until(lambda: not a.evaluate(f"!!window.__mesa.S.room.game.cards['{copter_iid}'].crew"), 5, 'el vehículo deja de estar tripulado al final del turno')
+
+    step('Duplicant exilia una criatura de Luis enlazada a él y copia su fuerza y resistencia')
+    end_turn(a, b)
+    make_active(a, 'Ana', both)
+    fetch(a, [('Duplicant', 'Al campo')])
+    settle(a, both)
+    dup = cards(a, 'Duplicant', z='battlefield')[0]['iid']
+    gone = lambda: [c for c in G(a)['cards'] if c['z'] == 'exile' and a.evaluate(f"window.__mesa.S.room.game.cards['{c['iid']}'].exBy") == dup]
+    until(lambda: gone(), 6, 'Duplicant exilia algo')
+    victim = gone()[0]
+    vdef = a.evaluate(f"(() => {{ const r = window.__mesa.S.room; const c = r.game.cards['{victim['iid']}']; const d = r.getDef(c.def); return [d.power, d.toughness]; }})()")
+    close_sheets(a)
+    a.locator('.board .cd:has(img[alt="Duplicant"])').first.click()
+    a.wait_for_selector('#sheet .card-detail')
+    det = a.inner_text('#sheet .card-detail')
+    assert f"{vdef[0]}/{vdef[1]}" in det and 'Ha exiliado' in det and victim['name'] in det, det
+    assert a.locator('.board .cd:has(img[alt="Duplicant"]) .flag.exw').count() == 1
+    shot(a, 'sim-10-duplicant')
+    close_sheets(a)
+
+    step('Exiliar a mano con Oblivion Ring y devolverlo al campo de Luis cuando el anillo se va')
+    fetch(a, [('Oblivion Ring', 'Al campo')])
+    settle(a, both)
+    close_sheets(a)
+    a.locator('.board .cd:has(img[alt="Oblivion Ring"])').first.click()
+    sheet_btn(a, 'Exiliar una carta con Oblivion Ring')
+    a.wait_for_selector('#sheet h4.grp')
+    assert 'Campo de Luis' in a.inner_text('#sheet')
+    a.locator('#sheet .tgc', has_text="Smuggler's Copter").first.click()
+    until(lambda: cards(a, "Smuggler's Copter", z='exile'), 5, 'el vehículo de Luis exiliado')
+    cop_ex = cards(a, "Smuggler's Copter", z='exile')[0]['iid']
+    ring = cards(a, 'Oblivion Ring', z='battlefield')[0]['iid']
+    assert a.evaluate(f"window.__mesa.S.room.game.cards['{cop_ex}'].exBy") == ring
+    assert 'exilia Smuggler\'s Copter con Oblivion Ring' in logs(a)
+    # El anillo se va al cementerio: se avisa y Ana lo devuelve desde el exilio de Luis
+    close_sheets(a)
+    a.locator('.board .cd:has(img[alt="Oblivion Ring"])').first.click()
+    sheet_btn(a, 'Al cementerio')
+    until(lambda: cards(a, 'Oblivion Ring', z='graveyard'), 5, 'el anillo al cementerio')
+    assert 'tenía exiliada Smuggler\'s Copter' in logs(a)
+    close_sheets(a)
+    a.evaluate(f"() => window.__mesa.A.cardMenu({{ i: '{cop_ex}' }})") if a.evaluate("!!window.__mesa.A") else a.evaluate(f"() => {{ const S = window.__mesa.S; S.sheets.push({{ type: 'gcard', iid: '{cop_ex}' }}); window.__mesa.render(); }}")
+    sheet_btn(a, 'Devolver al campo de Luis')
+    until(lambda: cards(a, "Smuggler's Copter", z='battlefield'), 5, 'el vehículo vuelve al campo')
+    assert cards(a, "Smuggler's Copter", z='battlefield')[0]['ctrl'] == pid_of(a, 'Luis')
+    check_views(a, both)
+
+    step('Temporizador de la prioridad: Luis no pasa, sale la cuenta atrás y pasa solo')
+    for q in both:  # se activa (las pruebas lo quitan) y con tiempos cortos: 2,5 s de espera y 3 s de cuenta
+        q.evaluate("() => { const k = 'mtgprox.settings'; const s = JSON.parse(localStorage.getItem(k) || '{}'); s.prioTimer = true; localStorage.setItem(k, JSON.stringify(s)); window.__prioTimes = [2500, 3000]; }")
+    fetch(a, [('Lightning Bolt', 'A la mano')])
+    close_sheets(b)
+    life0 = player(a, 'Luis')['life']
+    cast_at(a, 'Lightning Bolt', 'Luis')
+    until(lambda: G(a)['stack'] == 1 and G(a)['turn']['prio'] == pid_of(a, 'Luis'), 5, 'Luis tiene la prioridad')
+    time.sleep(1.2)
+    assert b.locator('#prioTimer').count() == 0, 'antes de la espera no hay cuenta atrás'
+    until(lambda: b.locator('#prioTimer.mine').count() == 1, 5, 'Luis ve su cuenta atrás')
+    assert 'Pasas la prioridad en' in b.inner_text('#prioTimer'), b.inner_text('#prioTimer')
+    until(lambda: 'Luis pasa la prioridad en' in (a.inner_text('#prioTimer') if a.locator('#prioTimer').count() else ''), 4, 'Ana ve cuánto le queda a Luis')
+    shot(b, 'sim-11-temporizador')
+    until(lambda: player(a, 'Luis')['life'] == life0 - 3 and G(a)['stack'] == 0, 8, 'pasa solo y el rayo se resuelve')
+    assert any('se acabó el tiempo' in t for t in toasts(b)), toasts(b)[-3:]
+    until(lambda: b.locator('#prioTimer').count() == 0, 3, 'la cuenta atrás desaparece')
+    for q in both:
+        q.evaluate("() => { const k = 'mtgprox.settings'; const s = JSON.parse(localStorage.getItem(k) || '{}'); s.prioTimer = false; localStorage.setItem(k, JSON.stringify(s)); delete window.__prioTimes; }")
     check_views(a, both)
 
     leave(a, [b])
