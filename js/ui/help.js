@@ -24,6 +24,7 @@ const SECTIONS = [
       '<b>Lanzar</b>: toca la carta de tu mano y «Lanzar». La app paga girando tus tierras y criaturas de maná. Las cartas que no puedes lanzar ahora salen apagadas.',
       'Criaturas y otras cartas que dan maná: toca la carta y «Girar y añadir su maná». Lo que no gastas se queda en la reserva hasta que cambia el paso.',
       '<b>Robar</b> a mano solo hace falta si una carta te hace robar.',
+      '¿Estás empezando? Activa el <b>modo aprendiz</b> (el birrete de arriba, o «Aprendiz» en el móvil girado): explica cada paso, hace brillar lo que puedes jugar y, al tocar una carta, te dice qué es y por qué no la puedes jugar.',
     ],
   ],
   [

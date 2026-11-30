@@ -53,6 +53,7 @@ La **fase 5** (asistente de reglas) está empezada:
   - Fin de partida: pierde quien llega a 0 vidas, a 10 contadores de veneno, a 21 de daño de un mismo comandante o roba con la biblioteca vacía. Si fue un error, el anfitrión puede devolverlo a la partida desde sus vidas.
   - Regla de leyendas: con dos permanentes legendarios del mismo nombre, su controlador elige con cuál se queda.
   - Limpieza: al final del turno hay que descartarse hasta 7 cartas (salvo Reliquary Tower y similares).
+- **Modo aprendiz**: un botón (el birrete de arriba, «Aprendiz» con el móvil girado o desde el menú) que cada jugador activa solo para sí. Explica el paso del turno y qué puedes hacer ahora (jugar tierra, qué lanzar, quién puede atacar, cómo bloquear, responder en la pila), hace brillar las cartas de la mano que puedes jugar y, al tocar una carta, explica su tipo, sus palabras clave y por qué no la puedes jugar ahora. La guía completa (turno, maná, tipos y palabras clave) se abre con el «?» del recuadro. Los textos están en `js/guide.js`.
 - Las reglas nunca dejan la partida atascada: si la app lee mal una carta, siempre se puede hacer la jugada igualmente y se avisa a todos en el registro. Con «Aplicar las reglas» desactivado, todo esto solo se avisa. Lo que la app no entiende se indica para hacerlo a mano.
 
 ## Cómo funciona la conexión
@@ -114,6 +115,7 @@ js/
                 bloqueos, regla de leyendas, mano máxima y coste final de un hechizo
   mana.js       maná: costes, fuentes de maná, reserva y cómo pagar un coste
   backgrounds.js fondos de la mesa (img/mesa/) y cuál toca en cada partida
+  guide.js      modo aprendiz: consejos según el momento de la partida y explicación de tipos y palabras clave
   layout.js     cómo se coloca la mesa según la pantalla (móvil en vertical, en horizontal u ordenador)
   ui/           pantallas (inicio, mazos, buscador, sala, partida) y componentes
 data/precons.json                          listas de los mazos precon
@@ -133,6 +135,7 @@ npm test                       # lector de listas, validación de formatos y mot
 node tests/e2e/peerserver.cjs  # servidor PeerJS local (en otra terminal)
 python3 -m http.server 8080   # (en otra terminal)
 python3 tests/e2e/run.py       # requiere Playwright: pip install playwright
+python3 tests/e2e/learn.py     # modo aprendiz: consejos, cartas que brillan, guía y que no desborde a 360 px ni en horizontal
 python3 tests/e2e/rules.py     # partidas con las reglas: a dos (jugando el anfitrión y el invitado), Commander, sin reglas y a seis
 ```
 

@@ -719,7 +719,7 @@ with sync_playwright() as pw:
     dfn.wait_for_selector('.incoming .cd.att', timeout=8000)
     assert att_card in dfn.inner_html('.incoming')
     assert dfn.locator('#sheet.open').count() == 0
-    assert 'Esperando los bloqueos' in att.inner_text('.g-bar')
+    att.wait_for_function("document.querySelector('.g-bar')?.innerText.includes('Esperando los bloqueos')", timeout=5000)
     mine = dfn.locator(f'.board .brow:not(.incoming .brow) .cd.can-blk:has(img[alt="{dfn_card}"])')
     mine.first.wait_for(timeout=5000)
     shot(dfn, '16b-blocks')

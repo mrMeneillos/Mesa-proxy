@@ -11,7 +11,8 @@ import { castEffects, activatedAbilities, triggeredAbilities, describe, matchTar
 import { bgById, bgUrl, bgAuthor } from '../backgrounds.js';
 import { setArrowSource } from './arrows.js';
 import { MANA, parseCost, manaCostOf, manaSources, planPayment, costText, manaOptions, potential, poolSize, convokeApply } from '../mana.js';
-import { rulesOn, fieldStatics, charsOf, sourceOf, canTarget, blockIssue, spellCost, colorsOf, landIssues, castTiming, abilityTiming, attackIssues, tapIssues } from '../rules.js';
+import { rulesOn, fieldStatics, charsOf, sourceOf, canTarget, blockIssue, spellCost, colorsOf, landIssues, castTiming, abilityTiming, attackIssues, tapIssues, maxHand } from '../rules.js';
+import { guideTips, cardHelp, PHASE_HELP, KW_HELP, TYPE_HELP } from '../guide.js';
 
 const R = () => S.room;
 const V = () => S.room?.view;
@@ -251,10 +252,140 @@ function handHtml() {
       const cant = land
         ? strict() && landIssues(v, v.me, def, ph, statics()).some((x) => x.code !== 'phase')
         : (manaOn() && d && !castable(c)) || (strict() && d && notNow(castTiming(v, v.me, c, def, ph)));
-      return `<button class="hcard ${cant ? 'cant' : ''}" data-a="cardMenu" data-lp="cardMenu" data-i="${esc(i)}">${cardFace(c)}</button>`;
+      const can = !cant && learnOn() && learn().can.has(i);
+      return `<button class="hcard ${cant ? 'cant' : ''} ${can ? 'can' : ''}" data-a="cardMenu" data-lp="cardMenu" data-i="${esc(i)}">${cardFace(c)}</button>`;
     })
     .join('');
 }
+
+// ---------- modo aprendiz ----------
+// Cada jugador lo activa para sí (se guarda en su móvil). Explica el paso del turno, qué puede hacer
+// ahora y hace brillar las cartas de la mano que puede jugar. Solo usa lo que este jugador ya ve.
+const learnOn = () => !!store.settings().learn;
+let learnMemo = { v: null, r: null };
+function learn() {
+  const v = V();
+  if (learnMemo.v === v) return learnMemo.r;
+  const P = me();
+  const ph = PHASES[v.turn.phase].k;
+  const z = v.zones[v.me];
+  const st = statics();
+  const nm = (c) => nameOf(def(c.def), c.face);
+  const cards = (ids) => ids.map((i) => v.cards[i]).filter((c) => c && def(c.def));
+  const hand = cards(z.hand);
+  const lands = hand.filter((c) => isLand(def(c.def), c.face));
+  // Hechizos de la mano y comandantes en la zona de mando que puedes pagar y lanzar en este momento
+  const spells = [...hand.filter((c) => !isLand(def(c.def), c.face)), ...cards(z.command)];
+  const castNow = spells.filter((c) => (!manaOn() || castable(c)) && !castTiming(v, v.me, c, def, ph).length);
+  const landNow = !!lands.length && !landIssues(v, v.me, def, ph, st).length;
+  const field = cards(z.battlefield).filter((c) => !c.down && isCreature(def(c.def), c.face));
+  const attackers = field.filter((c) => !c.att && !attackIssues(v, v.me, c, def, 'attack', st).length);
+  const facts = {
+    over: !!v.over,
+    out: !!P?.out,
+    mull: !!P && !P.kept,
+    myTurn: v.turn.active === v.me,
+    phase: ph,
+    activeName: pl(v.turn.active)?.name,
+    stackN: v.stack.length,
+    prioMine: v.turn.prio === v.me,
+    prioName: pl(v.turn.prio)?.name,
+    decide: (v.pendingChoice || []).some((x) => x.pid === v.me) || (v.pendingTrig || []).some((t) => t.pid === v.me),
+    blockMine: blocksPendingFor(v, v.me),
+    landNow,
+    landPlayed: (P?.lands || 0) > 0,
+    landInHand: !!lands.length,
+    castNow: castNow.map(nm),
+    instantsNow: castNow.map(nm),
+    attackers: attackers.map(nm),
+    attacking: field.filter((c) => c.att).length,
+    handN: z.hand.length,
+    handMax: maxHand(v, v.me, def, st),
+  };
+  const can = new Set([...castNow.filter((c) => c.z === 'hand').map((c) => c.iid), ...(landNow ? lands.map((c) => c.iid) : [])]);
+  learnMemo = { v, r: { facts, tips: guideTips(facts), can } };
+  return learnMemo.r;
+}
+function guideHtml() {
+  if (!learnOn() || !V()) return '';
+  const g = learn().tips;
+  if (!g) return '';
+  const min = !!S.guideMin;
+  return `<section class="guide ${min ? 'min' : ''}" aria-live="polite">
+    <header><button class="guide-t" data-a="guideMin">${icon('cap')}<b>${esc(g.title)}</b></button><button class="icon-btn" data-a="guideSheet" aria-label="Guía del aprendiz">${icon('help')}</button></header>
+    ${min ? '' : `${g.text ? `<p>${esc(g.text)}</p>` : ''}${g.tips.length ? `<ul>${g.tips.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}`}
+  </section>`;
+}
+const learnBtn = () =>
+  `<button class="icon-btn learn-btn ${learnOn() ? 'on' : ''}" data-a="learnToggle" aria-pressed="${learnOn()}" aria-label="Modo aprendiz" title="Modo aprendiz">${icon('cap')}</button>`;
+A.learnToggle = () => {
+  const on = !learnOn();
+  store.saveSettings({ ...store.settings(), learn: on });
+  S.guideMin = false;
+  closeSheet(true);
+  toast(on ? 'Modo aprendiz activado: te iré explicando cada paso' : 'Modo aprendiz quitado');
+  render();
+};
+A.guideMin = () => {
+  S.guideMin = !S.guideMin;
+  render();
+};
+
+// Explicación de una carta en el modo aprendiz: qué es, sus palabras clave y por qué no se puede jugar ahora
+function learnCardHtml(c, d, mine) {
+  const v = V();
+  const ph = PHASES[v.turn.phase].k;
+  const st = statics();
+  const extra = c.z === 'battlefield' ? [...chars(c).kw] : [];
+  const h = cardHelp(d, c.face, extra);
+  const why = [];
+  if (mine && (c.z === 'hand' || (c.z === 'command' && c.cmd))) {
+    if (isLand(d, c.face)) why.push(...landIssues(v, v.me, def, ph, st).map((x) => x.me));
+    else {
+      why.push(...castTiming(v, v.me, c, def, ph).map((x) => x.me));
+      if (manaOn() && !castable(c)) {
+        const cost = face(d, c.face)?.mana_cost || '';
+        const have = poolSize(me()?.pool || {}) + potential(mySources());
+        why.push(`No te llega el maná: cuesta ${cost || 'lo que pone arriba a la derecha'} y ahora puedes conseguir ${have}`);
+      }
+    }
+  } else if (mine && c.z === 'battlefield' && isCreature(d, c.face) && !c.down) {
+    const at = attackIssues(v, v.me, c, def, 'attack', st).filter((x) => ['sick', 'defender', 'noAttack'].includes(x.code));
+    why.push(...at.map((x) => x.me));
+  }
+  if (!h.types.length && !h.kws.length && !why.length) return '';
+  const item = (x) => `<li><b>${esc(x.name)}</b>: ${esc(x.text)}</li>`;
+  return `<div class="learn-box">
+    <h4>${icon('cap')} Para aprender</h4>
+    ${h.types.length ? `<ul>${h.types.map(item).join('')}</ul>` : ''}
+    ${h.kws.length ? `<p class="lb-t">Sus habilidades</p><ul>${h.kws.map(item).join('')}</ul>` : ''}
+    ${why.length ? `<p class="lb-t">${c.z === 'battlefield' ? 'Ahora' : 'Por qué no puedes jugarla ahora'}</p><ul class="why">${why.map((t) => `<li>${symText(t)}</li>`).join('')}</ul>` : ''}
+  </div>`;
+}
+
+A.guideSheet = () => openSheet('guide');
+SHEETS.guide = {
+  title: () => 'Guía del aprendiz',
+  html() {
+    const v = V();
+    const g = v && learnOn() ? learn().tips : null;
+    const cur = v ? PHASES[v.turn.phase].k : '';
+    const kws = Object.values(KW_HELP).sort((a, b) => a[0].localeCompare(b[0], 'es'));
+    return `<div class="guide-sheet">
+      ${g ? `<h4 class="grp">Ahora: ${esc(g.title)}</h4>${g.text ? `<p>${esc(g.text)}</p>` : ''}<ul>${g.tips.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
+      <h4 class="grp">Cómo se gana</h4>
+      <p>Cada jugador empieza con 20 vidas (40 en Commander). Pierde quien se queda sin vidas, quien tiene que robar sin cartas en la biblioteca o quien llega a 10 contadores de veneno.</p>
+      <h4 class="grp">El turno, paso a paso</h4>
+      <ol class="phases-help">${PHASES.map((p) => `<li class="${p.k === cur ? 'cur' : ''}"><b>${esc(p.n)}</b> ${esc(PHASE_HELP[p.k]?.mine || '')}</li>`).join('')}</ol>
+      <h4 class="grp">El maná</h4>
+      <p>Las cartas se pagan con maná. Las tierras dan maná al girarlas: toca una tierra de tu campo y se gira. Los símbolos de arriba a la derecha de cada carta son su coste: los de color piden maná de ese color y el número, maná de cualquier color.</p>
+      <details><summary>Tipos de carta</summary><ul>${TYPE_HELP.map(([, n, t]) => `<li><b>${esc(n)}</b>: ${esc(t)}</li>`).join('')}</ul></details>
+      <details><summary>Palabras clave</summary><ul>${kws.map(([n, t]) => `<li><b>${esc(n)}</b>: ${esc(t)}</li>`).join('')}</ul></details>
+      <p class="hint">Toca cualquier carta para ver qué es y por qué no la puedes jugar.</p>
+      <div class="actions">${B(learnOn() ? 'Quitar el modo aprendiz' : 'Activar el modo aprendiz', 'learnToggle')}</div>
+    </div>`;
+  },
+};
 
 // ---------- fondo de la mesa ----------
 // Va en un elemento fijo detrás de todo (body::before), así no parpadea al redibujar la partida
@@ -446,12 +577,13 @@ SCREENS.game = {
     // Móvil en vertical: una columna, como siempre
     if (S.layout === 'tall')
       return `<div class="game">
-      <header class="g-top">${menuBtn}${phase}${fsBtn()}${logBtn}</header>
+      <header class="g-top">${menuBtn}${phase}${learnBtn()}${fsBtn()}${logBtn}</header>
       ${status}
       ${over}
       <div class="players" data-keep="players">${playersHtml()}</div>
       ${stackHtml()}
       ${mull}
+      ${guideHtml()}
       <section class="board" data-keep="board">
         ${viewingBar}
         ${boardHtml(S.viewPid)}
@@ -482,10 +614,12 @@ SCREENS.game = {
         ${over}
         ${split ? '' : stackHtml()}
         ${mull}
+        ${guideHtml()}
         ${split ? `${opp ? half(opp, true) : ''}${half(v.me, false)}` : `<section class="board" data-keep="board">${viewingBar}${boardHtml(S.viewPid, true)}</section>`}
       </div>
       <div class="hand" data-keep="hand">${handHtml()}</div>
       <div class="g-act" data-keep="act">
+        ${learnOn() ? '' : `<button class="btn small learn-on" data-a="learnToggle">${icon('cap')} Aprendiz</button>`}
         ${manaBarHtml(true)}
         ${split ? stackHtml() : ''}
         <footer class="g-bar">${barHtml()}</footer>
@@ -755,6 +889,7 @@ SHEETS.gcard = {
         ${c.att ? `<p class="hint">Ataca ${esc(attackLabel(c))}</p>` : ''}
         ${c.blk && v.cards[c.blkOf] ? `<p class="hint">Bloquea a ${esc(nameOf(def(v.cards[c.blkOf].def), v.cards[c.blkOf].face))}</p>` : ''}
       </div>
+      ${learnOn() && !hidden && d ? learnCardHtml(c, d, mine) : ''}
       ${abBtns.length ? `<h4 class="grp">Habilidades</h4><div class="actions">${abBtns.join('')}</div>` : ''}
       <div class="actions grid2">${acts.join('')}</div>
       <h4 class="grp">Mover</h4>
@@ -1955,6 +2090,7 @@ SHEETS.gmenu = {
       ${B('Crear ficha', 'gTokensFree')}${B('Efecto a la pila', 'gAbilFree')}
       ${B('Revelar mi mano', 'revealHand')}${r.isHost ? B('Revancha', 'rematch') : ''}
       ${B(fxOn() ? 'Quitar el combate visual' : 'Poner el combate visual', 'fxMenu')}
+      ${B(learnOn() ? 'Quitar el modo aprendiz' : 'Modo aprendiz', 'learnToggle')}
       ${fsOk() ? B(fsEl() ? 'Salir de pantalla completa' : touchDevice() ? 'Pantalla completa en horizontal' : 'Pantalla completa', 'fullscreen') : ''}
     </div>
     ${!fsOk() && touchDevice() && !standalone() ? '<p class="hint">Para jugar sin barras en iPhone: en Safari pulsa Compartir › «Añadir a pantalla de inicio», abre Mesa Proxy desde ese icono y gira el móvil.</p>' : ''}
