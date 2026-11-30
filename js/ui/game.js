@@ -8,7 +8,7 @@ import { S, SCREENS, SHEETS, A, go, render, renderSheet, toast, openSheet, close
 import { shownOpponent } from '../layout.js';
 import { leaveRoom } from './room.js';
 import { castEffects, activatedAbilities, triggeredAbilities, describe, matchTarget, xHint, kwName, castOptions, selfKeywords } from '../effects.js';
-import { bgById, bgUrl, bgPage } from '../backgrounds.js';
+import { bgById, bgUrl, bgAuthor } from '../backgrounds.js';
 import { MANA, parseCost, manaCostOf, manaSources, planPayment, costText, manaOptions, potential, poolSize, convokeApply } from '../mana.js';
 import { rulesOn, fieldStatics, charsOf, sourceOf, canTarget, blockIssue, spellCost, colorsOf, landIssues, castTiming, abilityTiming, attackIssues, tapIssues } from '../rules.js';
 
@@ -1944,7 +1944,8 @@ SHEETS.gmenu = {
     <div class="actions grid2">${B('Rendirse', 'concede', {}, 'danger')}${B('Salir', 'gLeave')}</div>
     ${(() => {
       const b = bgById(V()?.settings.bg);
-      return `<p class="hint bg-credit">Fondo: <a href="${esc(bgPage(b))}" target="_blank" rel="noopener">${esc(b.name)}</a>, de ${esc(b.author)} · dominio público</p>`;
+      const who = b.link ? `<a href="${esc(b.link)}" target="_blank" rel="noopener">${esc(b.author)}</a>` : esc(bgAuthor(b));
+      return `<p class="hint bg-credit">Fondo: ${esc(b.name)}, de ${who} · <a href="#" data-a="help" data-open="credits" data-close="1">Créditos</a></p>`;
     })()}
     <div class="actions">${B(`${icon('help')} Ayuda`, 'help', { close: 1, open: 'turn' })}</div>`;
   },

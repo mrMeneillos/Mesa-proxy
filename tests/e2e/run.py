@@ -506,6 +506,12 @@ with sync_playwright() as pw:
     a.wait_for_function('!document.fullscreenElement', timeout=4000)
     a.get_by_role('button', name='Menú').click()
     assert a.inner_text('#sheet .bg-credit').startswith('Fondo: ')
+    # «Créditos» abre la Ayuda en la lista de autores de los fondos
+    a.locator('#sheet .bg-credit [data-open=credits]').click()
+    a.wait_for_function("document.querySelector('#sheet.open .helpbox details[open] summary')?.textContent === 'Créditos de los fondos'", timeout=4000)
+    assert 'Sandara' in a.inner_text('#sheet .helpbox details[open]')
+    a.locator('#sheet .sheet-h [data-a=sheetClose]').first.click()
+    a.get_by_role('button', name='Menú').click()
     shot(a, '09-menu')
     sheet_btn(a, 'Salir')
     a.locator('#dialog button', has_text='Sí').click()

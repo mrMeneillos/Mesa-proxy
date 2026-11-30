@@ -1,6 +1,8 @@
 // Ayuda: qué se puede hacer y cómo, en pocas líneas. Se abre con el botón «?» de la portada y desde
 // el menú de la partida (allí empieza abierta la parte de la partida).
 import { SHEETS, A, openSheet, closeSheet } from './core.js';
+import { esc } from '../util.js';
+import { BACKGROUNDS, bgAuthor, REPO_ISSUES } from '../backgrounds.js';
 
 const SECTIONS = [
   [
@@ -63,10 +65,16 @@ const SECTIONS = [
   ],
 ];
 
+// Créditos de las imágenes de fondo de la mesa
+const credits = () =>
+  BACKGROUNDS.map((b) => `<b>${esc(b.name)}</b>: ${b.link ? `<a href="${esc(b.link)}" target="_blank" rel="noopener">${esc(b.author)}</a>` : esc(bgAuthor(b))}`).concat(
+    `¿Eres autor de alguna y quieres que pongamos tu nombre o que la quitemos? <a href="${REPO_ISSUES}" target="_blank" rel="noopener">Avísanos en GitHub</a>.`
+  );
+
 SHEETS.help = {
   title: () => 'Ayuda',
   wide: true,
-  html: (sh) => `<div class="helpbox">${SECTIONS.map(
+  html: (sh) => `<div class="helpbox">${[...SECTIONS, ['credits', 'Créditos de los fondos', credits()]].map(
     ([k, title, items]) => `<details ${k === (sh.open || 'start') ? 'open' : ''}><summary>${title}</summary><ul>${items.map((x) => `<li>${x}</li>`).join('')}</ul></details>`
   ).join('')}
   <p class="hint">Mesa Proxy es gratuita y no oficial. Los datos e imágenes de las cartas vienen de Scryfall.</p></div>`,

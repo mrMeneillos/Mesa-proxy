@@ -142,21 +142,23 @@ La prueba completa simula la API de Scryfall, importa mazos (y los pasa del cast
 
 ## Fondos de la mesa
 
-Cada partida tiene de fondo una imagen distinta (dragones, monstruos marinos, abadías, cuevas, nebulosas…; la elige el anfitrión y todos ven la misma). Todas son de uso libre: cuadros y grabados antiguos en dominio público e imágenes de la NASA, sacados de [Wikimedia Commons](https://commons.wikimedia.org). El menú de la partida muestra el título y el autor con un enlace a su ficha. Están en `img/mesa/` en WebP y se guardan en el móvil al verlas, para jugar sin conexión. La lista, con la parte que se ve en vertical (`pos`) y cuánto se oscurece (`dim`), está en `js/backgrounds.js`. Para añadir una, usa solo imágenes con licencia libre: guárdala como `img/mesa/<id>.webp` (unos 1600 px de ancho) y añade su línea a la lista.
+Cada partida tiene de fondo una imagen de fantasía distinta (dragones, Cthulhu, una catedral, una cueva, una nebulosa…; la elige el anfitrión y todos ven la misma). Están en `img/mesa/` en WebP y se guardan en el móvil al verlas, para jugar sin conexión. La lista, con la parte que se ve en vertical (`pos`), cuánto se oscurece (`dim`) y su autor, está en `js/backgrounds.js`. Para añadir una: guárdala como `img/mesa/<id>.webp` (unos 1600 px de ancho) y añade su línea con el autor.
 
-| Fondo | Autor (ficha en Commons) |
+Las imágenes son de sus autores; se usan sin ánimo de lucro y con su crédito. El menú de la partida muestra el autor del fondo y la Ayuda tiene la lista completa. Si eres autor de alguna y quieres que pongamos tu nombre o que la quitemos, [abre un aviso](https://github.com/mrMeneillos/Mesa-proxy/issues).
+
+| Fondo | Autor |
 |---|---|
-| Dobrynia contra el dragón de siete cabezas | [Víktor Vasnetsov](https://commons.wikimedia.org/wiki/File:Zmei_Gorinich_%28colour_fixed%29.jpg) |
-| San Jorge y el dragón | [Paolo Uccello](https://commons.wikimedia.org/wiki/File:Saint_George_and_the_Dragon_by_Paolo_Uccello_%28London%29_01.jpg) |
-| La destrucción del Leviatán | [Gustave Doré](https://commons.wikimedia.org/wiki/File:Destruction_of_Leviathan.png) |
-| Pandemónium | [John Martin](https://commons.wikimedia.org/wiki/File:John_Martin_Le_Pandemonium_Louvre.JPG) |
-| Abadía en el robledal | [Caspar David Friedrich](https://commons.wikimedia.org/wiki/File:Caspar_David_Friedrich_-_Abtei_im_Eichwald_-_Google_Art_Project.jpg) |
-| El mar de hielo | [Caspar David Friedrich](https://commons.wikimedia.org/wiki/File:Caspar_David_Friedrich_-_Das_Eismeer_-_Hamburger_Kunsthalle_-_02.jpg) |
-| Cascadas de Kaaterskill | [Thomas Cole](https://commons.wikimedia.org/wiki/File:Cole_Thomas_Kaaterskill_Falls_1826.jpg) |
-| Gruta al atardecer | [Joseph Wright of Derby](https://commons.wikimedia.org/wiki/File:Joseph_Wright_of_Derby_-_A_Grotto_in_the_Gulf_of_Salerno,_Sunset_-_Google_Art_Project.jpg) |
-| La copa del titán | [Thomas Cole](https://commons.wikimedia.org/wiki/File:The_Titan%27s_Goblet_MET_DP-12799-001.jpg) |
-| Acantilados cósmicos | [NASA, ESA, CSA y STScI](https://commons.wikimedia.org/wiki/File:NASA%E2%80%99s_Webb_Reveals_Cosmic_Cliffs,_Glittering_Landscape_of_Star_Birth.jpg) |
-| Nebulosa del Cangrejo | [NASA y ESA](https://commons.wikimedia.org/wiki/File:Crab_Nebula.jpg) |
+| Dragón en la ventisca | [Sandara](https://www.deviantart.com/sandara) |
+| Cascada de los ciervos | sin identificar |
+| Catedral de los cuervos | sin identificar |
+| Cthulhu sobre la ciudad | sin identificar (firmada en la imagen) |
+| Dragón de luz azul | sin identificar |
+| Cthulhu en las profundidades | sin identificar |
+| Nebulosa | sin identificar |
+| Cueva de cristales | sin identificar (firmada en la imagen) |
+| Dragón rojo y héroes | Wizards of the Coast (Dungeons & Dragons) |
+| Ciudad del gran árbol | sin identificar |
+| Estallido de energía | sin identificar |
 
 ## Aviso legal
 
