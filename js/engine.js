@@ -5,7 +5,7 @@
 import { shuffle as shuf, clampInt } from './util.js';
 import { typeOf, nameOf, isPermanentType, loyaltyOf, isLand, isCreature } from './cardinfo.js';
 import { castEffects, activatedAbilities, triggeredAbilities, entersWith, describe, normText, kwName } from './effects.js';
-import { emptyPool, parseCost, manaCostOf, manaSources, planPayment, allocate, costText, manaOptions, convokeApply, MANA } from './mana.js';
+import { emptyPool, parseCost, manaCostOf, manaSources, planPayment, allocate, costText, manaOptions, convokeApply, MANA, manaPain } from './mana.js';
 import { rulesOn, fieldCards, fieldStatics, charsOf, sourceOf, canTarget, quality, qualityName, blockIssue, legendDupes, maxHand, spellCost, colorsOf, landIssues, castTiming, abilityTiming, attackIssues, tapIssues } from './rules.js';
 
 export const PHASES = [
@@ -959,6 +959,8 @@ function specMatch(st, sp, ev, L) {
       return ev.type === 'block' && ev.card.iid === L.iid;
     case 'combatDamage':
       return ev.type === 'combatDamage' && ev.card.iid === L.iid;
+    case 'tapped':
+      return ev.type === 'tapped' && ev.card.iid === L.iid;
     case 'phase':
       return ev.type === 'phase' && onField && ev.phase === sp.phase && whoOk(sp.who, st.turn.active, L.ctrl);
     case 'cast':
@@ -977,6 +979,13 @@ function specMatch(st, sp, ev, L) {
   const t = ev.typeLine || '';
   if (!sp.types.some((ty) => ty === 'permanent' || new RegExp(`\\b${ty}\\b`, 'i').test(t))) return false;
   return !sp.sub || new RegExp(`\\b${sp.sub}s?\\b`, 'i').test(t);
+}
+
+// Gira un permanente que estaba sin girar: dispara «whenever ~ becomes tapped» (City of Brass)
+function tapCard(st, c, ctx) {
+  if (c.tapped) return;
+  c.tapped = true;
+  raise(st, { type: 'tapped', card: c }, ctx);
 }
 
 // Un evento: se buscan disparos en las cartas del campo (y en la que sale, si sale del campo)
@@ -1054,13 +1063,22 @@ function payMana(st, P, costStr, { x = 0, extra = 0, reduce = 0, skip = null, co
   const plan = planPayment(P.pool, manaSources(field, ctx.getDef, P.id, [...[].concat(skip || []), ...conv.map((c) => c.iid)]), cost);
   if (!plan.ok) return { ok: false, missing: costText(plan.missing) };
   const names = [];
+  const pains = [];
   for (const t of plan.taps) {
     const c = st.cards[t.iid];
-    c.tapped = true;
+    tapCard(st, c, ctx);
     for (const m of t.bundle) P.pool[m]++;
     names.push(nameFor(st, c, ctx));
+    if (t.pain) pains.push(c);
   }
-  for (const c of conv) c.tapped = true;
+  for (const c of conv) tapCard(st, c, ctx);
+  // Tierras de dolor y talismanes: el maná de color te hace daño (como al girarlas a mano)
+  for (const c of pains) {
+    const t = plan.taps.find((x) => x.iid === c.iid);
+    const ab = activatedAbilities(ctx.getDef(c.def), c.face)[t.idx];
+    const fx = (ab?.fx || []).filter((e) => e.t !== 'mana' && manaPain(e));
+    if (fx.length) applyFx(st, { ctrl: P.id, src: c.iid, srcName: nameFor(st, c, ctx), fx, rest: [] }, ctx);
+  }
   const r = allocate(P.pool, cost);
   P.pool = r.pool;
   const life = r.left.phy.length * 2;
@@ -1352,7 +1370,7 @@ function advance(st, ctx) {
   const act = st.turn.active;
   if (k === 'draw' && st.settings.autoDraw !== false) {
     const skip = st.turn.n === 1 && act === st.turn.first && alive(st).length === 2;
-    if (skip) log(st, `${pname(st, act)} no roba en su primer turno (partida a dos).`);
+    if (skip) log(st, `${pname(st, act)} no roba en su primer turno (partida a dos).`, { k: 'nodraw', by: act });
     else {
       const got = drawN(st, act, 1, ctx);
       log(st, got ? `${pname(st, act)} roba por el turno.` : `${pname(st, act)} no puede robar: su biblioteca está vacía.`, { k: got ? '' : 'warn' });
@@ -1635,7 +1653,7 @@ const ACTIONS = {
     payWards(st, P, wards, nm);
     if (c.ctrl !== P.id) warns.push(`no controlas ${nm}`);
     if (ab.cost.tap) {
-      c.tapped = true;
+      tapCard(st, c, ctx);
       paid.push('la gira');
     }
     if (ab.cost.untap) {
@@ -1846,7 +1864,10 @@ const ACTIONS = {
       const stop = ruleCheck(st, P, a, early.map((c) => ({ me: `${nameFor(st, c, ctx)} ha entrado girada este turno: no se endereza ni da maná hasta tu próximo paso de enderezar`, all: `endereza ${nameFor(st, c, ctx)}, que entró girada este turno` })));
       if (stop) return err(stop);
     }
-    for (const c of cs) c.tapped = val;
+    for (const c of cs) {
+      if (val) tapCard(st, c, ctx);
+      else c.tapped = false;
+    }
     const foreign = cs.filter((c) => c.ctrl !== P.id);
     if (foreign.length) log(st, `${P.name} ${val ? 'gira' : 'endereza'} ${foreign.map((c) => nameFor(st, c, ctx)).join(', ')}.`, { by: P.id });
   },
@@ -1867,7 +1888,7 @@ const ACTIONS = {
       c.att = true;
       c.attTo = to;
       if (!ch.kw.has('vigilance') && !c.tapped) {
-        c.tapped = true;
+        tapCard(st, c, ctx);
         c.attT = true;
       }
       log(st, `${P.name} ataca a ${targetName(st, to, ctx)} con ${nm}.`, { k: 'combat', by: P.id });

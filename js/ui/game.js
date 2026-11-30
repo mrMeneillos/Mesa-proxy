@@ -87,7 +87,10 @@ function badges(c) {
   const ch = c.z === 'battlefield' && d ? chars(c) : null;
   const pt = ch && isCreature(d, c.face) && ch.p != null ? ch : null;
   let extra = '';
-  if (pt?.changed) extra += `<b class="pt">${esc(pt.p)}/${esc(pt.t)}</b>`;
+  // Fuerza/resistencia de ahora: con efectos o contadores, y con el daño recibido restado de la resistencia
+  const hurt = pt && c.dmg > 0 && Number.isFinite(parseInt(pt.t, 10)) ? Math.max(0, parseInt(pt.t, 10) - c.dmg) : null;
+  if (hurt != null) extra += `<b class="pt hurt" title="${esc(`${pt.p}/${pt.t} con ${c.dmg} de daño`)}">${esc(pt.p)}/${hurt}</b>`;
+  else if (pt?.changed) extra += `<b class="pt">${esc(pt.p)}/${esc(pt.t)}</b>`;
   if (c.sick && d && isCreature(d, c.face) && !ch?.kw.has('haste') && c.z === 'battlefield') extra += '<b class="sick" title="Mareo de invocación">zz</b>';
   const host = c.attach && V().cards[c.attach];
   if (host) extra += `<b class="on">→ ${esc(host.def && !(host.down && host.ctrl !== V().me) ? nameOf(def(host.def), host.face) : 'boca abajo')}</b>`;
@@ -96,7 +99,7 @@ function badges(c) {
   if (c.tok) extra += '<b class="flag tok">Ficha</b>';
   if (c.cmd) extra += `<b class="flag cmd">${icon('crown')}</b>`;
   if (c.note) extra += `<b class="note">${esc(c.note)}</b>`;
-  if (c.dmg && c.z === 'battlefield') extra += `<b class="dmg">${c.dmg} daño</b>`;
+  if (c.dmg && c.z === 'battlefield' && hurt == null) extra += `<b class="dmg">${c.dmg} daño</b>`;
   return `${out.length ? `<span class="ctrs">${out.join('')}</span>` : ''}${extra}`;
 }
 
@@ -112,14 +115,21 @@ function cardBtn(c, { a = 'cardMenu', extraCls = '', count = 0, ids = '' } = {})
     </button></div>`;
 }
 
-// Agrupa tierras iguales para que ocupen menos
+// Agrupa las tierras iguales para que ocupen menos, aunque no se jugaran seguidas: cada una se une al
+// grupo de su misma carta (en el sitio de la primera que se jugó). Con contadores o notas van sueltas.
 function landGroups(cards) {
   const groups = [];
+  const byKey = new Map();
   for (const c of cards) {
-    const simple = !Object.keys(c.ctr || {}).length && !c.note && !c.att && !c.down;
-    const g = groups[groups.length - 1];
-    if (simple && g && g.simple && g.def === c.def && g.face === c.face) g.items.push(c);
-    else groups.push({ def: c.def, face: c.face, simple, items: [c] });
+    const simple = !Object.keys(c.ctr || {}).length && !c.note && !c.att && !c.down && !c.attach;
+    const key = `${c.def}|${c.face || 0}`;
+    const g = simple && byKey.get(key);
+    if (g) g.items.push(c);
+    else {
+      const ng = { def: c.def, face: c.face, simple, items: [c] };
+      groups.push(ng);
+      if (simple) byKey.set(key, ng);
+    }
   }
   return groups;
 }
@@ -452,6 +462,19 @@ function manaBarHtml(always = false) {
   return `<button class="manabar" data-a="manaSheet"><span>${chips ? `Reserva: ${chips}` : 'Reserva vacía'}</span><small>${pot ? `${pot} más sin girar` : 'sin fuentes de maná libres'}</small></button>`;
 }
 
+// Tu comandante se puede lanzar ahora (te llega el maná, con su impuesto, y es el momento): la zona de
+// mando brilla como las criaturas que pueden atacar (con el combate visual activado)
+function cmdReady() {
+  const v = V();
+  if (!fxOn() || !manaOn() || v.over || me()?.out) return false;
+  const ph = PHASES[v.turn.phase].k;
+  return v.zones[v.me].command.some((i) => {
+    const c = v.cards[i];
+    const d = c && def(c.def);
+    return d && !isLand(d, c.face) && !castTiming(v, v.me, c, def, ph).length && castable(c);
+  });
+}
+
 function zonesHtml(pid) {
   const v = V();
   const z = v.zones[pid];
@@ -462,11 +485,14 @@ function zonesHtml(pid) {
     const src = d && !c.down ? imgOf(d, c.face, 'small') : null;
     return src ? `<img src="${esc(src)}" alt="">` : '';
   };
-  return `
+  const ready = mine && cmdReady();
+  const cmd = z.command.length || v.settings.commander ? `<button class="zone ${ready ? 'cmd-ready' : ''}" data-a="zone" data-id="${esc(pid)}" data-z="command">${top(z.command)}<b>${z.command.length}</b><small>Mando</small></button>` : '';
+  // Si puedes lanzar tu comandante, su zona va la primera (en el móvil la fila no cabe entera)
+  return `${ready ? cmd : ''}
     <button class="zone ${mine ? 'lib' : ''}" data-a="${mine ? 'libMenu' : 'noop'}" data-id="${esc(pid)}"><span class="back mini"></span><b>${z.lib}</b><small>Biblioteca</small></button>
     <button class="zone" data-a="zone" data-id="${esc(pid)}" data-z="graveyard">${top(z.graveyard)}<b>${z.graveyard.length}</b><small>Cementerio</small></button>
     <button class="zone" data-a="zone" data-id="${esc(pid)}" data-z="exile">${top(z.exile)}<b>${z.exile.length}</b><small>Exilio</small></button>
-    ${z.command.length || v.settings.commander ? `<button class="zone" data-a="zone" data-id="${esc(pid)}" data-z="command">${top(z.command)}<b>${z.command.length}</b><small>Mando</small></button>` : ''}`;
+    ${ready ? '' : cmd}`;
 }
 
 // ---------- pantalla completa ----------
@@ -528,7 +554,8 @@ function inspectHtml() {
   if (hidden) return '<span class="back big"></span>';
   const src = imgOf(d, c.face || 0, 'normal');
   const pt = c.z === 'battlefield' && isCreature(d, c.face) ? ptN(c) : null;
-  const notes = [pt?.changed ? `Ahora ${pt.p}/${pt.t}` : '', c.dmg && c.z === 'battlefield' ? `${c.dmg} daño` : '', c.note || ''].filter(Boolean);
+  const left = pt && c.dmg && Number.isFinite(parseInt(pt.t, 10)) ? Math.max(0, parseInt(pt.t, 10) - c.dmg) : null;
+  const notes = [left != null ? `Ahora ${pt.p}/${left} (${c.dmg} daño)` : pt?.changed ? `Ahora ${pt.p}/${pt.t}` : '', left == null && c.dmg && c.z === 'battlefield' ? `${c.dmg} daño` : '', c.note || ''].filter(Boolean);
   return `${src ? `<img src="${esc(src)}" alt="${esc(nameOf(d, c.face || 0))}">` : `<span class="txtcard big"><b>${esc(nameOf(d, c.face || 0))}</b><i>${esc(typeOf(d, c.face || 0))}</i></span>`}
     ${notes.length ? `<p>${esc(notes.join(' · '))}</p>` : ''}`;
 }
@@ -892,7 +919,7 @@ SHEETS.gcard = {
         ${onIt.length ? `<p class="hint">Lleva: ${esc(onIt.map((x) => nameOf(def(x.def), x.face)).join(', '))}</p>` : ''}
         ${Object.keys(c.ctr || {}).length ? `<p class="hint">Contadores: ${Object.entries(c.ctr).map(([k, n]) => `${esc(k === 'loyalty' ? 'lealtad' : k)} ${n}`).join(', ')}</p>` : ''}
         ${c.note ? `<p class="hint">Nota: ${esc(c.note)}</p>` : ''}
-        ${c.dmg ? `<p class="hint">Daño recibido este turno: ${c.dmg}</p>` : ''}
+        ${c.dmg ? `<p class="hint warn-t">Daño recibido este turno: ${c.dmg}${ptNow && Number.isFinite(parseInt(ptNow.t, 10)) ? ` · le queda${Math.max(0, parseInt(ptNow.t, 10) - c.dmg) === 1 ? '' : 'n'} ${Math.max(0, parseInt(ptNow.t, 10) - c.dmg)} de resistencia (se cura al final del turno)` : ''}</p>` : ''}
         ${c.att ? `<p class="hint">Ataca ${esc(attackLabel(c))}</p>` : ''}
         ${c.blk && v.cards[c.blkOf] ? `<p class="hint">Bloquea a ${esc(nameOf(def(v.cards[c.blkOf].def), v.cards[c.blkOf].face))}</p>` : ''}
       </div>
@@ -1012,7 +1039,11 @@ function payPreview(plan, cp = null) {
   if (cp?.used.length) parts.push(`convocando con ${cp.used.map(nm).join(', ')}`);
   if (cp?.nDelve) parts.push(`exiliando ${cp.nDelve} carta${cp.nDelve === 1 ? '' : 's'} del cementerio`);
   if (plan.life) parts.push(`pagando ${plan.life} vidas`);
-  return parts.length ? `Se paga ${parts.join(', ')}.` : 'Se paga con tu reserva.';
+  // Lo que duele al pagar: tierras de dolor y talismanes (maná de color) y las que disparan al girarse (City of Brass)
+  const pain = plan.taps.reduce((n, t) => n + (t.pain || 0), 0);
+  const onTap = plan.taps.filter((t) => { const c = v.cards[t.iid]; const d = c && def(c.def); return d && triggeredAbilities(d, c.face).some((tr) => tr.specs.some((sp) => sp.ev === 'tapped')); });
+  const hurt = [pain ? `te hace ${pain} de daño` : '', onTap.length ? `se dispara ${onTap.map((t) => nm(t.iid)).join(', ')} al girarse` : ''].filter(Boolean).join(' y ');
+  return (parts.length ? `Se paga ${parts.join(', ')}.` : 'Se paga con tu reserva.') + (hurt ? ` Ojo: ${hurt}.` : '');
 }
 
 // Cómo se paga: estímulo, evocar, convocar (girar criaturas) y excavar (exiliar del cementerio)

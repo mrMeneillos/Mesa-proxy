@@ -397,7 +397,8 @@ body[data-screen='game'] { overflow: hidden; overscroll-behavior: none; }
 .ctr { font-size: 11px; font-weight: 800; padding: 1px 5px; border-radius: 6px; background: rgba(0, 0, 0, 0.82); color: #fff; white-space: nowrap; }
 .ctr.loy { background: #222; border: 2px solid #ddd; font-size: 14px; min-width: 26px; border-radius: 6px 6px 12px 12px; }
 .cd .pt { position: absolute; right: 3px; bottom: 4px; font-size: 13px; font-weight: 800; padding: 1px 6px; border-radius: 6px; background: var(--brass); color: #021029; }
-.cd .sick { position: absolute; right: 4px; top: 4px; font-size: 11px; font-weight: 800; padding: 0 5px; border-radius: 99px; background: rgba(0, 0, 0, 0.75); color: #bcd; font-style: italic; }
+/* Mareo de invocación: en el centro de la carta (arriba a la derecha lo tapaba la corona del comandante) */
+.cd .sick { position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%); font-size: 13px; font-weight: 800; padding: 1px 8px; border-radius: 99px; background: rgba(0, 0, 0, 0.8); color: #cde; font-style: italic; border: 1px solid rgba(140, 190, 255, 0.5); pointer-events: none; }
 .cd .flag { position: absolute; left: 50%; transform: translateX(-50%); bottom: 26%; font-size: 11px; font-weight: 800; padding: 1px 6px; border-radius: 6px; white-space: nowrap; }
 .flag.att { background: var(--red); }
 .flag.blk { background: var(--blue); color: #061522; }
@@ -451,6 +452,7 @@ body[data-screen='game'] { overflow: hidden; overscroll-behavior: none; }
 .tgc.on small { color: #3b2a08; }
 .resp-top { margin-bottom: 8px; }
 .resp-top small { color: var(--muted); }
+.cd .pt.hurt { background: var(--red); color: #fff; box-shadow: 0 0 8px rgba(255, 70, 70, 0.7); }
 .cd .dmg { position: absolute; left: 3px; bottom: 4px; font-size: 11px; font-weight: 800; padding: 1px 5px; border-radius: 6px; background: var(--red); color: #fff; }
 
 /* ---------- maná ---------- */
@@ -627,6 +629,7 @@ body[data-layout='wide'][data-screen='game'] #toasts { top: auto; bottom: calc(1
 .cd.lev { translate: 0 -7px; scale: 1.05; z-index: 3; }
 .cd.lev > img { box-shadow: 0 14px 18px rgba(0, 0, 0, 0.65); }
 .cd.can-att > img { animation: glow-att 1.6s ease-in-out infinite; }
+.zone.cmd-ready { animation: glow-att 1.6s ease-in-out infinite; border-color: rgba(255, 138, 42, 0.9); }
 .cd.can-blk > img { animation: glow-blk 1.6s ease-in-out infinite; }
 .cd.tgt > img { animation: glow-att 1.2s ease-in-out infinite; }
 .cd.sel > img { outline: 3px solid #4fb0ff; outline-offset: 1px; box-shadow: 0 0 16px 6px rgba(79, 176, 255, 0.85); }

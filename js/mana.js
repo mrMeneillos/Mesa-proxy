@@ -94,6 +94,9 @@ export function manaOptions(text) {
 // Fuentes de maná sin usar de un jugador: permanentes que controla, sin girar, con una habilidad
 // de maná cuyo único coste es {T}. Las que hacen algo más (p. ej. te hacen daño) no se usan solas.
 // cards: lista de cartas del campo; skip: carta (o lista de cartas) que no cuenta: la que paga girándose a sí misma, las que convocan
+// Lo que una habilidad de maná hace además y se aplica al pagar con ella: daño o pérdida de vida para ti
+export const manaPain = (e) => (e.t === 'damage' || e.t === 'lose' || e.t === 'loseLife') && e.who === 'you';
+
 export function manaSources(cards, getDef, pid, skip = null) {
   const out = [];
   const no = new Set([].concat(skip || []));
@@ -106,8 +109,9 @@ export function manaSources(cards, getDef, pid, skip = null) {
     activatedAbilities(d, c.face).forEach((ab, idx) => {
       const k = ab.cost;
       if (!ab.mana || !k.tap || k.mana || k.untap || k.sacSelf || k.life || k.ctr || k.other.length || k.loyalty != null) return;
-      if (ab.side) return;
-      for (const bundle of manaOptions(ab.fx.find((e) => e.t === 'mana').mana)) opts.push({ idx, bundle });
+      // Con algo más (tierras de dolor, talismanes, Path of Ancestry...): cuentan igual; si te hacen daño, se apunta
+      const pain = ab.side ? ab.fx.filter(manaPain).reduce((n, e) => n + (e.n || 0), 0) : 0;
+      for (const bundle of manaOptions(ab.fx.find((e) => e.t === 'mana').mana)) opts.push({ idx, bundle, ...(pain ? { pain } : {}) });
     });
     if (opts.length) out.push({ iid: c.iid, name: d.name, opts });
   }
@@ -164,7 +168,7 @@ export function planPayment(pool, sources, cost) {
   for (const h of L.hyb) units.push({ any: h });
   for (const c of L.phy) units.push({ any: [c], phy: true });
   // Las fuentes menos versátiles primero (así las tierras dobles quedan para cuando hacen falta)
-  const flex = (s) => new Set(s.opts.flatMap((o) => o.bundle)).size;
+  const flex = (s) => new Set(s.opts.flatMap((o) => o.bundle)).size + (s.opts.some((o) => o.pain) ? 10 : 0); // las que duelen, las últimas
   const srcs = [...sources].sort((a, b) => flex(a) - flex(b));
   let steps = 0;
   let best = null;
@@ -182,8 +186,8 @@ export function planPayment(pool, sources, cost) {
     const rest = srcs.filter((s) => !used.has(s.iid)).sort((a, b) => (a.opts.every((o) => o.bundle.every((m) => m === 'C')) ? -1 : 0) - (b.opts.every((o) => o.bundle.every((m) => m === 'C')) ? -1 : 0) || flex(a) - flex(b));
     for (const s of rest) {
       if (need <= 0) break;
-      const o = s.opts.reduce((x, y) => (y.bundle.length > x.bundle.length ? y : x));
-      taps.push({ iid: s.iid, idx: o.idx, bundle: o.bundle });
+      const o = s.opts.reduce((x, y) => (y.bundle.length > x.bundle.length || (y.bundle.length === x.bundle.length && (x.pain || 0) > (y.pain || 0)) ? y : x));
+      taps.push({ iid: s.iid, idx: o.idx, bundle: o.bundle, ...(o.pain ? { pain: o.pain } : {}) });
       need -= o.bundle.length;
     }
     return need <= 0 ? taps : null;
@@ -208,14 +212,14 @@ export function planPayment(pool, sources, cost) {
     // 2) girar otra fuente que dé ese color
     for (const s of srcs) {
       if (used.has(s.iid)) continue;
-      for (const o of s.opts) {
+      for (const o of [...s.opts].sort((x, y) => (x.pain || 0) - (y.pain || 0))) {
         const c = u.any.find((m) => o.bundle.includes(m));
         if (!c) continue;
         used.add(s.iid);
         const fl = { ...floating };
         for (const m of o.bundle) fl[m] = (fl[m] || 0) + 1;
         fl[c]--;
-        dfs(k + 1, used, fl, [...taps, { iid: s.iid, idx: o.idx, bundle: o.bundle }], life);
+        dfs(k + 1, used, fl, [...taps, { iid: s.iid, idx: o.idx, bundle: o.bundle, ...(o.pain ? { pain: o.pain } : {}) }], life);
         used.delete(s.iid);
         if (best) return;
       }

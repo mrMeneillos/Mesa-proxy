@@ -464,6 +464,8 @@ function triggerSpecs(low) {
   let m;
   if ((m = low.match(/^when(?:ever)? ~ enters(?: the battlefield)?( or (?:attacks|dies))?, (.+)$/))) return [[{ ev: 'enter', self: true }, ...(m[1] ? [{ ev: m[1].includes('attacks') ? 'attack' : 'die', self: true }] : [])], m[2]];
   if ((m = low.match(/^when(?:ever)? ~ dies, (.+)$/))) return [[{ ev: 'die', self: true }], m[1]];
+  // City of Brass y parecidas: se dispara al girarla (también al pagar con ella), no si entra girada
+  if ((m = low.match(/^whenever ~ becomes tapped, (.+)$/))) return [[{ ev: 'tapped', self: true }], m[1]];
   if ((m = low.match(/^whenever ~ or another ([a-z ]+?)( you control)? dies, (.+)$/)))
     return [[{ ev: 'die', self: true }, { ev: 'die', other: true, ctrl: m[2] ? 'you' : null, ...nounFilter(m[1]) }], m[3]];
   if ((m = low.match(/^when(?:ever)? ~ leaves the battlefield, (.+)$/))) return [[{ ev: 'leave', self: true }], m[1]];

@@ -14,6 +14,25 @@ os.chdir(HERE)
 exec(open(os.path.join(HERE, 'rules.py'), encoding='utf-8').read().split('\nwith sync_playwright() as pw:')[0])
 
 
+# Tercera partida (Commander): Ana con Krenko y rayos; Luis con tierras de dolor, City of Brass y criaturas verdes
+DECK_CMD_BOLT = """Commander
+1 Krenko, Mob Boss
+
+Deck
+1 Sol Ring
+4 Lightning Bolt
+94 Mountain
+"""
+DECK_PAIN = """Deck
+2 City of Brass
+2 Karplusan Forest
+4 Leatherback Baloth
+4 Grizzly Bears
+24 Forest
+24 Mountain
+"""
+
+
 def undo_btn(p):
     return p.locator('.g-top [data-a=gUndo]')
 
@@ -236,6 +255,106 @@ with sync_playwright() as pw:
     a.wait_for_selector('#sheet .learn-box', timeout=4000)
     assert 'Prisa' in a.inner_text('#sheet .learn-box'), a.inner_text('#sheet .learn-box')
     close_sheets(a)
+    check_views(a, both)
+
+    leave(a, [b])
+
+    # ------------------------------------------------------------------ Arreglos de la última revisión
+    step('Commander: Ana (Krenko) contra Luis (invitado, tierras de dolor y City of Brass)')
+    import_deck(a, DECK_CMD_BOLT, 'Krenko y rayos')
+    import_deck(b, DECK_PAIN, 'Dolor')
+    code = create_room(a, 'Krenko y rayos (100)', fmt='commander')
+    join(b, code, 'Dolor (60)')
+    start(a, both)
+    for q in both:
+        q.evaluate("() => { const k = 'mtgprox.settings'; const s = JSON.parse(localStorage.getItem(k) || '{}'); s.fx = true; localStorage.setItem(k, JSON.stringify(s)); }")
+    a.evaluate("() => window.__mesa.render()")
+    b.evaluate("() => window.__mesa.render()")
+
+    step('Quien empieza no roba en su primer turno y se le avisa')
+    first = active_name(a)
+    fp = pages[first]
+    close_sheets(fp)
+    hand0 = player(a, first)['hand']
+    goto_phase(fp, 'Principal 1')
+    until(lambda: phase_name(fp) == 'Principal 1', 5, 'fase principal')
+    assert player(a, first)['hand'] == hand0
+    until(lambda: any('quien empieza no roba' in t for t in toasts(fp)), 4, f'aviso de «no robas» a {first}')
+    # El otro sí roba al pasar por su paso de robar (sea anfitrión o invitado)
+    other = 'Luis' if first == 'Ana' else 'Ana'
+    end_turn(a, fp)
+    op = pages[other]
+    hand1 = player(a, other)['hand']
+    close_sheets(op)
+    op.locator('.g-bar [data-a=nextPhase]').click()  # «Ir a robar»
+    until(lambda: player(a, other)['hand'] == hand1 + 1, 5, f'{other} roba con «Ir a robar»')
+    until(lambda: op.locator('.hand .hcard').count() == hand1 + 1, 5, f'{other} ve su carta nueva')
+
+    step('El comandante brilla cuando te llega el maná para lanzarlo')
+    make_active(a, 'Ana', both)
+    fetch(a, [('Mountain', 'Al campo')] * 3)
+    time.sleep(0.4)
+    assert a.locator('.zone.cmd-ready').count() == 0, 'con 3 montañas no llega para Krenko ({2}{R}{R})'
+    fetch(a, [('Mountain', 'Al campo')])
+    until(lambda: a.locator('.zone.cmd-ready').count() == 1, 5, 'la zona de mando de Ana brilla')
+    zb = a.locator('.zone.cmd-ready').bounding_box()
+    assert zb['x'] >= 0 and zb['x'] + zb['width'] <= 360, f'la zona de mando que brilla se ve entera a 360 px: {zb}'
+    assert b.locator('.zone.cmd-ready').count() == 0, 'Luis no ve brillar el mando de Ana'
+    shot(a, 'sim-06-mando-brilla')
+
+    step('Luis (invitado): la tierra de dolor cuenta para pagar y resta la vida; las tierras iguales se juntan')
+    end_turn(a, a)
+    make_active(a, 'Luis', both)
+    fetch(b, [('Forest', 'Al campo'), ('Karplusan Forest', 'Al campo'), ('Forest', 'Al campo'), ('Leatherback Baloth', 'A la mano')])
+    until(lambda: 'cant' not in (b.locator('.hcard:has(img[alt="Leatherback Baloth"])').first.get_attribute('class') or ''), 5, 'Baloth ({G}{G}{G}) se puede pagar con 2 bosques y la tierra de dolor')
+    # Los dos bosques forman una sola pila aunque se jugaran con la tierra de dolor en medio
+    assert b.locator('.board .brow.lands .cd:has(img[alt="Forest"])').count() == 1
+    assert '×2' in b.inner_text('.board .brow.lands .cd:has(img[alt="Forest"])')
+    life0 = player(a, 'Luis')['life']
+    close_sheets(b)
+    hand_card(b, 'Leatherback Baloth')
+    sheet_btn(b, 'Lanzar')
+    time.sleep(0.4)
+    if sheet_open(b):
+        assert 'te hace 1 de daño' in b.inner_text('#sheet'), b.inner_text('#sheet')
+        sheet_btn(b, 'Lanzar')
+    settle(a, both)
+    until(lambda: cards(a, 'Leatherback Baloth', z='battlefield'), 5, 'Baloth en el campo')
+    assert player(a, 'Luis')['life'] == life0 - 1, (player(a, 'Luis')['life'], life0)
+
+    step('El mareo de invocación se ve en el centro de la carta')
+    sick = b.locator('.board .cd:has(img[alt="Leatherback Baloth"]) .sick')
+    cb = b.locator('.board .cd:has(img[alt="Leatherback Baloth"])').bounding_box()
+    sb = sick.bounding_box()
+    assert abs((sb['x'] + sb['width'] / 2) - (cb['x'] + cb['width'] / 2)) < 3 and cb['y'] + cb['height'] * 0.25 < sb['y'] + sb['height'] / 2 < cb['y'] + cb['height'] * 0.6, (sb, cb)
+
+    step('City of Brass hace 1 de daño al girarla para sacar maná')
+    fetch(b, [('City of Brass', 'Al campo')])
+    life0 = player(a, 'Luis')['life']
+    close_sheets(b)
+    b.locator('.board .cd:has(img[alt="City of Brass"])').first.click()
+    time.sleep(0.4)
+    if sheet_open(b):  # elige el color
+        b.locator('#sheet .btn').first.click()
+    settle(a, both)
+    until(lambda: player(a, 'Luis')['life'] == life0 - 1, 6, 'City of Brass hace daño a Luis')
+    assert 'City of Brass' in logs(a)
+
+    step('Fuerza y resistencia al día tras recibir daño (Rayo a Baloth 4/5: queda 4/2)')
+    end_turn(a, b)
+    make_active(a, 'Ana', both)
+    fetch(a, [('Lightning Bolt', 'A la mano')])
+    cast_at(a, 'Lightning Bolt', 'Leatherback Baloth')
+    settle(a, both)
+    until(lambda: b.locator('.board .cd:has(img[alt="Leatherback Baloth"]) .pt.hurt').count() == 1, 5, 'Luis ve el daño en Baloth')
+    assert b.inner_text('.board .cd:has(img[alt="Leatherback Baloth"]) .pt.hurt').strip() == '4/2', b.inner_text('.board .cd:has(img[alt="Leatherback Baloth"]) .pt.hurt')
+    # Ana (que en vertical ve su campo) recibe el mismo daño y lo ve al mirar el campo de Luis
+    baloth = cards(a, 'Leatherback Baloth', z='battlefield')[0]['iid']
+    until(lambda: a.evaluate(f"window.__mesa.S.room.view.cards['{baloth}'].dmg") == 3, 5, 'Ana recibe el daño de Baloth')
+    shot(b, 'sim-07-dano-visible')
+    # Al final del turno se cura: vuelve a 4/5 sin marca
+    end_turn(a, a)
+    until(lambda: b.locator('.board .cd:has(img[alt="Leatherback Baloth"]) .pt.hurt').count() == 0, 5, 'el daño se cura al final del turno')
     check_views(a, both)
 
     leave(a, [b])

@@ -17,6 +17,12 @@ const D = {
   ritual: C('ritual', 'Dark Ritual', 'Instant', 'Add {B}{B}{B}.', '{B}'),
   stone: C('stone', 'Mind Stone', 'Artifact', '{T}: Add {C}.\n{1}, {T}, Sacrifice this artifact: Draw a card.', '{2}'),
   fire: C('fire', 'Fireball', 'Sorcery', 'Fireball deals X damage to any target.', '{X}{R}'),
+  city: C('city', 'City of Brass', 'Land', 'Whenever City of Brass becomes tapped, it deals 1 damage to you.\n{T}: Add one mana of any color.'),
+  path: C('path', 'Path of Ancestry', 'Land', "Path of Ancestry enters tapped.\n{T}: Add one mana of any color in your commander's color identity. When that mana is spent to cast a creature spell that shares a creature type with your commander, scry 1."),
+  orchard: C('orchard', 'Exotic Orchard', 'Land', '{T}: Add one mana of any color that a land an opponent controls could produce.'),
+  talis: C('talis', 'Talisman of Impulse', 'Artifact', '{T}: Add {C}.\n{T}: Add {R} or {G}. Talisman of Impulse deals 1 damage to you.', '{2}'),
+  bears: C('bears', 'Grizzly Bears', 'Creature — Bear', '', '{1}{G}', { power: '2', toughness: '2' }),
+  gg: C('gg', 'Leatherback Baloth', 'Creature — Beast', '', '{G}{G}{G}', { power: '4', toughness: '5' }),
 };
 const get = (id) => D[id];
 
@@ -43,10 +49,16 @@ test('fuentes: tierras básicas, dobles, mareo y tierras que hacen daño', () =>
   ];
   const s = manaSources(field, get, 'p');
   assert.deepEqual(s.map((x) => x.iid), ['a', 'b', 'd']);
-  assert.deepEqual(s.find((x) => x.iid === 'd').opts.map((o) => o.bundle), [['C']]); // la opción que hace daño no se usa sola
+  // La tierra de dolor cuenta para los dos colores; esas opciones llevan el daño apuntado
+  assert.deepEqual(s.find((x) => x.iid === 'd').opts.map((o) => [o.bundle, o.pain || 0]), [[['C'], 0], [['R'], 1], [['G'], 1]]);
   assert.ok(planPayment(emptyPool(), s, parseCost('{R}{G}{1}')).ok);
-  assert.ok(!planPayment(emptyPool(), s, parseCost('{G}{G}')).ok);
-  assert.ok(planPayment({ ...emptyPool(), G: 1 }, s, parseCost('{G}{G}')).ok);
+  const gg = planPayment(emptyPool(), s, parseCost('{G}{G}'));
+  assert.ok(gg.ok);
+  assert.equal(gg.taps.reduce((n, t) => n + (t.pain || 0), 0), 1);
+  // Para lo genérico usa su {C}, sin daño; y para un solo {R}, la Montaña antes que la tierra de dolor
+  assert.equal(planPayment(emptyPool(), s, parseCost('{3}')).taps.reduce((n, t) => n + (t.pain || 0), 0), 0);
+  assert.equal(planPayment(emptyPool(), s, parseCost('{R}')).taps.reduce((n, t) => n + (t.pain || 0), 0), 0);
+  assert.ok(!planPayment(emptyPool(), s, parseCost('{G}{G}{G}')).ok);
   assert.equal(costText(planPayment(emptyPool(), s, parseCost('{5}')).missing), '{2}');
 });
 
@@ -126,4 +138,51 @@ test('motor: elegir color, ritual, X, habilidad con coste y lanzar sin pagar', (
   // Lanzar igualmente: se avisa a todos
   ok(apply(st, 'a', { type: 'cast', iid: give(st, 'a', 'ogre', 'hand'), free: true }, ctx));
   assert.ok(st.log.some((e) => e.k === 'warn' && /Hill Giant sin pagar/.test(e.m)));
+});
+
+test('fuentes con algo más: Path of Ancestry, Exotic Orchard y talismanes también cuentan', () => {
+  const field = ['path', 'orchard', 'talis'].map((def, k) => ({ iid: 'x' + k, def, z: 'battlefield', ctrl: 'p' }));
+  const s = manaSources(field, get, 'p');
+  assert.deepEqual(s.map((x) => x.iid), ['x0', 'x1', 'x2']);
+  assert.ok(planPayment(emptyPool(), s, parseCost('{G}{G}{G}')).ok);
+  // Path y Orchard no duelen; el talismán solo si hace falta su maná de color
+  assert.equal(planPayment(emptyPool(), s, parseCost('{G}{G}')).taps.reduce((n, t) => n + (t.pain || 0), 0), 0);
+  assert.equal(planPayment(emptyPool(), s, parseCost('{G}{G}{G}')).taps.reduce((n, t) => n + (t.pain || 0), 0), 1);
+});
+
+test('motor: pagar con tierra de dolor o talismán resta la vida; con su {C}, no', () => {
+  const st = setup();
+  const A = st.players[0];
+  give(st, 'a', 'frst', 'battlefield');
+  give(st, 'a', 'pain', 'battlefield');
+  ok(apply(st, 'a', { type: 'cast', iid: give(st, 'a', 'bears', 'hand') }, ctx)); // {1}{G}: Forest + {C}
+  assert.equal(A.life, 20);
+  for (const i of st.zones.a.battlefield) st.cards[i].tapped = false;
+  ok(apply(st, 'b', { type: 'pass' }, ctx));
+  toMain(st);
+  const gg = give(st, 'a', 'gg', 'hand');
+  give(st, 'a', 'frst', 'battlefield');
+  ok(apply(st, 'a', { type: 'cast', iid: gg }, ctx)); // {G}{G}{G}: dos bosques y el {G} de la tierra de dolor
+  assert.equal(A.life, 19);
+  assert.ok(st.log.some((e) => /Karplusan Forest.*1/.test(e.m)), st.log.map((e) => e.m).join('\n'));
+});
+
+test('motor: City of Brass hace 1 de daño al girarse (al pagar o a mano), no al entrar girada', () => {
+  const st = setup();
+  const A = st.players[0];
+  const city = give(st, 'a', 'city', 'battlefield');
+  ok(apply(st, 'a', { type: 'cast', iid: give(st, 'a', 'bolt', 'hand'), targets: [{ p: 'b' }] }, ctx));
+  assert.ok(st.cards[city].tapped);
+  // Su disparo va a la pila encima del Rayo y se resuelve antes
+  assert.equal(st.stack.length, 2);
+  assert.match(st.stack.at(-1).srcName, /City of Brass/);
+  for (let k = 0; k < 6 && st.stack.length; k++) ok(apply(st, st.turn.prio, { type: 'pass' }, ctx));
+  assert.equal(A.life, 19);
+  assert.equal(st.players[1].life, 17);
+  // Girarla a mano para sacar maná también duele
+  st.cards[city].tapped = false;
+  toMain(st);
+  ok(apply(st, 'a', { type: 'activate', iid: city, idx: 0, opt: 3 }, ctx));
+  for (let k = 0; k < 6 && st.stack.length; k++) ok(apply(st, st.turn.prio, { type: 'pass' }, ctx));
+  assert.equal(A.life, 18);
 });
