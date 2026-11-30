@@ -10,6 +10,12 @@ import { pack, Joiner } from './wire.js';
 import { pickBackground } from './backgrounds.js';
 import * as store from './store.js';
 
+// Deshacer: cuántas acciones se recuerdan y qué acciones no se guardan.
+// 'skip': no cambian la mesa (charlar, mirar) y no cuentan. 'barrier': no se pueden deshacer y además
+// impiden deshacer lo anterior (tirar un dado: si no, se podría repetir la tirada; abandonar).
+const UNDO_MAX = 20;
+const UNDO = { chat: 'skip', look: 'skip', search: 'skip', roll: 'barrier', concede: 'barrier', revive: 'barrier' };
+
 const PREFIX = 'mesaproxy-';
 const MAX_DEFS = 4000;
 
@@ -71,6 +77,7 @@ export class HostRoom extends Emitter {
     this.conns = new Map(); // pid -> conexión
     this.sent = new Map(); // pid -> Set de defs ya enviadas
     this.priv = new Map(); // pid -> último mensaje privado (para reenviar al reconectar)
+    this.hist = []; // copias de la partida antes de cada acción, para deshacer (solo en memoria)
     this.status = offline ? 'ready' : 'connecting';
     if (restore) {
       this.code = restore.code;
@@ -251,14 +258,53 @@ export class HostRoom extends Emitter {
   // Acción de un jugador (incluido el propio anfitrión)
   act(pid, a, conn) {
     if (!this.game) return;
+    if (a?.type === 'undo') return this.undo(pid, conn);
     if (!['look', 'search', 'move', 'shuffle'].includes(a?.type)) this.priv.delete(pid);
+    // Copia de la partida antes de la acción, para poder deshacerla
+    const kind = UNDO[a?.type] || 'keep';
+    const snap = kind === 'keep' ? JSON.stringify(this.game) : null;
+    const nlog = this.game.log.length;
     const r = apply(this.game, pid, a, this.ctx);
     if (!r.ok) {
-      if (pid === this.pid) this.emit('toast', r.err);
-      else this.send(conn || this.conns.get(pid), { t: 'err', msg: r.err });
+      this.fail(pid, r.err, conn);
       return;
     }
+    if (kind === 'barrier') this.hist = [];
+    else if (snap) {
+      const what = this.game.log.slice(nlog).map((e) => e.m).filter(Boolean)[0] || 'la última acción';
+      this.hist.push({ snap, pid, what: what.length > 90 ? `${what.slice(0, 88)}…` : what });
+      if (this.hist.length > UNDO_MAX) this.hist.shift();
+    }
     for (const p of r.priv) this.sendPriv(p.to, p.msg);
+    this.changed();
+  }
+
+  fail(pid, msg, conn) {
+    if (pid === this.pid) this.emit('toast', msg);
+    else this.send(conn || this.conns.get(pid), { t: 'err', msg });
+  }
+
+  // Lo que puede deshacer un jugador: su última acción, si nadie ha hecho nada después
+  undoFor(pid) {
+    const last = this.hist[this.hist.length - 1];
+    return last && last.pid === pid ? last.what : null;
+  }
+
+  // Deshacer: la partida vuelve a como estaba antes de la última acción y se avisa a todos
+  undo(pid, conn) {
+    const last = this.hist[this.hist.length - 1];
+    if (!last) return this.fail(pid, 'No hay nada que deshacer', conn);
+    if (last.pid !== pid) {
+      const who = this.game.players.find((p) => p.id === last.pid)?.name || 'otro jugador';
+      return this.fail(pid, `Solo se puede deshacer tu última acción si nadie ha jugado después (la última es de ${who})`, conn);
+    }
+    const v = this.game.v;
+    this.hist.pop();
+    this.game = JSON.parse(last.snap);
+    this.game.v = v + 1;
+    const name = this.game.players.find((p) => p.id === pid)?.name || '';
+    log(this.game, `↶ ${name} deshace: ${last.what.replace(/\.+$/, '')}.`);
+    this.priv.delete(pid);
     this.changed();
   }
 
@@ -355,6 +401,7 @@ export class HostRoom extends Emitter {
       rng,
       first: this.validDraw()?.pick,
     });
+    this.hist = [];
     this.lobby.draw = null; // el sorteo vale para una partida (la revancha se sortea otra vez o al azar)
     this.priv.clear();
     for (const k of this.sent.keys()) this.sent.set(k, new Set());
@@ -364,6 +411,7 @@ export class HostRoom extends Emitter {
 
   rematch() {
     this.game = null;
+    this.hist = [];
     return this.startGame();
   }
 
@@ -404,6 +452,7 @@ export class HostRoom extends Emitter {
       let defs = [];
       if (this.game && this.game.players.some((p) => p.id === s.id)) {
         view = viewFor(this.game, s.id);
+        view.undo = this.undoFor(s.id);
         const sent = this.sent.get(s.id) || new Set();
         for (const id of defIdsInView(view)) {
           if (!sent.has(id) && this.defs.has(id)) {
@@ -417,7 +466,7 @@ export class HostRoom extends Emitter {
       for (let i = 0; i < defs.length; i += 25) this.send(conn, { t: 'defs', defs: defs.slice(i, i + 25) });
       this.send(conn, { t: 'state', lobby, view });
     }
-    this.view = this.game ? viewFor(this.game, this.pid) : null;
+    this.view = this.game ? { ...viewFor(this.game, this.pid), undo: this.undoFor(this.pid) } : null;
     this.emit('update');
   }
 

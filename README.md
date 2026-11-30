@@ -11,6 +11,8 @@ Esta versión incluye las **fases 1 a 4** del plan.
 | 3. Multijugador en la misma WiFi | Salas de hasta 8 jugadores con código de 6 letras, sorteo de quién empieza en la sala de espera (si no, al azar), pila visible con prioridad (Pasar / Responder), Commander (zona de mando, impuesto de comandante, daño de comandante, 40 vidas), todos contra todos, registro de acciones y avisos |
 | 4. Multijugador por internet | La misma conexión WebRTC funciona por internet, con reconexión automática si alguien pierde la conexión y recuperación de la partida si el anfitrión cierra la app |
 
+Durante la partida, cada jugador puede **deshacer su última acción** (botón ↶ arriba o en el menú) si nadie ha jugado después: el anfitrión guarda una copia de la partida antes de cada acción (las 20 últimas) y el registro avisa a todos de lo que se deshizo. Tirar un dado o rendirse no se puede deshacer.
+
 Además incluye una biblioteca de **38 mazos precon de Commander**, listos para añadir a «Mis mazos» con un toque (también desde el selector de mazo al crear o unirse a una sala):
 
 - 14 de los más jugados, elegidos por la popularidad de su comandante en EDHREC.

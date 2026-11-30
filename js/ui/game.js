@@ -571,13 +571,15 @@ SCREENS.game = {
     const mull = P && !P.kept && !P.out ? `<div class="mull"><span>${P.mull ? `Mulligan ${P.mull}: ${need ? `al quedarte pondrás ${need} carta${need > 1 ? 's' : ''} en el fondo` : 'gratis'}` : '¿Te quedas esta mano?'}</span><button class="btn small" data-a="mulligan">Mulligan</button><button class="btn small primary" data-a="keep">Quedarme</button></div>` : '';
     const menuBtn = `<button class="icon-btn" data-a="gMenu" aria-label="Menú" title="Menú">${icon('menu')}</button>`;
     const logBtn = `<button class="icon-btn" data-a="logSheet" aria-label="Registro" title="Registro">${icon('stack')}</button>`;
+    // Deshacer: solo aparece si tu última acción es la última de la partida
+    const undoBtn = v.undo ? `<button class="icon-btn undo-btn" data-a="gUndo" aria-label="Deshacer: ${esc(v.undo)}" title="Deshacer: ${esc(v.undo)}">${icon('undo')}</button>` : '';
     const phase = `<button class="phase" data-a="phaseSheet"><b>T${v.turn.n}</b><span>${esc(pl(v.turn.active)?.id === v.me ? 'Tu turno' : pl(v.turn.active)?.name || '')}</span><em>${esc(ph.n)}</em></button>`;
     const viewingBar = S.viewPid !== v.me ? `<div class="viewing"><span>Campo de <b>${esc(viewing?.name || '')}</b></span><button class="btn small" data-a="viewP" data-id="${esc(v.me)}">Ver el mío</button></div>` : '';
 
     // Móvil en vertical: una columna, como siempre
     if (S.layout === 'tall')
       return `<div class="game">
-      <header class="g-top">${menuBtn}${phase}${learnBtn()}${fsBtn()}${logBtn}</header>
+      <header class="g-top">${menuBtn}${phase}${learnBtn()}${undoBtn || fsBtn()}${logBtn}</header>
       ${status}
       ${over}
       <div class="players" data-keep="players">${playersHtml()}</div>
@@ -604,7 +606,7 @@ SCREENS.game = {
       </section>`;
     return `<div class="game ${S.layout}">
       <aside class="g-side" data-keep="side">
-        <header class="g-top">${menuBtn}${fsBtn()}${logBtn}</header>
+        <header class="g-top">${menuBtn}${undoBtn}${fsBtn()}${logBtn}</header>
         ${phase}
         <div class="players">${playersHtml(split ? opp : S.viewPid)}</div>
         ${split ? `<div class="inspect" id="inspect">${inspectHtml()}</div>` : `<div class="zones">${zonesHtml(S.viewPid)}</div>`}
@@ -2088,7 +2090,7 @@ SHEETS.gmenu = {
       ${B('Moneda', 'roll', { s: 2 })}${B('Dado de 6', 'roll', { s: 6 })}
       ${B('Dado de 20', 'roll', { s: 20 })}${B('Enderezar lo mío', 'untapAll')}
       ${B('Crear ficha', 'gTokensFree')}${B('Efecto a la pila', 'gAbilFree')}
-      ${B('Revelar mi mano', 'revealHand')}${r.isHost ? B('Revancha', 'rematch') : ''}
+      ${V()?.undo ? B('Deshacer mi última acción', 'gUndo') : ''}${B('Revelar mi mano', 'revealHand')}${r.isHost ? B('Revancha', 'rematch') : ''}
       ${B(fxOn() ? 'Quitar el combate visual' : 'Poner el combate visual', 'fxMenu')}
       ${B(learnOn() ? 'Quitar el modo aprendiz' : 'Modo aprendiz', 'learnToggle')}
       ${fsOk() ? B(fsEl() ? 'Salir de pantalla completa' : touchDevice() ? 'Pantalla completa en horizontal' : 'Pantalla completa', 'fullscreen') : ''}
@@ -2242,3 +2244,14 @@ setArrowSource(() => {
   if (blocksPendingFor(v, v.me)) for (const [b, at] of Object.entries(blkPlan(v).assign)) out.push({ kind: 'plan', key: `${b}>${at}`, from: el(b), to: el(at) });
   return out;
 });
+
+// ---------- deshacer ----------
+// Vuelve la partida a como estaba antes de tu última acción (si nadie ha jugado después). Lo hace el
+// anfitrión, que guarda una copia antes de cada acción, y todos ven en el registro qué se deshizo.
+A.gUndo = async () => {
+  const what = V()?.undo;
+  if (!what) return toast('No hay nada tuyo que deshacer');
+  closeSheet(true);
+  if (!(await confirmDlg('¿Deshacer?', `Se deshace: ${what.replace(/\.+$/, '')}. Todos lo verán en el registro.`, 'Deshacer'))) return;
+  act({ type: 'undo' });
+};

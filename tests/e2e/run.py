@@ -351,6 +351,24 @@ with sync_playwright() as pw:
     a.locator('#dialog [data-x="1"]').click()
     a.wait_for_function("document.querySelector('.phase em')?.textContent === 'Principal 1'", timeout=5000)
     time.sleep(0.2)
+    # Deshacer: la tierra vuelve a la mano (con confirmación) y el registro lo dice; luego se juega otra vez
+    hand_n = a.locator('.hand .hcard').count()
+    a.wait_for_selector('.g-top [data-a=gUndo]', timeout=4000)
+    a.locator('.g-top [data-a=gUndo]').click()
+    a.wait_for_selector('#dialog.open', timeout=3000)
+    assert 'Mountain' in a.inner_text('#dialog'), a.inner_text('#dialog')
+    shot(a, '05-undo-dialog')
+    a.locator('#dialog [data-x="1"]').click()
+    a.wait_for_function(f"document.querySelectorAll('.hand .hcard').length === {hand_n + 1}", timeout=5000)
+    assert a.locator('.board img[alt="Mountain"]').count() == 0
+    assert a.locator('.g-top [data-a=gUndo]').count() == 0 or 'Principal' in a.inner_text('.phase')
+    a.get_by_role('button', name='Registro').click()
+    assert 'deshace' in a.inner_text('#sheet .log'), a.inner_text('#sheet .log')[-400:]
+    a.locator('#sheet .sheet-h [data-a=sheetClose]').first.click()
+    a.locator('.hcard img[alt="Mountain"]').first.click()
+    sheet_btn(a, 'Jugar tierra')
+    a.wait_for_selector('.board img[alt="Mountain"]', timeout=4000)
+    time.sleep(0.2)
     # maná: con una Montaña se puede lanzar Rayo (la app la gira para pagar), pero no los elfos ({G})
     assert 'cant' in a.locator('.hcard:has(img[alt="Llanowar Elves"])').first.get_attribute('class')
     assert 'cant' not in a.locator('.hcard:has(img[alt="Rayo"])').first.get_attribute('class')
@@ -677,9 +695,31 @@ with sync_playwright() as pw:
     act.wait_for_selector('.stackp', state='detached', timeout=8000)
     other.wait_for_selector('.stackp', state='detached', timeout=8000)
     assert a.locator('.pchip').count() == 2
+    # Deshacer en multijugador: solo quien hizo la última acción ve el botón
+    time.sleep(0.4)
+    last_actor_has = a.locator('.g-top [data-a=gUndo]').count() + b.locator('.g-top [data-a=gUndo]').count()
+    assert last_actor_has <= 1, 'los dos pueden deshacer a la vez'
     # daño de comandante desde el móvil de Luis
     b.locator('.pchip:not(.viewed) .life').first.click()
     shot(b, '16-pstats')
+    b.locator('#sheet [data-a=pAdj][data-k=life][data-d="-5"]').click()
+    time.sleep(0.4)
+    b.locator('#sheet .sheet-h [data-a=sheetClose]').first.click()
+    a.wait_for_timeout(500)
+    assert '35' in a.inner_text('.players') or '15' in a.inner_text('.players'), a.inner_text('.players')
+    # El invitado deshace su última acción (pasa por el anfitrión) y vuelve a hacerla
+    before_txt = a.inner_text('.players')
+    b.wait_for_selector('.g-top [data-a=gUndo]', timeout=4000)
+    assert a.locator('.g-top [data-a=gUndo]').count() == 0
+    b.locator('.g-top [data-a=gUndo]').click()
+    b.wait_for_selector('#dialog.open', timeout=3000)
+    b.locator('#dialog [data-x="1"]').click()
+    a.wait_for_function(f"document.querySelector('.players').innerText !== {json.dumps(before_txt)}", timeout=5000)
+    assert '35' not in a.inner_text('.players') and '15' not in a.inner_text('.players'), a.inner_text('.players')
+    a.get_by_role('button', name='Registro').click()
+    assert 'Luis deshace' in a.inner_text('#sheet .log'), a.inner_text('#sheet .log')[-300:]
+    a.locator('#sheet .sheet-h [data-a=sheetClose]').first.click()
+    b.locator('.pchip:not(.viewed) .life').first.click()
     b.locator('#sheet [data-a=pAdj][data-k=life][data-d="-5"]').click()
     time.sleep(0.4)
     b.locator('#sheet .sheet-h [data-a=sheetClose]').first.click()
