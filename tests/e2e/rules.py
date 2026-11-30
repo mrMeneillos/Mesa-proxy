@@ -795,9 +795,10 @@ def rules_game(host, X, Y, tag):
     assert 'graveyard' in zs and 'battlefield' not in zs, zs
     assert player(host, XN)['hand'] == hand_n - 1 + 2
     assert 'Se sacrifica (evocar)' in logs(host)
-    # El disparo de Mulldrifter («al entrar, roba dos») sale como aviso en los dos móviles
-    for p in (X, Y):
-        until(lambda: any(t.startswith('⚡ Disparo') and 'Mulldrifter' in t for t in p.evaluate('window.__toasts')), 6, f'aviso del disparo en el móvil de {p.name}')
+    # El disparo de Mulldrifter («al entrar, roba dos»): a su dueño, un aviso corto; al rival, arriba y con el
+    # texto de la carta para que pueda comprobarlo (sin botones)
+    until(lambda: any(t.startswith('⚡ Disparo') and 'Mulldrifter' in t for t in X.evaluate('window.__toasts')), 6, f'aviso del disparo en el móvil de {XN}')
+    until(lambda: any(t.startswith('Mulldrifter |') and 'When Mulldrifter enters' in t for t in (Y.evaluate('window.__trigNotes') or [])), 6, f'el rival {YN} ve el disparo con su texto')
 
     step('Retrospectiva y Goblin Electromancer (abarata)')
     untap_all(X)
@@ -926,6 +927,9 @@ def rules_game(host, X, Y, tag):
     dialog(Y, False)
     chip(Y, 'Llanowar Elves', 'Boggart Brute').click()
     chip(Y, 'Paladin en-Vec', 'Goblin Guide').click()
+    # Vista previa del daño de ese bloqueo: con la niebla de este turno no se hacen daño
+    pv = Y.locator('#sheet li:has(.att-h:has-text("Goblin Guide")) .blk-prev').inner_text()
+    assert 'Paladin en-Vec' in pv and 'niebla' in pv and 'muere' not in pv, pv
     chip(Y, 'Gladecover Scout', 'Serra Angel').click()
     sheet_btn(Y, 'Confirmar bloqueos')
     assert 'vuela' in dialog_text(Y)
@@ -1119,7 +1123,10 @@ def rules_game(host, X, Y, tag):
     assert 'biblioteca vacía' in player(host, YN)['lost']
     assert G(host)['over']['winner'] == xid
     until(lambda: 'gana la partida' in Y.inner_text('.over'), 6, f'{YN} ve que ha perdido')
-    assert 'Partida terminada' in Y.inner_text('.g-bar') and not Y.locator('.g-bar .btn').count()
+    # Abajo solo queda ver las estadísticas (que se abren solas al terminar)
+    assert 'Partida terminada' in Y.inner_text('.g-bar') and [x.get_attribute('data-a') for x in Y.locator('.g-bar .btn').all()] == ['statsOpen']
+    until(lambda: Y.locator('#sheet .sc-ps').count() == 1, 5, f'{YN} ve las estadísticas al acabar')
+    close_sheets(Y)
     shot(Y, f'{tag}16-biblioteca')
 
 
@@ -1389,7 +1396,8 @@ with sync_playwright() as pw:
                 close_sheets(a)
                 assert not G(a)['over']
                 assert 'Has perdido' in pages['Pablo'].inner_text('.over')
-                assert 'puedes seguir mirando' in pages['Pablo'].inner_text('.g-bar') and not pages['Pablo'].locator('.g-bar .btn').count()
+                # Eliminado: solo mira (y puede ver las estadísticas)
+                assert 'puedes seguir mirando' in pages['Pablo'].inner_text('.g-bar') and [x.get_attribute('data-a') for x in pages['Pablo'].locator('.g-bar .btn').all()] == ['statsOpen']
             alive = [p['name'] for p in G(a)['players'] if not p['out']]
             order = []
             start_n = G(a)['turn']['n']

@@ -3,7 +3,7 @@ import { esc } from '../util.js';
 import * as store from '../store.js';
 import { PHASES, ZONE_NAMES, phaseIndex } from '../engine.js';
 import { cardById, searchTokens } from '../scryfall.js';
-import { imgOf, nameOf, face, boardRow, ptOf, isLand, isCreature, hasKw, abilityLines, typeOf, creatureNow, typeNow, crewOf } from '../cardinfo.js';
+import { imgOf, nameOf, face, boardRow, ptOf, isLand, isCreature, hasKw, abilityLines, typeOf, creatureNow, typeNow, crewOf, PT_COUNTER } from '../cardinfo.js';
 import { S, SCREENS, SHEETS, A, go, render, renderSheet, toast, openSheet, closeSheet, topSheet, ask, confirmDlg, icon, symText, faceHtml } from './core.js';
 import { shownOpponent } from '../layout.js';
 import { leaveRoom } from './room.js';
@@ -11,8 +11,9 @@ import { castEffects, activatedAbilities, triggeredAbilities, describe, matchTar
 import { bgById, bgUrl, bgAuthor } from '../backgrounds.js';
 import { setArrowSource } from './arrows.js';
 import { musicSettings } from './music.js';
+import { trigNote } from './trigfeed.js';
 import { MANA, parseCost, manaCostOf, manaSources, planPayment, costText, manaOptions, potential, poolSize, convokeApply, commanderIdentity } from '../mana.js';
-import { rulesOn, fieldStatics, charsOf, sourceOf, canTarget, blockIssue, spellCost, colorsOf, landIssues, castTiming, abilityTiming, attackIssues, tapIssues, maxHand } from '../rules.js';
+import { combatPreview, rulesOn, fieldStatics, charsOf, sourceOf, canTarget, blockIssue, spellCost, colorsOf, landIssues, castTiming, abilityTiming, attackIssues, tapIssues, maxHand } from '../rules.js';
 import { guideTips, cardHelp, PHASE_HELP, KW_HELP, TYPE_HELP } from '../guide.js';
 
 const R = () => S.room;
@@ -81,7 +82,7 @@ function badges(c) {
   const d = def(c.def);
   const out = [];
   for (const [k, v] of Object.entries(c.ctr || {})) {
-    if (k === '+1/+1' || k === '-1/-1') continue;
+    if (PT_COUNTER.test(k)) continue; // los de fuerza/resistencia ya se ven en la F/R de la carta
     out.push(`<b class="ctr ${k === 'loyalty' ? 'loy' : ''}">${k === 'loyalty' ? v : `${esc(k)} ${v}`}</b>`);
   }
   const ch = c.z === 'battlefield' && d ? chars(c) : null;
@@ -226,7 +227,8 @@ function barHtml() {
   const next = PHASES[v.turn.phase + 1];
   // Partida terminada o has perdido: solo se mira (arriba están Revancha y Salir)
   const P = me();
-  if (v.over || P?.out) return `<span class="bar-msg">${v.over ? 'Partida terminada' : P.lost ? 'Has perdido: puedes seguir mirando la partida' : 'Te has rendido: puedes seguir mirando la partida'}</span>`;
+  if (v.over) return '<span class="bar-msg">Partida terminada</span><button class="btn primary" data-a="statsOpen">Estadísticas</button>';
+  if (P?.out) return `<span class="bar-msg">${P.lost ? 'Has perdido: puedes seguir mirando' : 'Te has rendido: puedes seguir mirando'}</span><button class="btn" data-a="statsOpen">Estadísticas</button>`;
   // Elecciones de las reglas (leyendas, descartarse en la limpieza): van antes que nada
   const choices = v.pendingChoice || [];
   const myCh = choices.find((x) => x.pid === v.me);
@@ -724,7 +726,11 @@ function notifyTriggers(v) {
   const fresh = log.filter((e) => e.trig && e.i > S.trigSeen);
   S.trigSeen = Math.max(S.trigSeen, last);
   if (!fresh.length) return;
-  for (const e of fresh.slice(-3)) toast(e.m.replace(/^Disparo de /, ''), 'trig');
+  // Los tuyos, en un aviso corto; los de los rivales, en un aviso arriba con el texto de la carta para comprobarlo
+  for (const e of fresh.slice(-3)) {
+    if (e.trig === v.me || R()?.offline) toast(e.m.replace(/^Disparo de /, ''), 'trig');
+    else trigNote(e, v);
+  }
   if (fresh.some((e) => e.trig === v.me)) navigator.vibrate?.([20, 30, 20]);
 }
 
@@ -938,7 +944,7 @@ SHEETS.gcard = {
       <div class="txt">
         <p class="where">${esc(where)}${c.tok ? ' · ficha' : ''}${c.cmd ? ' · comandante' : ''}</p>
         ${f ? faceHtml(f) : '<p class="ot">No puedes ver esta carta.</p>'}
-        ${ptNow ? `<p class="ptx">${esc(ptNow.p)}/${esc(ptNow.t)}${ptNow.changed ? ` (con ${[c.ctr?.['+1/+1'] || c.ctr?.['-1/-1'] ? 'contadores' : '', ch?.by.length || c.pump ? 'efectos' : ''].filter(Boolean).join(' y ') || 'cambios'})` : ''}</p>` : ''}
+        ${ptNow ? `<p class="ptx">${esc(ptNow.p)}/${esc(ptNow.t)}${ptNow.changed ? ` (con ${[Object.keys(c.ctr || {}).some((k) => PT_COUNTER.test(k)) ? 'contadores' : '', ch?.by.length || c.pump ? 'efectos' : ''].filter(Boolean).join(' y ') || 'cambios'})` : ''}</p>` : ''}
         ${gained.length ? `<p class="hint">Ahora tiene: ${esc(gained.map(kwName).join(', '))}</p>` : ''}
         ${ch?.by.length ? `<p class="hint">Mejorada por: ${esc([...new Set(ch.by)].join(', '))}</p>` : ''}
         ${ch?.noBlock || ch?.noAttack ? `<p class="hint warn-t">${ch.noAttack && ch.noBlock ? 'No puede atacar ni bloquear' : ch.noBlock ? 'No puede bloquear' : 'No puede atacar'}</p>` : ''}
@@ -1355,7 +1361,8 @@ SHEETS.ctr = {
   html(sh) {
     const c = V()?.cards[sh.iid];
     if (!c) return '<p class="empty">La carta ya no está.</p>';
-    const keys = [...new Set([...Object.keys(c.ctr || {}), '+1/+1', '-1/-1'])];
+    // Siempre a mano los de fuerza/resistencia (+1/+1, -1/-1, +1/+0, +0/+1, -1/-0, -0/-1) y los que ya tenga
+    const keys = [...new Set(['+1/+1', '-1/-1', '+1/+0', '+0/+1', '-1/-0', '-0/-1', ...Object.keys(c.ctr || {})])];
     const lbl = (k) => (k === 'loyalty' ? 'Lealtad' : k);
     return `<ul class="ctr-list">${keys
       .map(
@@ -1801,6 +1808,20 @@ A.blockOf = (ds) => blockOne(topSheet().iid, ds.i);
 // Hoja de bloqueos: se abre sola al defensor. Para cada atacante, eliges con qué criaturas lo bloqueas
 const blocksPendingFor = (v, pid) => v.combat && PHASES[v.turn.phase]?.k === 'block' && v.combat.asked.includes(pid) && !v.combat.done.includes(pid);
 A.openBlocks = () => openSheet('blocks', { assign: fxOn() ? { ...blkPlan(V()).assign } : {} });
+// Vista previa de un bloqueo: lo que recibe cada criatura y si muere (dañar primero, toque mortal, arrollar...)
+function blockPreview(att, blockers) {
+  const v = V();
+  return combatPreview(v, att, blockers, def, statics());
+}
+function blockPreviewHtml(att, blockers) {
+  const v = V();
+  const r = blockPreview(att, blockers);
+  const nm = (iid) => nameOf(def(v.cards[iid].def), v.cards[iid].face);
+  const line = (u) => `<li class="${u.dies ? 'dies' : 'lives'}"><b>${esc(nm(u.iid))}</b> <small>${esc(u.pt)}</small> recibe ${u.taken} de daño → ${u.dies ? '<strong>muere</strong>' : `sobrevive${u.taken ? ` (le queda${u.left === 1 ? '' : 'n'} ${u.left} de resistencia)` : ''}`}</li>`;
+  const extra = [r.fog ? 'se previene todo el daño de combate (niebla)' : '', r.att.toPlayer ? `${r.att.toPlayer} de daño pasa${r.att.toPlayer === 1 ? '' : 'n'} al jugador (arrollar)` : '', r.life ? `se ganan ${r.life} vidas (vínculo vital)` : ''].filter(Boolean);
+  return `<div class="blk-prev"><p>Si bloqueas así:</p><ul>${[r.att, ...r.blk].map(line).join('')}${extra.map((e) => `<li>${esc(e)}</li>`).join('')}</ul></div>`;
+}
+
 SHEETS.blocks = {
   title: () => 'Te atacan: ¿bloqueas?',
   wide: true,
@@ -1815,6 +1836,7 @@ SHEETS.blocks = {
         const d = def(a.def);
         const blockedBy = mine.filter((b) => sh.assign[b.iid] === a.iid);
         if (!blockedBy.length && a.attTo?.p === v.me) dmg += parseInt(ptN(a)?.p, 10) || 0;
+        else if (blockedBy.length && a.attTo?.p === v.me) dmg += blockPreview(a, blockedBy).att.toPlayer; // arrollar
         const kws = kwText(a);
         const chips = mine
           .map((b) => {
@@ -1828,7 +1850,7 @@ SHEETS.blocks = {
           })
           .join('');
         const menace = blockedBy.length === 1 && chars(a).kw.has('menace') ? '<p class="hint warn-t">Tiene amenaza: hacen falta dos o más criaturas para bloquearla.</p>' : '';
-        return `<li><div class="att-h"><b>${esc(nameOf(d, a.face))}</b> ${esc(ptText(a))} <span>ataca ${esc(attackLabel(a))}</span>${kws ? `<small>${esc(kws)}</small>` : ''}</div><div class="tgs">${chips || '<p class="hint">No tienes criaturas sin girar.</p>'}</div>${menace}</li>`;
+        return `<li><div class="att-h"><b>${esc(nameOf(d, a.face))}</b> ${esc(ptText(a))} <span>ataca ${esc(attackLabel(a))}</span>${kws ? `<small>${esc(kws)}</small>` : ''}</div><div class="tgs">${chips || '<p class="hint">No tienes criaturas sin girar.</p>'}</div>${menace}${blockedBy.length ? blockPreviewHtml(a, blockedBy) : ''}</li>`;
       })
       .join('');
     const life = me()?.life ?? 0;
@@ -2261,7 +2283,8 @@ SHEETS.gmenu = {
   html() {
     const r = R();
     return `<div class="actions grid2">
-      ${B('Registro', 'logSheet')}${B('Mensaje', 'chat')}
+      ${B('Registro', 'logSheet')}${B('Estadísticas', 'statsOpen')}
+      ${B('Mensaje', 'chat')}
       ${B('Moneda', 'roll', { s: 2 })}${B('Dado de 6', 'roll', { s: 6 })}
       ${B('Dado de 20', 'roll', { s: 20 })}${B('Enderezar lo mío', 'untapAll')}
       ${B('Crear ficha', 'gTokensFree')}${B('Efecto a la pila', 'gAbilFree')}
@@ -2352,7 +2375,18 @@ function incomingHtml() {
   const opp = S.layout === 'split' ? shownOpponent(v.players, v.me, S.viewPid) : null;
   const atts = attackersOn(v.me).filter((c) => c.ctrl !== opp);
   if (!atts.length) return '';
-  return `<div class="incoming"><span class="inc-h">Te atacan</span><div class="brow">${atts.map((c) => cardBtn(c)).join('')}</div></div>`;
+  // Bloqueos elegidos (aún sin confirmar): vista previa del daño de cada combate
+  let prev = '';
+  if (blocksPendingFor(v, v.me)) {
+    const P = blkPlan(v);
+    prev = atts
+      .map((a) => {
+        const bs = Object.entries(P.assign).filter(([, at]) => at === a.iid).map(([b]) => v.cards[b]).filter(Boolean);
+        return bs.length ? blockPreviewHtml(a, bs) : '';
+      })
+      .join('');
+  }
+  return `<div class="incoming"><span class="inc-h">Te atacan</span><div class="brow">${atts.map((c) => cardBtn(c)).join('')}</div>${prev}</div>`;
 }
 
 A.fxAtt = (ds) => A.gAttack({ i: ds.i });

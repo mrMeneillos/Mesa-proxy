@@ -92,13 +92,27 @@ export function imgOf(d, i = 0, size = 'small') {
 }
 
 // Fuerza/resistencia actual teniendo en cuenta contadores +1/+1 y -1/-1
+// Contadores de fuerza/resistencia: +1/+1, -1/-1, +1/+0, +0/+1, -1/-0, -0/-1, +2/+2...
+export const PT_COUNTER = /^([+-])(\d+)\/([+-])(\d+)$/;
+export function ctrPT(ctr) {
+  let p = 0;
+  let t = 0;
+  for (const [k, n] of Object.entries(ctr || {})) {
+    const m = k.match(PT_COUNTER);
+    if (!m || !(n > 0)) continue;
+    p += (m[1] === '-' ? -1 : 1) * parseInt(m[2], 10) * n;
+    t += (m[3] === '-' ? -1 : 1) * parseInt(m[4], 10) * n;
+  }
+  return { p, t };
+}
+
 export function ptOf(c, d) {
   const f = face(d, c?.face || 0);
   if (!f || f.power == null || f.toughness == null) return null;
   // Contadores +1/+1 y -1/-1, y modificadores hasta el final del turno (p. ej. +3/+3 de Crecimiento gigante)
-  const delta = (c?.ctr?.['+1/+1'] || 0) - (c?.ctr?.['-1/-1'] || 0);
-  const dp = delta + (c?.pump?.p || 0);
-  const dt = delta + (c?.pump?.t || 0);
+  const k = ctrPT(c?.ctr);
+  const dp = k.p + (c?.pump?.p || 0);
+  const dt = k.t + (c?.pump?.t || 0);
   const add = (v, dd) => {
     const n = parseInt(v, 10);
     if (String(n) === String(v)) return String(n + dd);

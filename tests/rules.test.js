@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createGame, apply, phaseIndex, viewFor } from '../js/engine.js';
-import { charsOf, ptNow, canTarget, blockIssue, spellCost, maxHand } from '../js/rules.js';
+import { charsOf, ptNow, canTarget, blockIssue, spellCost, maxHand, combatPreview } from '../js/rules.js';
 
 const C = (id, name, type_line, oracle_text, extra = {}) => ({ id, name, type_line, oracle_text, kw: [], mana_cost: '', colors: [], ...extra });
 const cr = (id, name, p, t, text = '', extra = {}) => C(id, name, extra.type || 'Creature — Bear', text, { power: String(p), toughness: String(t), ...extra });
@@ -745,4 +745,62 @@ test('mulligan pendiente: quien cambia de fase sin decidir se queda la mano', ()
   assert.ok(P(st2, 'a').kept);
   assert.ok(warned(st2, /se queda con 6 cartas \(pone 1 en el fondo/));
   assert.ok(!P(st2, 'b').kept, 'a Luis no se le decide nada');
+});
+
+test('contadores de fuerza/resistencia: +1/+0, +0/+1, -1/-0 y -0/-1 cuentan; con -0/-1 hasta 0 de resistencia, muere', () => {
+  const st = toMain(setup());
+  const bear = give(st, 'a', 'bear');
+  ok(apply(st, 'a', { type: 'counter', iid: bear, k: '+1/+0', d: 2 }, ctx));
+  ok(apply(st, 'a', { type: 'counter', iid: bear, k: '+0/+1', d: 1 }, ctx));
+  assert.deepEqual(ptNow(st, st.cards[bear], getDef), { p: '4', t: '3', changed: true });
+  ok(apply(st, 'a', { type: 'counter', iid: bear, k: '-1/-0', d: 1 }, ctx));
+  assert.equal(ptNow(st, st.cards[bear], getDef).p, '3');
+  ok(apply(st, 'a', { type: 'counter', iid: bear, k: '-0/-1', d: 3 }, ctx));
+  assert.equal(st.cards[bear].z, 'graveyard', 'resistencia 0: va al cementerio');
+});
+
+test('vista previa del combate: daño, muertes, dañar primero, toque mortal, arrollar e indestructible', () => {
+  const st = toMain(setup());
+  D.fs = cr('fs', 'Knight', 3, 1, 'First strike');
+  D.dtc = cr('dtc', 'Snake', 1, 1, 'Deathtouch');
+  D.big = cr('big', 'Craw Wurm', 6, 4);
+  D.tr = cr('tr', 'Trampler', 5, 5, 'Trample');
+  D.ind = cr('ind', 'Wall', 0, 2, 'Indestructible');
+  const g = (def, pid = 'a', extra = {}) => st.cards[give(st, pid, def, 'battlefield', extra)];
+  const P = (att, bs) => combatPreview(st, att, bs, getDef);
+  // 2/2 contra 2/2: mueren las dos
+  let r = P(g('bear'), [g('bear', 'b')]);
+  assert.deepEqual([r.att.taken, r.att.dies, r.blk[0].taken, r.blk[0].dies], [2, true, 2, true]);
+  // Dañar primero: el caballero 3/1 mata al oso antes de que le pegue
+  r = P(g('fs'), [g('bear', 'b')]);
+  assert.deepEqual([r.att.taken, r.att.dies, r.blk[0].dies], [0, false, true]);
+  // Toque mortal: la serpiente 1/1 mata al gusano 6/4 (y muere)
+  r = P(g('big'), [g('dtc', 'b')]);
+  assert.deepEqual([r.att.dies, r.blk[0].dies], [true, true]);
+  // Arrollar: 5/5 contra 2/2, 3 llegan al jugador
+  r = P(g('tr'), [g('bear', 'b')]);
+  assert.deepEqual([r.blk[0].dies, r.att.toPlayer, r.att.dies], [true, 3, false]);
+  // Indestructible: el muro no muere aunque reciba 6
+  r = P(g('big'), [g('ind', 'b')]);
+  assert.deepEqual([r.blk[0].taken, r.blk[0].dies], [6, false]);
+  // Dos bloqueadores: el 6/4 reparte 2 y 4 y recibe 4 (muere)
+  r = P(g('big'), [g('bear', 'b'), g('bear', 'b')]);
+  assert.deepEqual([r.blk[0].taken, r.blk[1].taken, r.att.dies], [2, 4, true]);
+  // El daño que ya tiene cuenta: un oso con 1 de daño muere con 1 más
+  r = P(g('dtc', 'a', {}), [g('bear', 'b', { dmg: 1 })]);
+  assert.ok(r.blk[0].dies);
+});
+
+test('vista previa del combate: la protección y la niebla previenen el daño', () => {
+  const st = toMain(setup());
+  D.redg = cr('redg', 'Goblin', 2, 2, '', { colors: ['R'] });
+  D.pal = cr('pal', 'Paladin en-Vec', 2, 2, 'First strike, protection from black and from red', { colors: ['W'] });
+  const att = st.cards[give(st, 'a', 'redg')];
+  const pal = st.cards[give(st, 'b', 'pal')];
+  let r = combatPreview(st, att, [pal], getDef);
+  assert.deepEqual([r.blk[0].taken, r.blk[0].dies, r.att.dies], [0, false, true]);
+  st.fog = st.turn.n;
+  r = combatPreview(st, att, [pal], getDef);
+  assert.ok(r.fog);
+  assert.deepEqual([r.att.taken, r.att.dies, r.blk[0].taken], [0, false, 0]);
 });

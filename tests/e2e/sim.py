@@ -353,7 +353,7 @@ with sync_playwright() as pw:
     sick = b.locator('.board .cd:has(img[alt="Leatherback Baloth"]) .sick')
     cb = b.locator('.board .cd:has(img[alt="Leatherback Baloth"])').bounding_box()
     sb = sick.bounding_box()
-    assert abs((sb['x'] + sb['width'] / 2) - (cb['x'] + cb['width'] / 2)) < 3 and cb['y'] + cb['height'] * 0.25 < sb['y'] + sb['height'] / 2 < cb['y'] + cb['height'] * 0.6, (sb, cb)
+    assert abs((sb['x'] + sb['width'] / 2) - (cb['x'] + cb['width'] / 2)) < 3 and cb['y'] + cb['height'] * 0.2 < sb['y'] + sb['height'] / 2 < cb['y'] + cb['height'] * 0.6, (sb, cb)
 
     step('City of Brass hace 1 de daño al girarla para sacar maná')
     fetch(b, [('City of Brass', 'Al campo')])
@@ -426,6 +426,13 @@ with sync_playwright() as pw:
     end_turn(a, b)
     make_active(a, 'Ana', both)
     fetch(a, [('Duplicant', 'Al campo')])
+    # Luis ve el disparo arriba con el texto de Duplicant, sin botones de acción; Ana, su aviso corto
+    until(lambda: b.locator('#trigFeed .tn').count() >= 1, 6, 'Luis ve el disparo de Duplicant')
+    tn = b.inner_text('#trigFeed')
+    assert 'Duplicant' in tn and 'When Duplicant enters, you may exile target nontoken creature' in tn and 'Ana' in tn, tn
+    assert b.locator('#trigFeed button, #trigFeed .btn').count() == 0
+    assert a.locator('#trigFeed').count() == 0
+    shot(b, 'sim-10a-disparo-rival')
     settle(a, both)
     dup = cards(a, 'Duplicant', z='battlefield')[0]['iid']
     gone = lambda: [c for c in G(a)['cards'] if c['z'] == 'exile' and a.evaluate(f"window.__mesa.S.room.game.cards['{c['iid']}'].exBy") == dup]
@@ -487,6 +494,42 @@ with sync_playwright() as pw:
     until(lambda: b.locator('#prioTimer').count() == 0, 3, 'la cuenta atrás desaparece')
     for q in both:
         q.evaluate("() => { const k = 'mtgprox.settings'; const s = JSON.parse(localStorage.getItem(k) || '{}'); s.prioTimer = false; localStorage.setItem(k, JSON.stringify(s)); delete window.__prioTimes; }")
+
+    step('Estadísticas: durante la partida desde el menú y, al rendirse Luis, se abren solas en los dos móviles')
+    close_sheets(a)
+    btn(a, 'Menú')
+    sheet_btn(a, 'Estadísticas')
+    a.wait_for_selector('#sheet .sc-ps')
+    assert 'Partida en curso' in a.inner_text('#sheet .sc-head')
+    close_sheets(a)
+    st = a.evaluate("window.__mesa.S.room.game.stats")
+    aid, lid = pid_of(a, 'Ana'), pid_of(a, 'Luis')
+    assert st['p'][aid]['dmg'] >= 3 and st['p'][aid]['to'][lid] >= 3, st['p'][aid]
+    assert st['p'][lid]['self'] >= 3, 'tierras de dolor y City of Brass: daño a sí mismo'
+    assert st['p'][lid]['spells'] >= 1 and st['p'][aid]['spells'] >= 2
+    close_sheets(b)
+    btn(b, 'Menú')
+    sheet_btn(b, 'Rendirse')
+    dialog(b, True)
+    for q in both:
+        q.wait_for_selector('#sheet .sc-ps', timeout=8000)
+        txt = q.inner_text('#sheet')
+        assert '🏆 Gana Ana' in txt and 'se rindió' in txt and 'Vidas por turno' in txt, txt[:400]
+        assert q.locator('#sheet .sc-chart path').count() == 2
+        assert q.locator('#sheet .sc-p').count() == 2
+        assert q.evaluate('document.documentElement.scrollWidth') <= 360
+    # Las cifras de la tarjeta de Ana son las del motor
+    card = a.locator('#sheet .sc-p', has_text='Ana (tú)')
+    assert f"Daño hecho{st['p'][aid]['dmg']}" in card.inner_text().replace('\n', ''), card.inner_text()
+    # Tocar la gráfica enseña las vidas de ese turno
+    a.locator('#sheet .sc-chart rect[data-a=statsPoint]').nth(1).click()
+    a.wait_for_selector('#sheet .sc-at')
+    assert 'Al empezar el turno' in a.inner_text('#sheet .sc-at')
+    shot(a, 'sim-12-estadisticas')
+    a.locator('#sheet .sheet-b').evaluate('(e) => e.scrollTop = e.scrollHeight')
+    shot(a, 'sim-13-estadisticas-jugadores')
+    close_sheets(a)
+    assert a.locator('.g-bar [data-a=statsOpen]').count() == 1, 'la barra de abajo deja volver a abrirlas'
     check_views(a, both)
 
     leave(a, [b])

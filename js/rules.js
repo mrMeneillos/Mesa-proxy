@@ -3,7 +3,7 @@
 // bloqueos legales, regla de leyendas, tamaño máximo de mano y coste final de un hechizo.
 // Funcionan con el estado del anfitrión y con la vista de un jugador: los dos tienen players, zones y cards.
 
-import { face, typeOf, nameOf, enName, isCreature, hasKw, creatureNow, typeNow } from './cardinfo.js';
+import { face, typeOf, nameOf, enName, isCreature, hasKw, creatureNow, typeNow, ctrPT } from './cardinfo.js';
 import { staticAbilities, selfKeywords, castOptions, kwName } from './effects.js';
 import { manaCostOf } from './mana.js';
 
@@ -111,9 +111,9 @@ export function charsOf(S, c, getDef, statics = null) {
   }
   if (base && base.power != null && base.toughness != null) {
     const f = base;
-    const delta = (c.ctr?.['+1/+1'] || 0) - (c.ctr?.['-1/-1'] || 0);
-    const ap = delta + (c.pump?.p || 0) + dp;
-    const at = delta + (c.pump?.t || 0) + dt;
+    const k = ctrPT(c.ctr);
+    const ap = k.p + (c.pump?.p || 0) + dp;
+    const at = k.t + (c.pump?.t || 0) + dt;
     const add = (v, dd) => {
       const n = parseInt(v, 10);
       if (String(n) === String(v)) return String(n + dd);
@@ -405,4 +405,55 @@ export function tapIssues(S, c, ab, getDef, statics = null) {
   if (c.sick && creatureNow(d, c) && !charsOf(S, c, getDef, statics).kw.has('haste'))
     return [{ code: 'sick', me: `${nm} tiene mareo de invocación: hasta tu próximo turno no puede usar habilidades que la giran`, all: `gira ${nm} con mareo de invocación` }];
   return [];
+}
+
+// ---------- vista previa de un combate ----------
+// Qué pasaría si `att` es bloqueada por `blockers` (en ese orden): daño que recibe cada una, quién muere y lo que
+// llega al jugador (arrollar). Tiene en cuenta dañar primero, doble golpe, toque mortal, arrollar, indestructible,
+// vínculo vital y el daño que ya tienen. Es una previsión: los trucos de combate pueden cambiarla.
+export function combatPreview(S, att, blockers, getDef, statics = null) {
+  const sts = statics || fieldStatics(S, getDef);
+  const unit = (c) => {
+    const ch = charsOf(S, c, getDef, sts);
+    return { c, ch, src: sourceOf(S, c, getDef, c.ctrl, sts), kw: (k) => ch.kw.has(k), pw: Math.max(0, ch.pn), left: ch.tn - (c.dmg || 0), taken: 0, dt: false, dead: false };
+  };
+  const fog = S.fog != null && S.fog === S.turn?.n; // Niebla: se previene todo el daño de combate
+  const A = unit(att);
+  const Bs = blockers.map(unit);
+  const first = (u) => u.kw('first strike') || u.kw('double strike');
+  const steps = [A, ...Bs].some(first) ? [first, (u) => !first(u) || u.kw('double strike')] : [() => true];
+  let toPlayer = 0;
+  let life = 0;
+  const hit = (from, to, n) => {
+    if (n <= 0 || fog) return;
+    if (to.ch.prot.some((q) => quality(q, from.src))) return; // protección: se previene
+    to.taken += n;
+    to.left -= n;
+    if (from.kw('deathtouch')) to.dt = true;
+    if (from.kw('lifelink')) life += n;
+  };
+  for (const who of steps) {
+    const hits = [];
+    if (!A.dead && who(A)) {
+      let n = A.pw;
+      const alive = Bs.filter((b) => !b.dead);
+      if (!alive.length) {
+        if (A.kw('trample')) toPlayer += n;
+      } else
+        alive.forEach((b, k) => {
+          if (n <= 0) return;
+          const lethal = A.kw('deathtouch') ? 1 : Math.max(1, b.left);
+          const give = k === alive.length - 1 && !A.kw('trample') ? n : Math.min(n, lethal);
+          hits.push([A, b, give]);
+          n -= give;
+        });
+      if (alive.length && n > 0 && A.kw('trample')) toPlayer += n;
+    }
+    for (const b of Bs) if (!b.dead && who(b)) hits.push([b, A, b.pw]);
+    for (const [f, t, n] of hits) hit(f, t, n);
+    for (const u of [A, ...Bs]) if (!u.dead && !u.kw('indestructible') && (u.left <= 0 || (u.dt && u.taken > 0))) u.dead = true;
+  }
+  if (A.kw('lifelink') && toPlayer) life += toPlayer;
+  const out = (u) => ({ iid: u.c.iid, taken: u.taken, dies: u.dead, left: Math.max(0, u.left), pt: `${u.ch.p}/${u.ch.t}` });
+  return { att: { ...out(A), toPlayer: fog ? 0 : toPlayer }, blk: Bs.map(out), life, fog };
 }

@@ -493,10 +493,16 @@ with sync_playwright() as pw:
     sheet_btn(a, 'Contadores')
     a.locator('#sheet [data-a=ctrD][data-k="+1/+1"][data-d="1"]').click()
     a.locator('#sheet [data-a=ctrD][data-k="+1/+1"][data-d="1"]').click()
-    time.sleep(0.2)
+    # También están +1/+0, +0/+1, -1/-0 y -0/-1
+    for k in ('+1/+0', '+0/+1', '-1/-0', '-0/-1'):
+        assert a.locator(f'#sheet [data-a=ctrD][data-k="{k}"][data-d="1"]').count() == 1, k
+    a.locator('#sheet [data-a=ctrD][data-k="+1/+0"][data-d="1"]').click()
+    a.wait_for_function("document.querySelector('#sheet [data-a=ctrD][data-k=\"+1/+0\"][data-d=\"1\"]')?.previousElementSibling?.textContent === '1'", timeout=3000)
+    assert a.evaluate('document.documentElement.scrollWidth') <= 390
+    shot(a, '07b-contadores')
     a.locator('#sheet .sheet-h [data-a=sheetClose]').first.click()
     a.locator('#sheet .sheet-h [data-a=sheetClose]').first.click()
-    assert a.locator('.board .pt').first.inner_text() == '3/3'
+    assert a.locator('.board .pt').first.inner_text() == '4/3'
     # toque rápido en la tierra: está girada (pagó el Rayo) y se endereza; otro toque la gira y da su maná
     a.locator('.brow.lands .cd').first.click()
     time.sleep(0.2)
@@ -822,6 +828,10 @@ with sync_playwright() as pw:
     # Solo hay un atacante: al tocar la suya bloquea a ese, con una flecha azul a trazos hasta confirmar
     mine.first.click()
     dfn.wait_for_selector('.cd.blkp', timeout=4000)
+    # Vista previa del daño: Krenko (3/3) y el oso (2/2): el oso muere y Krenko sobrevive
+    dfn.wait_for_selector('.incoming .blk-prev', timeout=4000)
+    pv = dfn.inner_text('.incoming .blk-prev')
+    assert 'Si bloqueas así' in pv and 'Grizzly Bears' in pv and 'Krenko, Mob Boss' in pv and 'muere' in pv and 'sobrevive' in pv, pv
     dfn.wait_for_selector('#fxArrows path.arr.plan', state='attached', timeout=4000)
     shot(dfn, '16b2-block-arrow')
     dfn.get_by_role('button', name='Confirmar bloqueos (1)').click()

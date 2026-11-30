@@ -5,6 +5,7 @@
 import { shuffle as shuf, clampInt } from './util.js';
 import { typeOf, nameOf, isPermanentType, loyaltyOf, isLand, isCreature, creatureNow, typeNow, crewOf } from './cardinfo.js';
 import { castEffects, activatedAbilities, triggeredAbilities, entersWith, describe, normText, kwName } from './effects.js';
+import { initStats, statTurn, statDamage, lifeSnap, statLife, statCount, statOut, statEnd, statRevive } from './stats.js';
 import { emptyPool, parseCost, manaCostOf, manaSources, planPayment, allocate, costText, manaOptions, convokeApply, MANA, manaPain, commanderIdentity } from './mana.js';
 import { rulesOn, fieldCards, fieldStatics, charsOf, sourceOf, canTarget, quality, qualityName, blockIssue, legendDupes, maxHand, spellCost, colorsOf, landIssues, castTiming, abilityTiming, attackIssues, tapIssues } from './rules.js';
 
@@ -96,6 +97,7 @@ export function createGame({ settings, seats, getDef, rng, first: drawn = null }
   const first = byDraw ? drawn : st.players[Math.floor(rng() * st.players.length)].id;
   st.turn = { n: 1, active: first, first, phase: 1, prio: null, passed: [] };
   for (const p of st.players) drawN(st, p.id, 7);
+  initStats(st);
   log(st, `Empieza la partida. Empieza ${pname(st, first)}${byDraw ? ' (por sorteo)' : ''}.`, { k: 'turn' });
   if (missing.length) log(st, `Faltan los datos de algunas cartas y no se han añadido a la biblioteca: ${missing.join(', ')}.`, { k: 'warn' });
   if (st.settings.smooth) log(st, `Mano suavizada activada (como en MTG Arena): la mano inicial y cada mulligan se eligen entre ${SMOOTH_TRIES} barajados.`);
@@ -147,7 +149,12 @@ export function log(st, m, extra = {}) {
     return;
   }
   const e = { i: st.nid++, t: Date.now(), m, k: extra.k || '', by: extra.by || null };
-  if (extra.trig) e.trig = extra.trig; // disparo de una carta: los móviles lo notifican
+  if (extra.trig) {
+    // Disparo de una carta: los móviles lo notifican; a los rivales, con su texto para que lo comprueben
+    e.trig = extra.trig;
+    if (extra.src) e.src = extra.src;
+    if (extra.tt) e.tt = String(extra.tt).slice(0, 300);
+  }
   if (extra.merge) {
     e.merge = extra.merge;
     e.sum = extra.d;
@@ -207,7 +214,9 @@ function moveTo(st, c, to, ctx, { pos = 'top', ctrl, down = false, x = 0 } = {})
   // Sale del campo: puede activar disparos («when ~ dies», «whenever another creature dies»...)
   if (from === 'battlefield' && to !== 'battlefield' && ctx) {
     const d = ctx.getDef(c.def);
-    raise(st, { type: 'leave', to, card: { ...c }, creature: !c.down && creatureNow(d, c), typeLine: c.down ? '' : typeNow(d, c) }, ctx);
+    const creature = !c.down && creatureNow(d, c);
+    raise(st, { type: 'leave', to, card: { ...c }, creature, typeLine: c.down ? '' : typeNow(d, c) }, ctx);
+    if (creature && to === 'graveyard') statCount(st, c.owner, 'deaths');
   }
   detach(st, c);
   if (from === 'exile' && to !== 'exile') {
@@ -284,6 +293,7 @@ function drawN(st, pid, n, ctx = null) {
     z.hand.push(iid);
     if (ctx) raise(st, { type: 'draw', pid }, ctx);
   }
+  if (ctx) statCount(st, pid, 'drawn', k);
   if (ctx && k < n && player(st, pid)) player(st, pid).drewEmpty = true;
   return k;
 }
@@ -444,6 +454,7 @@ function dealDamage(st, src, to, n, ctx, { combat = false, ctrl = src?.ctrl, not
     const tox = combat && sq.kw.has('toxic') ? toxicOf(ctx.getDef(src.def), src.face) : 0;
     if (tox) tp.poison += tox;
   }
+  statDamage(st, sq.ctrl, tc ? { c: tc } : { p: tp }, n, { cmd: combat && !!src?.cmd });
   if (sq.kw.has('lifelink')) {
     const C = player(st, sq.ctrl);
     if (C) {
@@ -841,6 +852,11 @@ function lossCheck(st, ctx) {
 // Jugadores que dejan la partida (pierden o abandonan). losers: [[jugador, motivo o null si abandona]]
 function eliminate(st, losers, ctx) {
   for (const [P, why] of losers) {
+    // Cómo y quién (para las estadísticas): el último que le hizo daño, o el dueño del comandante
+    const cmdK = Object.entries(P.cmdDmg || {}).find(([, n]) => n >= 21)?.[0];
+    const how = !why ? 'abandona' : P.life <= 0 ? 'vidas' : P.poison >= 10 ? 'veneno' : cmdK ? 'comandante' : P.drewEmpty ? 'biblioteca' : 'otro';
+    const by = how === 'comandante' ? st.cards[cmdK]?.owner : how === 'vidas' || how === 'veneno' ? st.stats?.last[P.id] : null;
+    statOut(st, P.id, how, by);
     P.out = true;
     if (why) P.lost = why;
     log(st, why ? `${P.name} ${why}: pierde la partida.` : `${P.name} abandona la partida.`, { k: 'warn', by: why ? null : P.id });
@@ -851,9 +867,11 @@ function eliminate(st, losers, ctx) {
   const left = alive(st);
   if (!st.over && st.players.length > 1 && left.length <= 1) {
     st.over = { winner: left[0]?.id || null };
+    statEnd(st);
     log(st, left[0] ? `¡${left[0].name} gana la partida!` : 'Empate: todos han perdido a la vez.', { k: 'turn' });
   } else if (!st.over && !left.length) {
     st.over = { winner: null };
+    statEnd(st);
     log(st, 'Fin de la partida.', { k: 'turn' });
   }
   const ids = losers.map(([P]) => P.id);
@@ -1033,7 +1051,7 @@ function raise(st, ev, ctx) {
 function pushTrigger(st, q, t, a, ctx) {
   const b = bindFx(st, t, a, ctx);
   st.stack.push({ sid: 's' + st.nid++, kind: 'trigger', src: q.src, srcName: q.srcName, ctrl: q.ctrl, text: t.text, fx: b.fx, rest: b.rest, fxText: b.text, obj: q.obj, ...(a.force ? { forced: true } : {}) });
-  log(st, `Disparo de ${q.srcName}: ${b.text || short(t.text)}.`, { k: 'stack', by: q.ctrl, trig: q.ctrl });
+  log(st, `Disparo de ${q.srcName}: ${b.text || short(t.text)}.`, { k: 'stack', by: q.ctrl, trig: q.ctrl, src: q.src, tt: t.text.replace(/~/g, q.srcName) });
 }
 
 function flushTriggers(st, ctx) {
@@ -1044,7 +1062,7 @@ function flushTriggers(st, ctx) {
     const t = d && triggeredAbilities(d, q.face)[q.tidx];
     if (!t) continue;
     if (!t.fx.length) {
-      log(st, `Disparo de ${q.srcName} (${pname(st, q.ctrl)}): hazlo a mano — «${short(t.text)}»`, { k: 'warn', trig: q.ctrl });
+      log(st, `Disparo de ${q.srcName} (${pname(st, q.ctrl)}): hazlo a mano — «${short(t.text)}»`, { k: 'warn', trig: q.ctrl, src: q.src, tt: t.text.replace(/~/g, q.srcName) });
       continue;
     }
     // Con objetivo, opcional, condicional, modal o con X: decide su dueño
@@ -1054,7 +1072,7 @@ function flushTriggers(st, ctx) {
         continue;
       }
       (st.pendingTrig ||= []).push({ id: 't' + st.nid++, pid: q.ctrl, src: q.src, def: q.def, face: q.face, srcName: q.srcName, tidx: q.tidx, obj: q.obj });
-      log(st, `Disparo de ${q.srcName}: ${pname(st, q.ctrl)} tiene que ${t.optional || t.cond ? 'decidir si lo usa' : 'elegir'}.`, { k: 'stack', by: q.ctrl, trig: q.ctrl });
+      log(st, `Disparo de ${q.srcName}: ${pname(st, q.ctrl)} tiene que ${t.optional || t.cond ? 'decidir si lo usa' : 'elegir'}.`, { k: 'stack', by: q.ctrl, trig: q.ctrl, src: q.src, tt: t.text.replace(/~/g, q.srcName) });
       continue;
     }
     pushTrigger(st, q, t, {}, ctx);
@@ -1237,6 +1255,7 @@ function applyFx(st, it, ctx, from = 0) {
           moveTo(st, c, 'battlefield', ctx, { ctrl: P.id });
           if (e.tapped) c.tapped = true;
         }
+        statCount(st, P.id, 'tokens', e.n);
         say(`crea ${e.n === 1 ? 'una ficha' : e.n + ' fichas'} de ${d.name}`);
         break;
       }
@@ -1381,6 +1400,7 @@ function newTurn(st, ctx) {
   const next = nextAlive(st, st.turn.active);
   st.turn.n++;
   st.turn.active = next;
+  statTurn(st, st.turn.n, next);
   st.turn.prio = null;
   st.turn.passed = [];
   for (const p of st.players) {
@@ -1464,6 +1484,8 @@ export function viewFor(st, pid) {
     stack: st.stack,
     turn: st.turn,
     combat: st.combat || null,
+    stats: st.stats || null,
+    fog: st.fog ?? null, // niebla de este turno (para la vista previa de los bloqueos)
     pendingTrig: st.pendingTrig || [],
     gid: st.gid,
     // Elecciones pendientes (regla de leyendas, descartarse): del descarte no se envía qué cartas hay
@@ -2109,6 +2131,7 @@ const ACTIONS = {
       moveTo(st, c, 'battlefield', ctx, { ctrl: P.id });
       if (a.tapped) c.tapped = true;
     }
+    statCount(st, P.id, 'tokens', n);
     log(st, `${P.name} crea ${n === 1 ? 'una ficha' : n + ' fichas'} de ${d.name}${a.tapped ? ' giradas' : ''}.`, { by: P.id });
   },
 
@@ -2317,6 +2340,7 @@ const ACTIONS = {
     T.poison = Math.min(9, T.poison);
     for (const k of Object.keys(T.cmdDmg)) T.cmdDmg[k] = Math.min(20, T.cmdDmg[k]);
     st.over = null;
+    statRevive(st, T.id);
     log(st, `${P.name} devuelve a ${T.name} a la partida (con ${T.life} vida${T.life === 1 ? '' : 's'}). Corregid a mano lo que haga falta.`, { k: 'warn', by: P.id });
   },
 };
@@ -2364,12 +2388,15 @@ export function apply(st, pid, a, ctx) {
   ctx.priv = []; // mensajes privados que generan los efectos al resolverse (adivinar, buscar...)
   // Si el jugador tenía un efecto a medias (p. ej. no colocó las cartas al adivinar), se termina antes
   if (st.pendingFx?.pid === pid && a.type !== 'arrange') runPending(st, ctx);
+  const lifeB = lifeSnap(st);
   const res = ACTIONS[a.type](st, P, a, ctx) || {};
   if (res.err) {
     st.trigQ = [];
     return { ok: false, err: res.err, priv: ctx.priv };
   }
   checkState(st, ctx);
+  if (a.type === 'cast') statCount(st, P.id, 'spells');
+  if (a.type === 'play') statCount(st, P.id, 'lands');
   // En solitario no hay a quién pasar la prioridad: lo que haya en la pila se resuelve solo
   if (alive(st).length === 1)
     for (let g = 0; g < 50 && st.stack.length; g++) {
@@ -2380,6 +2407,7 @@ export function apply(st, pid, a, ctx) {
     st.turn.prio = null;
     st.turn.passed = [];
   } else if (!st.turn.prio) givePrioTo(st, st.turn.active, ctx);
+  statLife(st, lifeB);
   st.v++;
   return { ok: true, priv: [...(res.priv || []), ...ctx.priv] };
 }

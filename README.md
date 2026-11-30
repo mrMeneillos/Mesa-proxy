@@ -59,6 +59,10 @@ La **fase 5** (asistente de reglas) está empezada:
 - **Vehículos**: «Tripular» en el vehículo deja elegir criaturas tuyas (propone las que bastan); se giran, la habilidad va a la pila y el vehículo es una criatura hasta el final del turno, colocado junto a quien lo tripula.
 - **Exiliar «con» una carta** (Duplicant, Oblivion Ring, Banisher Priest…): lo que exilian sus disparos queda enlazado; para lo que la app no lee, «Exiliar una carta con…» en su menú. Su ficha muestra lo exiliado (Duplicant toma su fuerza y resistencia) y, si se va del campo, se avisa para «Devolver al campo» desde el exilio.
 - **Maná del comandante**: Command Tower, Arcane Signet, Path of Ancestry… solo ofrecen los colores de tu comandante. Las tierras de dolor y los talismanes dejan elegir su {C} o su color (avisando del daño).
+- **Estadísticas de la partida** (al estilo de Playgroup): se abren solas al terminar y desde el menú en cualquier momento. Duración, turnos y quién empezó; menciones (más daño, más eliminaciones, turnos más rápidos…); gráfica de vidas por turno (tócala para ver cada turno); y por jugador: daño hecho y recibido, de comandante, vidas ganadas, daño a sí mismo, eliminaciones, hechizos, tierras, cartas robadas, fichas, criaturas perdidas, mulligans, tiempo en sus turnos, a quién más daño hizo y su némesis. Las apunta el motor del anfitrión (`js/stats.js`); son solo números, sin revelar cartas ocultas.
+- **Disparos de los rivales**: cuando se dispara una carta de otro jugador, sale arriba un aviso con la carta, su texto y lo que va a hacer, para comprobar que se cumple (solo informa; tocarlo lo cierra).
+- **Contadores de fuerza/resistencia**: +1/+1, -1/-1, +1/+0, +0/+1, -1/-0 y -0/-1 en «Contadores»; todos cuentan en la F/R de la carta.
+- **Vista previa al bloquear**: al elegir bloqueos (en la lista o tocando las cartas) se ve el daño que se harán y quién muere, con dañar primero, doble golpe, toque mortal, arrollar, indestructible, protección, vínculo vital y niebla.
 - **Temporizador de la prioridad**: si quien tiene la prioridad tarda más de 10 s, sale una cuenta atrás de otros 10 s (todos la ven) y al acabar pasa sola. Se pausa mientras ese jugador tiene abierta una hoja (está respondiendo) y se puede quitar en Ajustes.
 - **Mulligan sin decidir**: quien cambia de fase sin elegir se queda la mano (si le tocaba poner cartas en el fondo, se ponen las últimas de su mano).
 - **Música de fondo**: en la partida suena el audio de un vídeo o una lista de YouTube (por defecto, [este](https://www.youtube.com/watch?v=B_OB2ExizMM)), al 20 % de volumen. Cada jugador la apaga, cambia el enlace o el volumen en *Ajustes* o tocando la nota ♪ de la cabecera (también en Menú → Música). Usa el reproductor oficial de YouTube, que se ve en grande al abrir ese panel. Las mezclas automáticas (`list=RD…`) no se pueden incrustar: de ese enlace se toma el vídeo y se repite.
@@ -125,6 +129,7 @@ js/
   backgrounds.js fondos de la mesa (img/mesa/) y cuál toca en cada partida
   guide.js      modo aprendiz: consejos según el momento de la partida y explicación de tipos y palabras clave
   youtube.js    lectura de enlaces de YouTube para la música de fondo (la reproduce ui/music.js)
+  stats.js      estadísticas de la partida (las apunta el motor; ui/stats.js las enseña)
   layout.js     cómo se coloca la mesa según la pantalla (móvil en vertical, en horizontal u ordenador)
   ui/           pantallas (con music.js: música de fondo, y priotimer.js: temporizador de la prioridad) (inicio, mazos, buscador, sala, partida) y componentes
 data/precons.json                          listas de los mazos precon
