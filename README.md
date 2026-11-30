@@ -143,6 +143,8 @@ python3 tests/e2e/rules.py     # partidas con las reglas: a dos (jugando el anfi
 
 `rules.py` juega cinco partidas reales entre móviles simulados (con mazos distintos) y comprueba desde la pantalla cada regla (la partida a dos se juega dos veces: haciendo las jugadas el anfitrión y luego el invitado): tierras por turno, prioridad, objetivos protegidos y guarda, costes especiales, señores, equipos y auras, bloqueos ilegales, niebla, regla de leyendas, limpieza, fin de partida (vidas, veneno, comandante, biblioteca vacía), la sala sin «Aplicar las reglas» y una partida de seis jugadores con un eliminado, comparando en cada turno lo que ve cada móvil con el anfitrión.
 
+`tests/e2e/sim.py` es un simulacro de partida a dos centrado en deshacer (un hechizo en la pila, un «pasar», el turno del otro, un dado que no se deshace) y en el combate visual (atacar, deshacer el ataque, bloquear tocando las cartas, con sus flechas). Se lanza igual que rules.py.
+
 La prueba completa simula la API de Scryfall, importa mazos (y los pasa del castellano al inglés y al revés), juega una partida en solitario y otra a dos jugadores (pila, prioridad, vidas, reconexión del invitado y recuperación del anfitrión). También gira la pantalla a horizontal y la pone en tamaño de ordenador para comprobar la mesa en tres columnas, la vista ampliada, el clic derecho, la barra espaciadora y la pantalla completa.
 
 ## Fondos de la mesa

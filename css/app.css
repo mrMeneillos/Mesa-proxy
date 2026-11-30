@@ -420,6 +420,11 @@ body[data-screen='game'] { overflow: hidden; overscroll-behavior: none; }
 .hcard > img, .hcard > .txtcard, .hcard > .back { width: 100%; height: 100%; border-radius: 6%; object-fit: cover; box-shadow: 0 4px 10px rgba(0, 0, 0, 0.55); }
 .hand-empty { color: var(--muted); margin: auto; font-size: 14px; }
 .g-bar { flex: none; display: flex; gap: 6px; align-items: center; padding: 6px 8px calc(6px + var(--safe-b)); background: rgba(5, 12, 31, 0.95); border-top: 1px solid var(--line); }
+/* Móviles estrechos: los tres botones de la barra en una sola línea («Ir a bloqueos ›» no se parte) */
+@media (max-width: 400px) {
+  .g-bar { gap: 5px; padding-inline: 6px; }
+  .g-bar .btn { padding-inline: 9px; font-size: 15px; white-space: nowrap; }
+}
 .bar-msg { flex: 1; text-align: center; color: var(--muted); font-size: 14px; }
 
 @media (min-width: 700px) {
