@@ -56,6 +56,7 @@ La **fase 5** (asistente de reglas) está empezada:
   - Regla de leyendas: con dos permanentes legendarios del mismo nombre, su controlador elige con cuál se queda.
   - Limpieza: al final del turno hay que descartarse hasta 7 cartas (salvo Reliquary Tower y similares).
 - **Modo aprendiz**: un botón (el birrete de arriba, «Aprendiz» con el móvil girado o desde el menú) que cada jugador activa solo para sí. Explica el paso del turno y qué puedes hacer ahora (jugar tierra, qué lanzar, quién puede atacar, cómo bloquear, responder en la pila), hace brillar las cartas de la mano que puedes jugar y, al tocar una carta, explica su tipo, sus palabras clave y por qué no la puedes jugar ahora. La guía completa (turno, maná, tipos y palabras clave) se abre con el «?» del recuadro. Los textos están en `js/guide.js`.
+- **Música de fondo**: en la partida suena el audio de un vídeo o una lista de YouTube (por defecto, [este](https://www.youtube.com/watch?v=B_OB2ExizMM)), al 20 % de volumen. Cada jugador la apaga, cambia el enlace o el volumen en *Ajustes* o tocando la nota ♪ de la cabecera (también en Menú → Música). Usa el reproductor oficial de YouTube, que se ve en grande al abrir ese panel. Las mezclas automáticas (`list=RD…`) no se pueden incrustar: de ese enlace se toma el vídeo y se repite.
 - Las reglas nunca dejan la partida atascada: si la app lee mal una carta, siempre se puede hacer la jugada igualmente y se avisa a todos en el registro. Con «Aplicar las reglas» desactivado, todo esto solo se avisa. Lo que la app no entiende se indica para hacerlo a mano.
 
 ## Cómo funciona la conexión
@@ -118,6 +119,7 @@ js/
   mana.js       maná: costes, fuentes de maná, reserva y cómo pagar un coste
   backgrounds.js fondos de la mesa (img/mesa/) y cuál toca en cada partida
   guide.js      modo aprendiz: consejos según el momento de la partida y explicación de tipos y palabras clave
+  youtube.js    lectura de enlaces de YouTube para la música de fondo (la reproduce ui/music.js)
   layout.js     cómo se coloca la mesa según la pantalla (móvil en vertical, en horizontal u ordenador)
   ui/           pantallas (inicio, mazos, buscador, sala, partida) y componentes
 data/precons.json                          listas de los mazos precon
@@ -145,7 +147,9 @@ python3 tests/e2e/rules.py     # partidas con las reglas: a dos (jugando el anfi
 
 `tests/e2e/sim.py` simula dos partidas a dos. La primera se centra en deshacer (un hechizo en la pila, un «pasar», el turno del otro, un dado que no se deshace) y en el combate visual (atacar, deshacer el ataque, bloquear tocando las cartas, con sus flechas). La segunda juega con el modo aprendiz junto a todo lo demás: consejos y brillos al jugar y deshacer una tierra, la guía al atacar y al bloquear con el combate visual, el turno rival sin revelar cartas ocultas y que todo quepa a 360 px. Se lanza igual que rules.py.
 
-La prueba completa simula la API de Scryfall, importa mazos (y los pasa del castellano al inglés y al revés), juega una partida en solitario y otra a dos jugadores (pila, prioridad, vidas, reconexión del invitado y recuperación del anfitrión). También gira la pantalla a horizontal y la pone en tamaño de ordenador para comprobar la mesa en tres columnas, la vista ampliada, el clic derecho, la barra espaciadora y la pantalla completa.
+Las pruebas en Chrome simulan también YouTube (`tests/e2e/mock_youtube.py`): no hay que tener conexión y se comprueba lo que la app pide al reproductor (volumen, vídeo, apagar).
+
+La prueba completa simula la API de Scryfall, importa mazos (y los pasa del castellano al inglés y al revés), juega una partida en solitario (con la música: volumen, enlace propio, apagarla y que no tape la mesa) y otra a dos jugadores (pila, prioridad, vidas, reconexión del invitado y recuperación del anfitrión). También gira la pantalla a horizontal y la pone en tamaño de ordenador para comprobar la mesa en tres columnas, la vista ampliada, el clic derecho, la barra espaciadora y la pantalla completa.
 
 ## Fondos de la mesa
 

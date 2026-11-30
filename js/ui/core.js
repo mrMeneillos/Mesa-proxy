@@ -58,6 +58,9 @@ function keepScroll(root, fn) {
 
 export const layoutNow = () => layoutFor(innerWidth, innerHeight);
 
+// Otros módulos (p. ej. la música) se enganchan aquí para actuar tras cada pintado (pantalla u hoja), sin importarse en bucle
+export const afterRender = [];
+
 export function render(opts = {}) {
   const scr = SCREENS[S.screen] || SCREENS.home;
   const app = $('#app');
@@ -73,6 +76,10 @@ export function render(opts = {}) {
 }
 
 export function renderSheet(opts = {}) {
+  paintSheet(opts);
+  for (const h of afterRender) h();
+}
+function paintSheet(opts) {
   const box = $('#sheet');
   const sh = topSheet();
   if (!sh) {

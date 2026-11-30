@@ -15,6 +15,7 @@ import json, os, re, sys, time
 from playwright.sync_api import sync_playwright
 sys.path.insert(0, os.path.dirname(__file__))
 from mock_scryfall import handle
+from mock_youtube import mock_youtube
 
 BASE = 'http://localhost:8080/'
 SHOTS = '/tmp/shots-rules'
@@ -130,8 +131,9 @@ def ctx_page(browser, name):
     ctx = browser.new_context(viewport={'width': 360, 'height': 780}, device_scale_factor=2, is_mobile=True, has_touch=True, locale='es-ES')
     ctx.add_init_script(f"localStorage.setItem('mtgprox.settings', JSON.stringify({json.dumps(dict(NET, name=name))}))")
     # Guarda los avisos que van saliendo (duran unos segundos en pantalla)
-    ctx.add_init_script("""window.addEventListener('DOMContentLoaded', () => { window.__toasts = []; new MutationObserver(() => { document.querySelectorAll('#toasts .toast').forEach((t) => { if (!t.dataset.seen) { t.dataset.seen = 1; window.__toasts.push(t.textContent); } }); }).observe(document.getElementById('toasts'), { childList: true }); });""")
+    ctx.add_init_script("""window.addEventListener('DOMContentLoaded', () => { window.__toasts = []; if (!document.getElementById('toasts')) return; new MutationObserver(() => { document.querySelectorAll('#toasts .toast').forEach((t) => { if (!t.dataset.seen) { t.dataset.seen = 1; window.__toasts.push(t.textContent); } }); }).observe(document.getElementById('toasts'), { childList: true }); });""")
     ctx.route(lambda u: '.scryfall.' in u or 'fonts.g' in u or 'images.unsplash.com' in u, handle)
+    mock_youtube(ctx)
     p = ctx.new_page()
     p.on('console', lambda m: m.type == 'error' and 'Failed to load resource' not in m.text and errors.append(f'[{name}] {m.text}'))
     p.on('pageerror', lambda e: errors.append(f'[{name}] PAGEERROR {e}'))

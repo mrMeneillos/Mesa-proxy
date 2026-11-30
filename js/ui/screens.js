@@ -9,6 +9,7 @@ import { S, SCREENS, SHEETS, A, go, render, toast, openSheet, closeSheet, ask, c
 import { hostRoom, joinRoom, restoreHost, leaveRoom, deckPayload } from './room.js';
 import { importText, relangDecks, localized } from './importer.js';
 import { preconList, ensurePrecons, addPrecon, GROUPS as PRECON_GROUPS } from './precons.js';
+import { musicSettings, parseYouTube, DEFAULT_MUSIC } from './music.js';
 
 const fmtOptions = (sel) =>
   Object.entries(FORMATS)
@@ -102,6 +103,10 @@ SCREENS.home = {
   },
 };
 A.restore = () => restoreHost();
+A.musicVolLabel = (v, el) => {
+  const b = el.closest('.field')?.querySelector('.music-vol');
+  if (b) b.textContent = `${v}%`;
+};
 // Combate visual (brillos y flechas): un ajuste de cada jugador, en su móvil
 A.fxToggle = (on) => {
   store.saveSettings({ ...store.settings(), fx: !!on });
@@ -509,6 +514,12 @@ SCREENS.settings = {
         <label class="field"><span>Tu nombre en las partidas</span><input name="name" value="${esc(s.name)}" maxlength="24" placeholder="Por ejemplo, Toni"></label>
         <div><label class="check-l"><input type="checkbox" name="cardLang" ${s.cardLang !== 'en' ? 'checked' : ''}> Cartas en castellano cuando existan</label>
         <p class="hint">Al importar o añadir cartas se usa su versión en castellano si Scryfall la tiene; si no, la inglesa. Las reglas se leen siempre del texto oficial en inglés.</p></div>
+        <fieldset class="music-set"><legend>Música en la partida</legend>
+          <label class="check-l"><input type="checkbox" name="music" ${s.music !== false ? 'checked' : ''}> Música de fondo en el campo de batalla</label>
+          <label class="field"><span>Volumen: <b class="music-vol">${musicSettings().vol}%</b></span><input type="range" name="musicVol" min="0" max="100" step="5" value="${musicSettings().vol}" data-in="musicVolLabel"></label>
+          <label class="field"><span>Enlace de YouTube (vídeo o lista)</span><input name="musicUrl" type="text" inputmode="url" autocomplete="off" spellcheck="false" value="${esc(musicSettings().url)}" placeholder="${DEFAULT_MUSIC}"></label>
+          <p class="hint">Suena el audio de ese vídeo en bucle (o la lista entera). También se cambia durante la partida en Menú → Música.</p>
+        </fieldset>
         <details><summary>Conexión avanzada</summary>
           <p class="hint">Por defecto se usa el servidor gratuito de PeerJS solo para presentar a los jugadores; la partida va directa entre móviles. Si alguna vez no conectáis por internet (algunas redes móviles lo impiden), añade un servidor TURN.</p>
           <label class="field"><span>Servidor PeerJS propio (host)</span><input name="peerHost" value="${esc(s.peerHost)}" placeholder="vacío = servidor público"></label>
@@ -532,7 +543,14 @@ A.saveSettings = async (f) => {
   const e = f.elements;
   const before = store.settings().cardLang;
   const cardLang = e.cardLang.checked ? 'es' : 'en';
+  const musicUrl = e.musicUrl.value.trim();
+  if (musicUrl && !parseYouTube(musicUrl)) return toast('El enlace de la música no es de YouTube', 'err');
+  // Se guardan junto a lo demás (combate visual, aprendiz…), sin borrarlo
   store.saveSettings({
+    ...store.settings(),
+    music: e.music.checked,
+    musicUrl: musicUrl || DEFAULT_MUSIC,
+    musicVol: +e.musicVol.value,
     name: e.name.value.trim().slice(0, 24),
     cardLang,
     peerHost: e.peerHost.value.trim(),

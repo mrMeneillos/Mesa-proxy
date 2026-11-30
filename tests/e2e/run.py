@@ -3,6 +3,7 @@ import json, os, re, sys, time
 from playwright.sync_api import sync_playwright, expect
 sys.path.insert(0, os.path.dirname(__file__))
 from mock_scryfall import handle
+from mock_youtube import mock_youtube
 
 BASE = 'http://localhost:8080/'
 SHOTS = '/tmp/shots'
@@ -43,7 +44,8 @@ def ctx_page(browser, name):
     ctx = browser.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2, is_mobile=True, has_touch=True, locale='es-ES')
     ctx.add_init_script(f"localStorage.setItem('mtgprox.settings', JSON.stringify({json.dumps(dict(NET, name=name))}))")
     ctx.route(lambda u: '.scryfall.' in u or 'fonts.g' in u or 'images.unsplash.com' in u, handle)
-    ctx.add_init_script("""window.addEventListener('DOMContentLoaded', () => { window.__toasts = []; new MutationObserver(() => { document.querySelectorAll('#toasts .toast').forEach((t) => { if (!t.dataset.seen) { t.dataset.seen = 1; window.__toasts.push(t.textContent); } }); }).observe(document.getElementById('toasts'), { childList: true }); });""")
+    mock_youtube(ctx)
+    ctx.add_init_script("""window.addEventListener('DOMContentLoaded', () => { window.__toasts = []; if (!document.getElementById('toasts')) return; new MutationObserver(() => { document.querySelectorAll('#toasts .toast').forEach((t) => { if (!t.dataset.seen) { t.dataset.seen = 1; window.__toasts.push(t.textContent); } }); }).observe(document.getElementById('toasts'), { childList: true }); });""")
     p = ctx.new_page()
     p.on('console', lambda m: m.type in ('error',) and errors.append(f'[{name}] {m.text}'))
     p.on('pageerror', lambda e: errors.append(f'[{name}] PAGEERROR {e}'))
@@ -139,7 +141,24 @@ with sync_playwright() as pw:
     # El engranaje de Ajustes se puede tocar (antes lo tapaban las cartas decorativas de la portada)
     a.locator('[data-to=settings]').click(timeout=5000)
     a.wait_for_selector('form[data-submit=saveSettings]')
-    a.get_by_role('button', name='Volver').click()
+    # Ajustes trae la música: activada, al 20 % y con el enlace por defecto; un enlace raro no se guarda
+    assert a.is_checked('input[name=music]') and a.input_value('input[name=musicVol]') == '20'
+    assert 'B_OB2ExizMM' in a.input_value('input[name=musicUrl]')
+    assert a.evaluate('document.documentElement.scrollWidth') <= 390
+    a.fill('input[name=musicUrl]', 'no es un enlace')
+    tap(a, 'Guardar')
+    a.wait_for_function("window.__toasts.some((t) => t.includes('no es de YouTube'))")
+    a.fill('input[name=musicUrl]', '')
+    # Guardar no borra los ajustes que no están en el formulario (antes se perdían el combate visual y el aprendiz)
+    a.evaluate("""() => { const s = JSON.parse(localStorage.getItem('mtgprox.settings')); s.learn = true; s.fx = false; localStorage.setItem('mtgprox.settings', JSON.stringify(s)); }""")
+    tap(a, 'Guardar')
+    a.wait_for_function("window.__toasts.some((t) => t.includes('Ajustes guardados'))")
+    st = a.evaluate("JSON.parse(localStorage.getItem('mtgprox.settings'))")
+    assert st.get('learn') is True and st.get('fx') is False and st['musicVol'] == 20 and 'B_OB2ExizMM' in st['musicUrl'], st
+    a.evaluate("""() => { const s = JSON.parse(localStorage.getItem('mtgprox.settings')); delete s.learn; s.fx = true; localStorage.setItem('mtgprox.settings', JSON.stringify(s)); }""")
+    to_home0 = a.locator('main.home')
+    if not to_home0.count():
+        a.get_by_role('button', name='Volver').first.click()
     a.wait_for_selector('main.home')
     # Ayuda: botón «?» de la portada
     a.get_by_role('button', name='Ayuda').click()
@@ -532,6 +551,41 @@ with sync_playwright() as pw:
     assert '/img/mesa/' in bg and bg.strip().endswith('.webp")'), bg
     src = bg.split('"')[1]
     assert a.evaluate("(u) => new Promise((ok) => { const i = new Image(); i.onload = () => ok(i.naturalWidth > 0); i.onerror = () => ok(false); i.src = u; })", src), src
+    # Música de fondo: suena al entrar en la partida, al 20 %, con el vídeo por defecto, en un reproductor visible
+    a.wait_for_function('window.__yt && window.__yt.vol === 20 && window.__yt.played > 0', timeout=6000)
+    assert 'B_OB2ExizMM' in a.evaluate('window.__yt.src'), a.evaluate('window.__yt.src')
+    # Plegada es una nota de 44 px justo encima de su hueco en la cabecera: no tapa la mesa
+    mb = a.locator('#music').bounding_box()
+    sb = a.locator('#app .music-slot').bounding_box()
+    assert mb and sb and abs(mb['x'] - sb['x']) < 2 and abs(mb['y'] - sb['y']) < 2 and mb['width'] >= 44, (mb, sb)
+    assert a.evaluate('document.documentElement.scrollWidth') <= 390
+    # La nota abre el panel (volumen, enlace propio y apagar) y entonces se ve el vídeo arriba
+    a.locator('#music .music-tap').click()
+    a.wait_for_selector('#sheet.open .music-sheet')
+    a.wait_for_function("(() => { const r = document.getElementById('music').getBoundingClientRect(); return r.width >= 200 && r.top < 60; })()", timeout=3000)
+    a.evaluate("""() => { const r = document.querySelector('#sheet input[type=range]'); r.value = 55; r.dispatchEvent(new Event('input', { bubbles: true })); }""")
+    a.wait_for_function('window.__yt.vol === 55')
+    assert '55%' in a.inner_text('#sheet .music-vol')
+    assert a.evaluate("JSON.parse(localStorage.getItem('mtgprox.settings')).musicVol") == 55
+    a.fill('#sheet input[name=url]', 'vimeo.com/123')
+    sheet_btn(a, 'Poner esta música')
+    a.wait_for_function("window.__toasts.some((t) => t.includes('no es de un vídeo'))")
+    a.fill('#sheet input[name=url]', 'youtu.be/dQw4w9WgXcQ')
+    sheet_btn(a, 'Poner esta música')
+    a.wait_for_function("window.__yt.loads.includes('dQw4w9WgXcQ')")
+    a.locator('#sheet input[data-ch=musicOn]').click()
+    a.wait_for_function("!document.getElementById('music') && window.__yt.destroyed > 0")
+    a.locator('#sheet input[data-ch=musicOn]').click()
+    a.wait_for_selector('#music')
+    a.wait_for_function("window.__yt.vol === 55 && window.__yt.src.includes('dQw4w9WgXcQ')")
+    sheet_btn(a, 'La de siempre')
+    a.wait_for_function("window.__yt.loads.includes('B_OB2ExizMM')")
+    assert a.evaluate('document.documentElement.scrollWidth') <= 390
+    shot(a, '08b-musica')
+    a.locator('#sheet .sheet-h [data-a=sheetClose]').first.click()
+    a.wait_for_selector('#music:not(.big)')
+    # El volumen vuelve al 20 % para el resto de la prueba
+    a.evaluate("""() => { const s = JSON.parse(localStorage.getItem('mtgprox.settings')); s.musicVol = 20; localStorage.setItem('mtgprox.settings', JSON.stringify(s)); }""")
     # pantalla completa: el botón de arriba la pone y la quita
     a.get_by_role('button', name='Pantalla completa', exact=True).click()
     a.wait_for_function('!!document.fullscreenElement', timeout=4000)
@@ -549,6 +603,8 @@ with sync_playwright() as pw:
     sheet_btn(a, 'Salir')
     a.locator('#dialog button', has_text='Sí').click()
     a.wait_for_selector('.home')
+    # Fuera de la partida no hay música
+    a.wait_for_function("!document.getElementById('music')")
 
     # ---------- 3. Partida a dos ----------
     b = ctx_page(browser, 'Luis')

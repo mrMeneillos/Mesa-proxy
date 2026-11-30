@@ -4,6 +4,7 @@ import json, os, sys, time
 from playwright.sync_api import sync_playwright
 sys.path.insert(0, os.path.dirname(__file__))
 from mock_scryfall import handle
+from mock_youtube import mock_youtube
 
 BASE = 'http://localhost:8080/'
 SHOTS = '/tmp/shots'
@@ -42,6 +43,7 @@ with sync_playwright() as pw:
     ctx = browser.new_context(viewport={'width': 360, 'height': 760}, device_scale_factor=2, is_mobile=True, has_touch=True, locale='es-ES')
     ctx.add_init_script(f"localStorage.setItem('mtgprox.settings', JSON.stringify({json.dumps({'name': 'Ana'})}))")
     ctx.route(lambda u: '.scryfall.' in u or 'fonts.g' in u, handle)
+    mock_youtube(ctx)
     p = ctx.new_page()
     p.on('pageerror', lambda e: errors.append(f'PAGEERROR {e}'))
     p.goto(BASE)
@@ -89,13 +91,15 @@ with sync_playwright() as pw:
 
     # Explicación de una carta: Serra Angel o un oso si están en la mano; si no, una tierra
     card = p.locator('.hand .hcard img[alt="Serra Angel"], .hand .hcard img[alt="Grizzly Bears"]')
-    (card if card.count() else p.locator('.hand .hcard')).first.click()
+    # (si no, una tierra básica: la primera carta de la mano podría ser un instantáneo)
+    land = p.locator(', '.join(f'.hand .hcard:has(img[alt="{n}"])' for n in ('Plains', 'Island', 'Swamp', 'Mountain', 'Forest', 'Llanura', 'Isla', 'Pantano', 'Montaña', 'Bosque')))
+    (card if card.count() else land if land.count() else p.locator('.hand .hcard')).first.click()
     p.wait_for_selector('#sheet .learn-box')
     box = p.inner_text('#sheet .learn-box')
     assert 'Para aprender' in box, box
     if card.count():
         assert 'Criatura' in box and 'Por qué no puedes jugarla ahora' in box and 'maná' in box, box
-    else:
+    elif land.count():
         assert 'Tierra' in box, box
     shot(p, 'learn-03-card')
     p.locator('#sheet .sheet-h [data-a=sheetClose]').first.click()

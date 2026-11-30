@@ -10,6 +10,7 @@ import { leaveRoom } from './room.js';
 import { castEffects, activatedAbilities, triggeredAbilities, describe, matchTarget, xHint, kwName, castOptions, selfKeywords } from '../effects.js';
 import { bgById, bgUrl, bgAuthor } from '../backgrounds.js';
 import { setArrowSource } from './arrows.js';
+import { musicSettings } from './music.js';
 import { MANA, parseCost, manaCostOf, manaSources, planPayment, costText, manaOptions, potential, poolSize, convokeApply } from '../mana.js';
 import { rulesOn, fieldStatics, charsOf, sourceOf, canTarget, blockIssue, spellCost, colorsOf, landIssues, castTiming, abilityTiming, attackIssues, tapIssues, maxHand } from '../rules.js';
 import { guideTips, cardHelp, PHASE_HELP, KW_HELP, TYPE_HELP } from '../guide.js';
@@ -473,6 +474,9 @@ const fsEl = () => document.fullscreenElement || document.webkitFullscreenElemen
 const fsOk = () => !!(document.fullscreenEnabled || document.webkitFullscreenEnabled);
 const standalone = () => matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || navigator.standalone === true;
 const touchDevice = () => matchMedia('(pointer: coarse)').matches;
+// Hueco en la cabecera donde music.js coloca la nota ♪ (así nunca tapa la mesa)
+const musicSlot = () => (musicSettings().on ? '<span class="music-slot" aria-hidden="true"></span>' : '');
+
 function fsBtn() {
   if (!fsOk()) return '';
   const on = !!fsEl();
@@ -580,7 +584,7 @@ SCREENS.game = {
     // Móvil en vertical: una columna, como siempre
     if (S.layout === 'tall')
       return `<div class="game">
-      <header class="g-top">${menuBtn}${phase}${learnBtn()}${undoBtn}${fsBtn()}${logBtn}</header>
+      <header class="g-top">${menuBtn}${phase}${learnBtn()}${undoBtn}${musicSlot()}${fsBtn()}${logBtn}</header>
       ${status}
       ${over}
       <div class="players" data-keep="players">${playersHtml()}</div>
@@ -607,7 +611,7 @@ SCREENS.game = {
       </section>`;
     return `<div class="game ${S.layout}">
       <aside class="g-side" data-keep="side">
-        <header class="g-top">${menuBtn}${undoBtn}${fsBtn()}${logBtn}</header>
+        <header class="g-top">${menuBtn}${undoBtn}${musicSlot()}${fsBtn()}${logBtn}</header>
         ${phase}
         <div class="players">${playersHtml(split ? opp : S.viewPid)}</div>
         ${split ? `<div class="inspect" id="inspect">${inspectHtml()}</div>` : `<div class="zones">${zonesHtml(S.viewPid)}</div>`}
@@ -2092,7 +2096,7 @@ SHEETS.gmenu = {
       ${B('Dado de 20', 'roll', { s: 20 })}${B('Enderezar lo mío', 'untapAll')}
       ${B('Crear ficha', 'gTokensFree')}${B('Efecto a la pila', 'gAbilFree')}
       ${V()?.undo ? B('Deshacer mi última acción', 'gUndo') : ''}${B('Revelar mi mano', 'revealHand')}${r.isHost ? B('Revancha', 'rematch') : ''}
-      ${B(fxOn() ? 'Quitar el combate visual' : 'Poner el combate visual', 'fxMenu')}
+      ${B(fxOn() ? 'Quitar el combate visual' : 'Poner el combate visual', 'fxMenu')}${B('Música', 'musicSheet')}
       ${B(learnOn() ? 'Quitar el modo aprendiz' : 'Modo aprendiz', 'learnToggle')}
       ${fsOk() ? B(fsEl() ? 'Salir de pantalla completa' : touchDevice() ? 'Pantalla completa en horizontal' : 'Pantalla completa', 'fullscreen') : ''}
     </div>

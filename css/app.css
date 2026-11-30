@@ -730,3 +730,22 @@ body[data-screen='game']::after { opacity: 0.4; }
 .guide-sheet ul, .guide-sheet ol { padding-left: 20px; }
 .guide-sheet li + li { margin-top: 4px; }
 .phases-help li.cur { color: #ffc440; }
+
+/* ---------- música de fondo ----------
+   Plegada, una nota ♪ redonda de 44 px sobre su hueco en la cabecera (.music-slot; la coloca music.js).
+   Con el panel «Música» abierto, el vídeo se ve arriba a 200×113, encima de la hoja. */
+#music { position: fixed; right: 8px; top: 8px; z-index: 25; width: 44px; height: 44px; border-radius: 50%; overflow: hidden; border: 1px solid rgba(58, 160, 255, 0.7); box-shadow: 0 0 12px rgba(58, 160, 255, 0.5); background: #000; transition: width 0.2s, height 0.2s, border-radius 0.2s; }
+#music .music-frame, #music iframe { width: 100%; height: 100%; border: 0; display: block; }
+#music .music-tap { position: absolute; inset: 0; width: 100%; height: 100%; display: grid; place-items: center; padding: 0; background: rgba(2, 8, 24, 0.55); border: 0; cursor: pointer; color: #fff; }
+#music .music-note { font-size: 20px; line-height: 1; text-shadow: 0 0 6px #000; }
+#music.blocked .music-note { animation: music-pulse 1.2s ease-in-out infinite; }
+#music.big { top: calc(8px + env(safe-area-inset-top, 0px)) !important; left: auto !important; width: 200px; height: 113px; border-radius: 12px; z-index: 31; }
+#music.big .music-tap { background: transparent; pointer-events: none; }
+#music.big .music-note { display: none; }
+@keyframes music-pulse { 50% { transform: scale(1.35); color: var(--brass); } }
+.music-slot { width: 44px; height: 44px; flex: none; }
+.music-set { border: 1px solid var(--line); border-radius: var(--r); padding: 6px 12px 10px; margin: 0; display: grid; gap: 8px; }
+.music-set legend { padding: 0 6px; font-weight: 700; }
+.music-sheet { display: grid; gap: 12px; }
+.music-url { display: grid; gap: 8px; }
+input[type='range'] { width: 100%; min-height: 44px; accent-color: var(--brass); }
