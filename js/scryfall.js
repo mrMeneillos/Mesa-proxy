@@ -412,6 +412,34 @@ export async function searchTokens(q) {
   }
 }
 
+// La ficha que crea una carta, de su misma colección: Scryfall guarda las fichas de cada edición en «t» +
+// su código (las de M13, en «tm13»). want: { name, pt: '1/1', colors: ['R'] }. Si esa colección no tiene esa
+// ficha, la que Scryfall enlaza a la carta (all_parts); si tampoco, null (se queda la ficha de texto).
+export async function tokenFor(src, want) {
+  const name = String(want?.name || '').trim();
+  if (!name) return null;
+  const same = (c) => {
+    const f = c.faces?.[0] || c;
+    if (want.pt && `${f.power ?? c.power}/${f.toughness ?? c.toughness}` !== want.pt) return false;
+    if (want.colors?.length && [...(c.colors || [])].sort().join('') !== [...want.colors].sort().join('')) return false;
+    return true;
+  };
+  if (src?.set) {
+    const q = `t:token !"${name.replace(/"/g, '')}" (set:t${src.set} or set:${src.set})`;
+    try {
+      const r = await api(`/cards/search?q=${encodeURIComponent(q)}&unique=prints&include_extras=true`);
+      const cs = (r.data || []).map(compact);
+      const hit = cs.find(same) || (!want.pt && !want.colors?.length ? cs[0] : null);
+      if (hit) return hit;
+    } catch (e) {
+      if (e.status !== 404) throw e;
+    }
+  }
+  const part = (src?.tokens || []).find((t) => t.name?.toLowerCase() === name.toLowerCase());
+  if (part) return cardById(part.id);
+  return null;
+}
+
 export async function cardById(id) {
   return compact(await api(`/cards/${encodeURIComponent(id)}`));
 }

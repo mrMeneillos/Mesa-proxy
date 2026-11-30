@@ -3,7 +3,7 @@
 // el servidor de PeerJS solo sirve para presentar a los jugadores; la partida va directa.
 
 import { createGame, apply, viewFor, defIdsInView, onDisconnect, log } from './engine.js';
-import { sanitizeDef } from './scryfall.js';
+import { sanitizeDef, tokenFor } from './scryfall.js';
 import { validateDeck, FORMATS } from './formats.js';
 import { rng, uid } from './util.js';
 import { pack, Joiner } from './wire.js';
@@ -439,6 +439,50 @@ export class HostRoom extends Emitter {
   changed() {
     this.broadcast();
     this.save();
+    this.fixTokens();
+  }
+
+  // Fichas creadas por cartas que salieron como fichas de texto: se busca la ficha de la misma colección que
+  // la carta (Scryfall) y se cambia en todas (y en las que se creen después). Si no hay, se queda la de texto.
+  fixTokens() {
+    const g = this.game;
+    if (!g) return;
+    this.tokMap ||= new Map();
+    this.tokBusy ||= new Set();
+    let swapped = false;
+    for (const c of Object.values(g.cards)) {
+      if (!c.tok || !c.tokFrom || !this.defs.get(c.def)?.custom) continue;
+      const key = `${c.tokFrom}|${c.def}`;
+      const real = this.tokMap.get(key);
+      if (real) {
+        if (real !== 'none') {
+          c.def = real;
+          swapped = true;
+        }
+        delete c.tokFrom;
+        delete c.tokSpec;
+        continue;
+      }
+      if (this.tokBusy.has(key)) continue;
+      this.tokBusy.add(key);
+      const src = this.defs.get(c.tokFrom);
+      const want = c.tokSpec || { name: this.defs.get(c.def)?.name };
+      tokenFor(src, want)
+        .then((d) => {
+          const s = d && this.addDef(d);
+          this.tokMap.set(key, s ? s.id : 'none');
+        })
+        .catch(() => this.tokMap.set(key, 'none'))
+        .finally(() => {
+          this.tokBusy.delete(key);
+          if (this.game === g) this.fixTokens();
+        });
+    }
+    if (swapped) {
+      g.v++;
+      this.broadcast();
+      this.save();
+    }
   }
 
   broadcast() {

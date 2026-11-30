@@ -820,3 +820,16 @@ test('hacer daño a mano: a una criatura (si es letal, muere) y a un planeswalke
   assert.equal(st.cards[jace].ctr.loyalty, 1);
   no(apply(st, 'a', { type: 'hurt', iid: give(st, 'b', 'mtn'), n: 2 }, ctx), /criaturas y planeswalkers/);
 });
+
+test('fichas: la de texto apunta qué carta la crea (para cambiarla por la de su colección)', () => {
+  const st = toMain(setup());
+  D.alarmx = C('alarmx', 'Raise the Alarm', 'Instant', 'Create two 1/1 white Soldier creature tokens.', { set: 'tst' });
+  ok(apply(st, 'a', { type: 'cast', iid: give(st, 'a', 'alarmx', 'hand'), force: true }, ctx));
+  passAll(st);
+  const toks = Object.values(st.cards).filter((c) => c.tok && c.z === 'battlefield');
+  assert.equal(toks.length, 2);
+  for (const t of toks) {
+    assert.equal(t.tokFrom, 'alarmx');
+    assert.deepEqual(t.tokSpec, { name: 'Soldier', pt: '1/1', colors: ['W'] });
+  }
+});

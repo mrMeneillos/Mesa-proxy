@@ -1252,6 +1252,11 @@ function applyFx(st, it, ctx, from = 0) {
           const c = mk(st, d.id, P.id, 'battlefield');
           c.tok = true;
           c.z = 'stackgone';
+          // Ficha de texto (sin imagen): el anfitrión busca la de la colección de la carta que la crea y la cambia
+          if (d.custom && srcCard?.def) {
+            c.tokFrom = srcCard.def;
+            c.tokSpec = { name: e.name, pt: e.pt || null, colors: e.colors || [] };
+          }
           moveTo(st, c, 'battlefield', ctx, { ctrl: P.id });
           if (e.tapped) c.tapped = true;
         }

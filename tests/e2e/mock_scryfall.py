@@ -47,6 +47,8 @@ CARDS = [
     card('cspell', 'Counterspell', '{U}{U}', 2, 'Instant', 'Counter target spell.', 'U'),
     card('alarm', 'Raise the Alarm', '{1}{W}', 2, 'Instant', 'Create two 1/1 white Soldier creature tokens.', 'W', parts=[part('tsold', 'Soldier', 'Token Creature — Soldier')]),
     card('tsold', 'Soldier', '', 0, 'Token Creature — Soldier', '', 'W', p='1', t='1', layout='token', setc='tm10'),
+    # La misma ficha impresa en la colección de Raise the Alarm (tst -> fichas en «ttst»)
+    card('tsold-tst', 'Soldier', '', 0, 'Token Creature — Soldier', '', 'W', p='1', t='1', layout='token', setc='ttst'),
     card('ttreas', 'Treasure', '', 0, 'Token Artifact — Treasure', '{T}, Sacrifice this artifact: Add one mana of any color.', layout='token', setc='tsnc'),
     card('jace', 'Jace Beleren', '{1}{U}{U}', 3, 'Legendary Planeswalker — Jace', '+2: Each player draws a card.\n−1: Target player draws a card.\n−10: Target player mills twenty cards.', 'U', loyalty='3'),
     card('krenko', 'Krenko, Mob Boss', '{2}{R}{R}', 4, 'Legendary Creature — Goblin Warrior', '{T}: Create X 1/1 red Goblin creature tokens, where X is the number of Goblins you control.', 'R', p='3', t='3', parts=[part('tgob', 'Goblin', 'Token Creature — Goblin')]),
@@ -245,6 +247,9 @@ def handle(route, request):
         multi = q.get('include_multilingual', ['false'])[0] == 'true'
         token = 't:token' in term
         term = term.replace('t:token', '').strip()
+        # Filtro de colección: «(set:ttst or set:tst)»
+        sets = re.findall(r'set:(\w+)', term)
+        term = re.sub(r'\((?:\s*set:\w+\s*(?:or)?)+\)', '', term).strip()
         m = re.match(r'^!"(.*)"$', term)
         exact = m.group(1).lower() if m else None
         words = [w for w in term.lower().split() if ':' not in w]
@@ -252,6 +257,8 @@ def handle(route, request):
         for c in CARDS:
             is_tok = c['layout'] == 'token'
             if token != is_tok:
+                continue
+            if sets and c['set'] not in sets:
                 continue
             if c.get('lang', 'en') != 'en' and not multi:
                 continue

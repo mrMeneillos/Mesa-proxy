@@ -455,6 +455,10 @@ with sync_playwright() as pw:
     sheet_btn(a, 'Lanzar')
     time.sleep(0.4)
     assert a.locator('.board .flag.tok').count() == 2
+    # Las fichas son las de la misma colección que la carta (Raise the Alarm es de «tst»: fichas de «ttst»)
+    toks = "Object.values(window.__mesa.S.room.game.cards).filter((c) => c.tok && c.z === 'battlefield').map((c) => c.def)"
+    a.wait_for_function(f"(() => {{ const t = {toks}; return t.length === 2 && t.every((d) => d === 'tsold-tst'); }})()", timeout=6000)
+    assert a.locator('.board .cd:has(img[alt="Soldier"])').count() >= 1
     # y también a mano, desde la propia carta en el cementerio
     a.get_by_role('button', name='Cementerio').click()
     a.locator('#sheet .gcard').first.click()
@@ -466,6 +470,7 @@ with sync_playwright() as pw:
     a.locator('#dialog button', has_text='Aceptar').click()
     time.sleep(0.3)
     assert a.locator('.board .flag.tok').count() == 4
+    a.wait_for_function(f"(() => {{ const t = {toks}; return t.length === 4 && t.every((d) => d === 'tsold-tst'); }})()", timeout=6000)
     # mirar las 3 primeras y mandar una al fondo
     a.locator('.zone.lib').click()
     sheet_btn(a, 'Mirar las primeras…')

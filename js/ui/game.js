@@ -2,7 +2,7 @@
 import { esc } from '../util.js';
 import * as store from '../store.js';
 import { PHASES, ZONE_NAMES, phaseIndex } from '../engine.js';
-import { cardById, searchTokens } from '../scryfall.js';
+import { cardById, searchTokens, tokenFor } from '../scryfall.js';
 import { imgOf, nameOf, face, boardRow, ptOf, isLand, isCreature, hasKw, abilityLines, typeOf, creatureNow, typeNow, crewOf, PT_COUNTER } from '../cardinfo.js';
 import { S, SCREENS, SHEETS, A, go, render, renderSheet, toast, openSheet, closeSheet, topSheet, ask, confirmDlg, icon, symText, faceHtml } from './core.js';
 import { shownOpponent } from '../layout.js';
@@ -1540,21 +1540,10 @@ function defaultTarget(spec, src) {
 
 const needsX = (p) => p.fx.some((e) => e.n === 'x' || /x/.test(`${e.p || ''}${e.tt || ''}`)) || p.cost?.loyalty === '-x' || p.cost?.loyalty === 'x';
 
-// Fichas: la definición real de Scryfall si está en la caché (y se descarga para la próxima vez)
-function tokenDefs(d, fx) {
-  const out = {};
-  fx.forEach((e, i) => {
-    if (e.t !== 'token') return;
-    const t = (d.tokens || []).find((x) => x.name?.toLowerCase() === e.name.toLowerCase());
-    if (!t) return;
-    const cached = store.getCard(t.id);
-    if (cached) out[i] = cached;
-    else
-      cardById(t.id)
-        .then((x) => store.putCards([x]))
-        .catch(() => {});
-  });
-  return out;
+// Fichas: las crea el motor como fichas de texto y el anfitrión las cambia por las de la misma colección que la
+// carta (net.js, fixTokens). Aquí ya no se manda ninguna para no saltarse esa regla.
+function tokenDefs() {
+  return {};
 }
 
 function openFx({ mode, iid, idx, parsed, d, c, free = false, force = false, pay = null, src = null, notes = [], costX = false, cost = '', payTxt = '', trigId = null }) {
@@ -2032,7 +2021,11 @@ async function createTokenFrom(d) {
 }
 A.tokPick = async (ds) => {
   try {
-    const d = store.getCard(ds.id) || (await cardById(ds.id));
+    // Primero la ficha de la misma colección que la carta; si no hay, la que enlaza Scryfall
+    const src = def(V()?.cards[topSheet()?.iid]?.def);
+    const t = (src?.tokens || []).find((x) => x.id === ds.id);
+    const same = src && t ? await tokenFor(src, { name: t.name }).catch(() => null) : null;
+    const d = same || store.getCard(ds.id) || (await cardById(ds.id));
     store.putCards([d]);
     createTokenFrom(d);
   } catch (e) {
