@@ -245,6 +245,7 @@ A.go = (ds) => go(ds.to, ds.id ? { id: ds.id } : {});
 // ---------- piezas comunes ----------
 const ICONS = {
   x: '<path d="M6 6l12 12M18 6L6 18"/>',
+  trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/>',
   back: '<path d="M15 5l-7 7 7 7"/>',
   menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',

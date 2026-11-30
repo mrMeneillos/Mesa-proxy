@@ -2,7 +2,7 @@
 // (con un Scryfall simulado en memoria), cambio de ids en los mazos, nombres y validación.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { compact, sanitizeDef, translateDefs, remapDeck } from '../js/scryfall.js';
+import { compact, sanitizeDef, translateDefs, remapDeck, themeSets, alignToSets } from '../js/scryfall.js';
 import { nameOf, enName, shownText } from '../js/cardinfo.js';
 import { validateDeck } from '../js/formats.js';
 
@@ -33,7 +33,12 @@ const DELVER_ES = {
     { ...DELVER.card_faces[1], printed_name: 'Aberración insectil', printed_type_line: 'Criatura — Insecto humano', printed_text: 'Vuela.', image_uris: img('delver-es-b') },
   ],
 };
-const ALL = [BOLT, BOLT_ES_M10, BOLT_ES_NEW, ELF, ELF_ES_NOIMG, MTN, MTN_ES, DELVER, DELVER_ES];
+// Mazo temático: Sol Ring tiene impresión de la temática solo en inglés y otra en castellano en otra colección
+const RING = card('ring-c21', 'Sol Ring', { type_line: 'Artifact', set: 'c21', collector_number: '263' });
+const RING_FIC = card('ring-fic', 'Sol Ring', { type_line: 'Artifact', set: 'fic', collector_number: '357' });
+const RING_ES_CMM = card('ring-es-cmm', 'Sol Ring', { lang: 'es', printed_name: 'Anillo solar', type_line: 'Artifact', set: 'cmm', collector_number: '410', released_at: '2023-08-04' });
+const FF = Array.from({ length: 7 }, (_, i) => card(`ff${i}`, `Personaje FF ${i}`, { type_line: 'Legendary Creature — Human', set: 'fic', collector_number: String(i + 1) }));
+const ALL = [BOLT, BOLT_ES_M10, BOLT_ES_NEW, ELF, ELF_ES_NOIMG, MTN, MTN_ES, DELVER, DELVER_ES, RING, RING_FIC, RING_ES_CMM, ...FF];
 
 // Scryfall simulado: entiende «lang:es ((set:x cn:"y") or ...)» y «lang:es (!"A" or !"B")»
 const calls = [];
@@ -44,11 +49,16 @@ globalThis.fetch = async (url, opts = {}) => {
   if (u.pathname === '/cards/search') {
     const q = u.searchParams.get('q');
     const lang = q.match(/^lang:(\w+)/)?.[1];
+    const sets = q.match(/^\(((?:set:\w+(?: or )?)+)\)/)?.[1].split(' or ').map((x) => x.slice(4));
     const prints = [...q.matchAll(/\(set:(\w+) cn:"([^"]+)"\)/g)].map((m) => [m[1], m[2]]);
     const names = [...q.matchAll(/!"([^"]+)"/g)].map((m) => m[1].toLowerCase());
     // Como el Scryfall real: más de 20 condiciones anidadas da error 400
     if (prints.length * 2 + names.length > 20) return json({ object: 'error', code: 'bad_request' }, 400);
     if (q.includes('FALLA')) return json({ object: 'error', code: 'bad_request' }, 400);
+    if (sets) {
+      const d = ALL.filter((c) => sets.includes(c.set) && names.includes(c.name.toLowerCase()));
+      return d.length ? json({ object: 'list', has_more: false, data: d }) : json({ object: 'error' }, 404);
+    }
     const data = ALL.filter((c) => c.lang === lang && (prints.some(([s, n]) => c.set === s && c.collector_number === n) || names.includes(c.name.toLowerCase())));
     return data.length ? json({ object: 'list', has_more: false, data }) : json({ object: 'error', details: 'No cards found' }, 404);
   }
@@ -148,4 +158,24 @@ test('un mazo grande se busca en lotes de menos de 20 condiciones y un lote fall
   assert.equal(map.get('bolt')?.printed, 'Rayo');
   const searches = calls.filter((c) => c.startsWith('/cards/search'));
   assert.ok(searches.length > 4);
+});
+
+test('mazo temático: detecta la temática y deja sus cartas en ella aunque solo estén en inglés', async () => {
+  const defs = [...FF.map((c) => sanitizeDef(compact(c))), sanitizeDef(compact(RING)), sanitizeDef(compact(BOLT))];
+  const theme = themeSets(defs, [{ set: 'FIC' }, { set: 'fic' }]);
+  assert.deepEqual(theme, ['fic']);
+  // Un mazo sin temática no tiene ninguna
+  assert.deepEqual(themeSets([sanitizeDef(compact(BOLT)), sanitizeDef(compact(ELF))]), []);
+  // Sol Ring pasa a la impresión de la temática (en inglés: en castellano no existe en ella)
+  const al = await alignToSets(defs, theme, 'es');
+  assert.equal(al.get('ring-c21').id, 'ring-fic');
+  assert.equal(al.get('bolt'), undefined, 'el Rayo no está en la temática: no cambia');
+  const after = defs.map((d) => al.get(d.id) || d);
+  // Al pasar al castellano, la de la temática no se cambia por la de otra colección; el Rayo sí
+  const map = await translateDefs(after, 'es', () => {}, { keepSets: theme });
+  assert.equal(map.get('ring-fic'), undefined);
+  assert.equal(map.get('bolt')?.printed, 'Rayo');
+  // Sin la temática, Sol Ring sí cambiaría a la de otra colección en castellano
+  const free = await translateDefs([sanitizeDef(compact(RING))], 'es');
+  assert.equal(free.get('ring-c21')?.id, 'ring-es-cmm');
 });

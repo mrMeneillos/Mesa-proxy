@@ -135,12 +135,14 @@ SCREENS.decks = {
                 const v = validateDeck(d, d.format, store.getCard);
                 const cmd = d.commanders.map(store.getCard).filter(Boolean)[0];
                 const art = imgOf(cmd || store.getCard(d.main[0]?.id), 0, 'small');
-                return `<li><button class="deck-row" data-a="openDeck" data-id="${esc(d.id)}">
+                return `<li class="deck-li"><button class="deck-row" data-a="openDeck" data-id="${esc(d.id)}">
                 ${art ? `<img src="${esc(art)}" alt="" loading="lazy">` : '<span class="ph"></span>'}
                 <span><b>${esc(d.name)}</b><small>${esc(FORMATS[d.format]?.name || 'Libre')} · ${count(d)} cartas</small></span>
-                <em class="${v.errors.length ? 'bad' : 'ok'}">${v.errors.length ? `${v.errors.length} aviso${v.errors.length > 1 ? 's' : ''}` : 'Válido'}</em></button></li>`;
+                <em class="${v.errors.length ? 'bad' : 'ok'}">${v.errors.length ? `${v.errors.length} aviso${v.errors.length > 1 ? 's' : ''}` : 'Válido'}</em></button>
+                <button class="icon-btn deck-del" data-a="delDeckRow" data-id="${esc(d.id)}" aria-label="Borrar «${esc(d.name)}»" title="Borrar mazo">${icon('trash')}</button></li>`;
               })
-              .join('')}</ul>`
+              .join('')}</ul>
+            <button class="btn danger ghost del-all" data-a="delAllDecks">${icon('trash')} Borrar todos los mazos</button>`
           : `<p class="empty">Aún no tienes mazos. Crea uno y pega la lista exportada de Moxfield, Archidekt, MTG Arena o cualquier web.</p>`
       }
     </main>`;
@@ -314,6 +316,20 @@ A.dupDeck = () => {
   go('deck', { id: n.id });
 };
 A.soloDeck = () => go('solo', { deck: S.p.id });
+A.delDeckRow = async (ds) => {
+  const d = store.getDeck(ds.id);
+  if (!d || !(await confirmDlg(`¿Borrar «${d.name}»?`, 'No se puede deshacer.', 'Borrar', true))) return;
+  store.deleteDeck(d.id);
+  toast(`«${d.name}» borrado`);
+  render();
+};
+A.delAllDecks = async () => {
+  const n = store.listDecks().length;
+  if (!n || !(await confirmDlg(`¿Borrar ${n === 1 ? 'tu mazo' : `tus ${n} mazos`}?`, 'Se borran todos los mazos guardados en este móvil. No se puede deshacer.', 'Borrar todos', true))) return;
+  store.deleteAllDecks();
+  toast('Mazos borrados');
+  render();
+};
 A.delDeck = async () => {
   const d = curDeck();
   if (!(await confirmDlg(`¿Eliminar «${d.name}»?`, 'No se puede deshacer.', 'Eliminar', true))) return;

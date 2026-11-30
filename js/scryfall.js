@@ -263,7 +263,8 @@ function chunks(terms, prefix, maxTerms, max = 700) {
 
 // Versión de cada carta en el idioma pedido ('es' o 'en'), si existe. Devuelve Map id antiguo → definición nueva
 // (solo las que cambian). Primero se busca la misma edición y número; si no, cualquier impresión con ese nombre.
-export async function translateDefs(defs, lang = 'es', onProgress = () => {}) {
+export async function translateDefs(defs, lang = 'es', onProgress = () => {}, { keepSets = [] } = {}) {
+  const keep = new Set(keepSets.map((x) => String(x).toLowerCase()));
   const out = new Map();
   const todo = [...new Map(defs.filter((d) => d && !d.custom && !/^tok-/.test(d.id) && (d.lang || 'en') !== lang).map((d) => [d.id, d])).values()];
   if (!todo.length) return out;
@@ -303,7 +304,9 @@ export async function translateDefs(defs, lang = 'es', onProgress = () => {}) {
   }
   // 2) Cualquier impresión con ese nombre: la más reciente, y en papel si se puede.
   // Las tierras básicas tienen cientos de impresiones: van aparte y basta la primera página.
-  rest = todo.filter((d) => !out.has(d.id) && !d.name.includes('"'));
+  // Las cartas de la temática del mazo (Final Fantasy, Tortugas Ninja…) no se cambian por otra
+  // colección aunque allí estén en castellano: mejor en inglés pero con su ilustración.
+  rest = todo.filter((d) => !out.has(d.id) && !d.name.includes('"') && !keep.has(String(d.set || '').toLowerCase()));
   const basic = (d) => /\bBasic\b/.test(d.type_line || '');
   for (const [list, pages] of [[rest.filter(basic), 1], [rest.filter((d) => !basic(d)), 5]]) {
     for (const g of chunks(list.map((d) => `!"${d.name}"`), pre, 18)) {
@@ -313,6 +316,56 @@ export async function translateDefs(defs, lang = 'es', onProgress = () => {}) {
         const same = cards.filter((x) => lc(x.name) === lc(d.name) && x.lang === lang && okImage(x));
         same.sort((a, b) => (a.digital ? 1 : 0) - (b.digital ? 1 : 0) || String(b.released_at || '').localeCompare(String(a.released_at || '')));
         if (same[0]) put(d, same[0]);
+      }
+    }
+  }
+  return out;
+}
+
+// ---- Mazos temáticos ----
+// La edición (o ediciones) que marca la temática de un mazo: la que más cartas aporta, sin contar
+// tierras básicas, y las que la lista pide expresamente varias veces (p. ej. las básicas de un precon).
+const isBasic = (d) => /\bBasic\b/.test(d?.type_line || '');
+export function themeSets(defs, entries = []) {
+  const uniq = [...new Map(defs.filter(Boolean).map((d) => [d.id, d])).values()];
+  const nonBasic = uniq.filter((d) => !isBasic(d) && d.set && !d.custom);
+  const count = new Map();
+  for (const d of nonBasic) count.set(lc(d.set), (count.get(lc(d.set)) || 0) + 1);
+  const asked = new Map();
+  for (const e of entries) if (e.set) asked.set(lc(e.set), (asked.get(lc(e.set)) || 0) + 1);
+  const out = [];
+  const top = [...count].sort((a, b) => b[1] - a[1])[0];
+  if (top && top[1] >= 6 && top[1] >= nonBasic.length * 0.3) out.push(top[0]);
+  for (const [set, n] of [...asked].sort((a, b) => b[1] - a[1])) if (n >= 2 && n >= entries.length * 0.04 && !out.includes(set)) out.push(set);
+  return out.slice(0, 3);
+}
+
+// Pone en una impresión de la temática las cartas que estén en otra colección pero que también se
+// imprimieron en ella (Sol Ring, Command Tower…). Prefiere el idioma pedido y, si no, el inglés.
+export async function alignToSets(defs, sets, lang = 'en', onProgress = () => {}) {
+  const out = new Map();
+  if (!sets.length) return out;
+  const inSet = new Set(sets.map(lc));
+  const todo = [...new Map(defs.filter((d) => d && !d.custom && !/^tok-/.test(d.id) && !inSet.has(lc(d.set)) && !d.name.includes('"')).map((d) => [d.id, d])).values()];
+  if (!todo.length) return out;
+  onProgress('Buscando las cartas de la temática del mazo…');
+  const pre = `(${sets.map((x) => `set:${x.replace(/[^a-z0-9]/gi, '')}`).join(' or ')}) (`;
+  const order = (c) => sets.map(lc).indexOf(lc(c.set));
+  for (const g of chunks(todo.map((d) => `!"${d.name}"`), pre, 18 - sets.length * 2)) {
+    let cards = [];
+    try {
+      cards = await searchAll(`${pre}${g.join(' or ')})`, 'prints', 3);
+    } catch (e) {
+      console.warn('Lote de la temática fallido', e);
+    }
+    for (const d of todo) {
+      const same = cards.filter((x) => lc(x.name) === lc(d.name) && ['en', lang].includes(x.lang) && okImage(x) && !x.digital);
+      // Primero el idioma pedido, luego la edición principal de la temática y el número más bajo (la versión normal)
+      same.sort((a, b) => (b.lang === lang) - (a.lang === lang) || order(a) - order(b) || (parseInt(a.collector_number, 10) || 0) - (parseInt(b.collector_number, 10) || 0));
+      if (same[0]) {
+        const nd = compact(same[0]);
+        if (!nd.tokens && d.tokens) nd.tokens = d.tokens;
+        out.set(d.id, nd);
       }
     }
   }

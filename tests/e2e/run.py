@@ -191,6 +191,21 @@ with sync_playwright() as pw:
     assert 'Válido para Commander' in a.inner_text('main'), a.inner_text('main')[:500]
     a.get_by_role('button', name='Volver').click()
     shot(a, '02d-decklist')
+    # Borrar un mazo desde la lista (con confirmación) y «Borrar todos» cancelado
+    before = a.locator('.deck-li').count()
+    tap(a, 'Nuevo mazo')
+    a.get_by_role('button', name='Volver').click()
+    a.wait_for_function(f"document.querySelectorAll('.deck-li').length === {before + 1}", timeout=4000)
+    a.locator('.deck-li').first.locator('[data-a=delDeckRow]').click()
+    a.wait_for_selector('#dialog.open', timeout=3000)
+    a.locator('#dialog [data-x="1"]').click()
+    a.wait_for_function(f"document.querySelectorAll('.deck-li').length === {before}", timeout=4000)
+    a.locator('[data-a=delAllDecks]').click()
+    a.wait_for_selector('#dialog.open', timeout=3000)
+    assert 'Borrar' in a.inner_text('#dialog')
+    a.locator('#dialog [data-x="0"]').click()
+    time.sleep(0.3)
+    assert a.locator('.deck-li').count() == before
     a.get_by_role('button', name='Volver').click()
 
     # Mazos precon

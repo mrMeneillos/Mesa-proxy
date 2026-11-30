@@ -83,6 +83,10 @@ export function deleteDeck(id) {
   set('decks', listDecks().filter((d) => d.id !== id));
 }
 
+export function deleteAllDecks() {
+  set('decks', []);
+}
+
 // Definiciones necesarias para jugar un mazo
 export function deckDefs(deck) {
   const ids = new Set([...deck.main.map((e) => e.id), ...deck.side.map((e) => e.id), ...deck.commanders]);
