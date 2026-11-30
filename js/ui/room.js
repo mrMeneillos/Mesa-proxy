@@ -52,7 +52,8 @@ function newLogToasts(v) {
   S.lastLogSeen = Math.max(...fresh.map((e) => e.i));
   if (S.room?.offline) return;
   const mine = (e) => e.by === v.me;
-  const show = fresh.filter((e) => !mine(e) && ['stack', 'reveal', 'roll', 'chat', 'turn', 'warn', 'combat'].includes(e.k)).slice(-2);
+  // Los disparos tienen su propio aviso («⚡ Disparo», en game.js): aquí no se repiten
+  const show = fresh.filter((e) => !mine(e) && !e.trig && ['stack', 'reveal', 'roll', 'chat', 'turn', 'warn', 'combat'].includes(e.k)).slice(-2);
   for (const e of show) toast(e.m, e.k === 'warn' ? 'warn' : '');
   if (fresh.some((e) => e.k === 'reveal' && !mine(e)) && v.reveal) openSheet('reveal', { n: v.reveal.n });
 }

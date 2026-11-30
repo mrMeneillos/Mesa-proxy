@@ -80,3 +80,12 @@ test('explicación de una carta: tipos y palabras clave', () => {
   assert.deepEqual(a.kws.map((x) => x.name), ['Encantar', 'Prisa', 'Protección']);
   assert.deepEqual(cardHelp(null), { types: [], kws: [] });
 });
+
+test('con el combate visual la guía dice que se toca la carta (sin botón «Atacar»)', () => {
+  const base = { myTurn: true, phase: 'attack', attackers: ['Goblin Guide'], attacking: 0, castNow: [], instantsNow: [] };
+  assert.match(guideTips({ ...base, fx: true }).tips.join(' '), /brillan en naranja/);
+  assert.doesNotMatch(guideTips({ ...base, fx: true }).tips.join(' '), /«Atacar»/);
+  assert.match(guideTips({ ...base, fx: false }).tips.join(' '), /«Atacar»/);
+  assert.match(guideTips({ blockMine: true, fx: true }).tips.join(' '), /luego al atacante/);
+  assert.match(guideTips({ blockMine: true, fx: false }).tips.join(' '), /Decidir bloqueos/);
+});

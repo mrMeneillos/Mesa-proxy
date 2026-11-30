@@ -265,7 +265,7 @@ const learnOn = () => !!store.settings().learn;
 let learnMemo = { v: null, r: null };
 function learn() {
   const v = V();
-  if (learnMemo.v === v) return learnMemo.r;
+  if (learnMemo.v === v && learnMemo.fx === fxOn()) return learnMemo.r;
   const P = me();
   const ph = PHASES[v.turn.phase].k;
   const z = v.zones[v.me];
@@ -301,9 +301,10 @@ function learn() {
     attacking: field.filter((c) => c.att).length,
     handN: z.hand.length,
     handMax: maxHand(v, v.me, def, st),
+    fx: fxOn(), // combate visual: se ataca y se bloquea tocando las cartas
   };
   const can = new Set([...castNow.filter((c) => c.z === 'hand').map((c) => c.iid), ...(landNow ? lands.map((c) => c.iid) : [])]);
-  learnMemo = { v, r: { facts, tips: guideTips(facts), can } };
+  learnMemo = { v, fx: fxOn(), r: { facts, tips: guideTips(facts), can } };
   return learnMemo.r;
 }
 function guideHtml() {
@@ -311,7 +312,7 @@ function guideHtml() {
   const g = learn().tips;
   if (!g) return '';
   const min = !!S.guideMin;
-  return `<section class="guide ${min ? 'min' : ''}" aria-live="polite">
+  return `<section class="guide ${min ? 'min' : ''} ${g.tight ? 'tight' : ''}" aria-live="polite">
     <header><button class="guide-t" data-a="guideMin">${icon('cap')}<b>${esc(g.title)}</b></button><button class="icon-btn" data-a="guideSheet" aria-label="Guía del aprendiz">${icon('help')}</button></header>
     ${min ? '' : `${g.text ? `<p>${esc(g.text)}</p>` : ''}${g.tips.length ? `<ul>${g.tips.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}`}
   </section>`;
@@ -579,7 +580,7 @@ SCREENS.game = {
     // Móvil en vertical: una columna, como siempre
     if (S.layout === 'tall')
       return `<div class="game">
-      <header class="g-top">${menuBtn}${phase}${learnBtn()}${undoBtn || fsBtn()}${logBtn}</header>
+      <header class="g-top">${menuBtn}${phase}${learnBtn()}${undoBtn}${fsBtn()}${logBtn}</header>
       ${status}
       ${over}
       <div class="players" data-keep="players">${playersHtml()}</div>

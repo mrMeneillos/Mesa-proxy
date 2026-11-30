@@ -119,10 +119,15 @@ export function guideTips(f) {
     return {
       title: '¡Te atacan!',
       text: 'Elige qué criaturas tuyas bloquean a los atacantes.',
+      // Lo que hay que hacer va primero: en el móvil el recuadro es corto para que se vean tus criaturas
+      tight: true,
       tips: [
+        f.fx
+          ? 'Toca una criatura tuya que brille en azul y luego al atacante que bloquea; después «Confirmar bloqueos» (o «No bloquear»).'
+          : 'Pulsa «Decidir bloqueos», toca qué criatura tuya bloquea a cuál y «Confirmar bloqueos».',
+        'Si no bloqueas, pierdes tantas vidas como la fuerza (el primer número) de cada atacante.',
         'Una criatura que bloquea recibe el daño del atacante en vez de ti, y le hace su daño.',
         'Si una criatura recibe tanto daño como su resistencia (el segundo número), muere.',
-        'Si no bloqueas, pierdes tantas vidas como la fuerza (el primer número) de cada atacante.',
       ],
     };
   if (f.stackN) {
@@ -152,7 +157,7 @@ export function guideTips(f) {
     else tips.push('Cuando acabes, pulsa «Pasar turno».');
   } else if (f.phase === 'combat' || f.phase === 'attack') {
     if (f.attacking) tips.push(`Atacan ${f.attacking === 1 ? 'una criatura' : `${f.attacking} criaturas`}. Cuando estén todas, avanza a los bloqueos.`);
-    if (f.attackers.length) tips.push(`Pueden atacar ${list(f.attackers)}. Tócalas y «Atacar».`);
+    if (f.attackers.length) tips.push(f.fx ? `Pueden atacar ${list(f.attackers)}: brillan en naranja; tócalas y atacan (otra vez para retirarlas).` : `Pueden atacar ${list(f.attackers)}. Tócalas y «Atacar».`);
     else if (!f.attacking) tips.push('Ninguna criatura tuya puede atacar (las que llegaron este turno tienen mareo de invocación). Avanza.');
     tips.push('Ojo: las que atacan se giran y no podrán bloquear en el turno rival.');
   } else if (f.phase === 'untap' || f.phase === 'upkeep' || f.phase === 'draw') {

@@ -697,6 +697,8 @@ body[data-screen='game']::after { opacity: 0.4; }
 .learn-on { flex: none; min-height: 44px; }
 .guide { flex: none; margin: 0 6px 4px; padding: 0 10px 8px; border-radius: 12px; background: rgba(255, 196, 64, 0.12); border: 1px solid rgba(255, 196, 64, 0.5); font-size: 14px; line-height: 1.35; max-height: 34dvh; overflow-y: auto; overscroll-behavior: contain; }
 .guide.min { padding-bottom: 0; }
+/* Cuando te atacan, el recuadro es más corto para que se vean tus criaturas (lo que hay que hacer va primero) */
+.guide.tight { max-height: 17dvh; }
 .guide header { display: flex; align-items: center; gap: 4px; }
 .guide-t { flex: 1; min-width: 0; min-height: 44px; display: flex; align-items: center; gap: 8px; padding: 0; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .guide-t .ic { flex: none; color: #ffc440; }
