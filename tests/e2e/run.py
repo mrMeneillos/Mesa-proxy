@@ -494,16 +494,18 @@ with sync_playwright() as pw:
     tap(a, 'Ir a robar ›')
     time.sleep(0.2)
     shot(a, '08-solo-turn2')
-    # fondo de la mesa: una foto de Unsplash con su autor en el menú
+    # fondo de la mesa: una de las imágenes de img/mesa/, y que de verdad carga
     bg = a.evaluate("getComputedStyle(document.body).getPropertyValue('--table-bg')")
-    assert 'images.unsplash.com/photo-' in bg, bg
+    assert '/img/mesa/' in bg and bg.strip().endswith('.webp")'), bg
+    src = bg.split('"')[1]
+    assert a.evaluate("(u) => new Promise((ok) => { const i = new Image(); i.onload = () => ok(i.naturalWidth > 0); i.onerror = () => ok(false); i.src = u; })", src), src
     # pantalla completa: el botón de arriba la pone y la quita
     a.get_by_role('button', name='Pantalla completa', exact=True).click()
     a.wait_for_function('!!document.fullscreenElement', timeout=4000)
     a.get_by_role('button', name='Salir de pantalla completa').click()
     a.wait_for_function('!document.fullscreenElement', timeout=4000)
     a.get_by_role('button', name='Menú').click()
-    assert 'en Unsplash' in a.inner_text('#sheet .bg-credit')
+    assert a.inner_text('#sheet .bg-credit').startswith('Fondo: ')
     shot(a, '09-menu')
     sheet_btn(a, 'Salir')
     a.locator('#dialog button', has_text='Sí').click()

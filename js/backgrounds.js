@@ -1,21 +1,21 @@
-// Fondos de la mesa: una foto distinta en cada partida, elegida por el anfitrión (todos ven la misma).
-// Fotos de Unsplash con la licencia de Unsplash: uso gratuito, también sin atribución. Aun así,
-// en el menú de la partida se muestra el autor. Temática de fantasía: dragones, castillos,
-// caballeros y brujas. dim: cuánto se oscurece la foto para que las cartas se lean bien.
+// Fondos de la mesa: una imagen distinta en cada partida, elegida por el anfitrión (todos ven la misma).
+// Todas son de uso libre: cuadros y grabados antiguos en dominio público y fotos de la NASA,
+// sacados de Wikimedia Commons (file: nombre del archivo allí). Están en img/mesa/.
+// pos: qué parte se ve cuando la pantalla recorta la imagen (móvil en vertical).
+// dim: cuánto se oscurece para que las cartas se lean bien.
 
 export const BACKGROUNDS = [
-  { id: 'dragon-sol', name: 'Dragón contra el sol', photo: '1752339743600-8227a6cf7321', author: 'Maxim Tolchinskiy', page: 'WCUfzVs_6OY', dim: 0.62 },
-  { id: 'dragon-luces', name: 'Dragón de luces', photo: '1767946324671-83f8010303a3', author: 'note thanun', page: 'T1H8u2gPtJw', dim: 0.55 },
-  { id: 'dragon-madera', name: 'Dragón de madera', photo: '1712704342777-cd011380df94', author: 'Neil Daftary', page: 'l6VvNMhe9Ns', dim: 0.64 },
-  { id: 'dragon-fuego', name: 'Dragón de fuego', photo: '1730430623477-735b34d3a854', author: 'Chris Linnett', page: 'rUReeBiTgyY', dim: 0.6 },
-  { id: 'castillo-niebla', name: 'Castillo entre la niebla', photo: '1746950642233-088f4d301baa', author: 'Maik Winnecke', page: 'bKa4qlBzpZ4', dim: 0.68 },
-  { id: 'torre-bruma', name: 'Torre entre la bruma', photo: '1567177729328-d8ce1beef8f0', author: 'Daniela Turcanu', page: 'zXOXzOtqb_s', dim: 0.64 },
-  { id: 'castillo-nieve', name: 'Castillo de cuento nevado', photo: '1767528137321-870256e722b2', author: 'Kevin Woblick', page: 'dw9NVTzGqB8', dim: 0.66 },
-  { id: 'castillo-noche', name: 'Castillo al anochecer', photo: '1754399877291-b54b10fad155', author: 'Zuoranyi', page: 'zsLhReTaRP8', dim: 0.58 },
-  { id: 'armadura', name: 'Armadura de caballero', photo: '1784720528927-eae7c13fd7ae', author: 'martin lea', page: 'UPx773TBluo', dim: 0.58 },
-  { id: 'caballero', name: 'Caballero de madera', photo: '1755411392183-69d3b40e661c', author: 'Bernardine Cantwell', page: 'PthekNjPbU8', dim: 0.64 },
-  { id: 'bruja', name: 'Bruja en la nieve', photo: '1644430262498-afac0ee30990', author: 'Ksenia Yakovleva', page: 'StA1dXHqXr4', dim: 0.6 },
-  { id: 'ruinas-niebla', name: 'Ruinas entre la niebla', photo: '1641223861461-6d6475d8e325', author: 'Jessica Burnett', page: 'AZZAARa_wsQ', dim: 0.45 },
+  { id: 'dragon-heroe', name: 'Dobrynia contra el dragón de siete cabezas', author: 'Víktor Vasnetsov (1918)', file: 'Zmei_Gorinich_(colour_fixed).jpg', pos: '50% 50%', dim: 0.6 },
+  { id: 'san-jorge', name: 'San Jorge y el dragón', author: 'Paolo Uccello (h. 1470)', file: 'Saint_George_and_the_Dragon_by_Paolo_Uccello_(London)_01.jpg', pos: '42% 50%', dim: 0.58 },
+  { id: 'leviatan', name: 'La destrucción del Leviatán', author: 'Gustave Doré (1865)', file: 'Destruction_of_Leviathan.png', pos: '50% 50%', dim: 0.62 },
+  { id: 'pandemonium', name: 'Pandemónium', author: 'John Martin (1841)', file: 'John_Martin_Le_Pandemonium_Louvre.JPG', pos: '55% 50%', dim: 0.5 },
+  { id: 'abadia', name: 'Abadía en el robledal', author: 'Caspar David Friedrich (1810)', file: 'Caspar_David_Friedrich_-_Abtei_im_Eichwald_-_Google_Art_Project.jpg', pos: '50% 50%', dim: 0.5 },
+  { id: 'mar-hielo', name: 'El mar de hielo', author: 'Caspar David Friedrich (1824)', file: 'Caspar_David_Friedrich_-_Das_Eismeer_-_Hamburger_Kunsthalle_-_02.jpg', pos: '48% 50%', dim: 0.66 },
+  { id: 'cascada', name: 'Cascadas de Kaaterskill', author: 'Thomas Cole (1826)', file: 'Cole_Thomas_Kaaterskill_Falls_1826.jpg', pos: '30% 50%', dim: 0.55 },
+  { id: 'gruta', name: 'Gruta al atardecer', author: 'Joseph Wright of Derby (h. 1780)', file: 'Joseph_Wright_of_Derby_-_A_Grotto_in_the_Gulf_of_Salerno,_Sunset_-_Google_Art_Project.jpg', pos: '62% 50%', dim: 0.52 },
+  { id: 'copa-titan', name: 'La copa del titán', author: 'Thomas Cole (1833)', file: "The_Titan's_Goblet_MET_DP-12799-001.jpg", pos: '60% 50%', dim: 0.6 },
+  { id: 'nebulosa', name: 'Acantilados cósmicos', author: 'NASA, ESA, CSA y STScI (telescopio Webb)', file: 'NASA’s_Webb_Reveals_Cosmic_Cliffs,_Glittering_Landscape_of_Star_Birth.jpg', pos: '50% 50%', dim: 0.62 },
+  { id: 'estallido', name: 'Nebulosa del Cangrejo', author: 'NASA y ESA (telescopio Hubble)', file: 'Crab_Nebula.jpg', pos: '50% 50%', dim: 0.66 },
 ];
 
 export const bgById = (id) => BACKGROUNDS.find((b) => b.id === id) || BACKGROUNDS[0];
@@ -26,10 +26,8 @@ export function pickBackground(lastId, rnd = Math.random) {
   return opts[Math.floor(rnd() * opts.length)].id;
 }
 
-// Dirección de la foto, recortada a la forma de la pantalla (vertical en el móvil)
-export function bgUrl(b, portrait = true) {
-  const size = portrait ? 'w=900&h=1600' : 'w=1600&h=900';
-  return `https://images.unsplash.com/photo-${b.photo}?${size}&fit=crop&q=60&auto=format`;
-}
+// Dirección completa de la imagen (completa para que el CSS no la busque en otra carpeta)
+export const bgUrl = (b) => new URL(`img/mesa/${b.id}.webp`, location.href).href;
 
-export const bgPage = (b) => `https://unsplash.com/photos/${b.page}`;
+// Página de la imagen en Wikimedia Commons (autor, fecha y licencia)
+export const bgPage = (b) => `https://commons.wikimedia.org/wiki/File:${encodeURIComponent(b.file)}`;

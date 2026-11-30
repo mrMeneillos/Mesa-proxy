@@ -1,5 +1,5 @@
 // Service worker: la app funciona sin conexión una vez abierta; las imágenes de cartas y los fondos se guardan al verlas.
-const VERSION = 'mesa-proxy-v33';
+const VERSION = 'mesa-proxy-v35';
 const SHELL = [
   './', './index.html', './css/app.css', './manifest.webmanifest', './lib/peerjs.min.js',
   './js/main.js', './js/util.js', './js/cardinfo.js', './js/parser.js', './js/formats.js', './js/scryfall.js',
@@ -20,7 +20,7 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET') return;
   // Imágenes de cartas, símbolos y fondos de la mesa: primero la caché
-  if (/(^|\.)scryfall\.io$/.test(url.hostname) || url.hostname === 'images.unsplash.com') {
+  if (/(^|\.)scryfall\.io$/.test(url.hostname) || url.pathname.includes('/img/mesa/')) {
     e.respondWith(
       caches.open(IMG).then(async (c) => {
         const hit = await c.match(e.request);

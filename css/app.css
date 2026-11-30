@@ -495,7 +495,7 @@ body[data-screen='game']::before {
   pointer-events: none;
   background:
     linear-gradient(180deg, rgba(4, 12, 9, calc(var(--table-dim, 0.6) - 0.08)) 0%, rgba(4, 12, 9, var(--table-dim, 0.6)) 45%, rgba(4, 12, 9, calc(var(--table-dim, 0.6) + 0.12)) 100%),
-    var(--table-bg, none) center / cover no-repeat,
+    var(--table-bg, none) var(--table-pos, center) / cover no-repeat,
     radial-gradient(120% 80% at 50% 0%, var(--felt3), var(--felt) 60%);
 }
 body[data-screen='game'] .board { background: none; }

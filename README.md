@@ -113,7 +113,7 @@ js/
   rules.js      reglas que comparten el motor y la interfaz: fuerza y habilidades de ahora, objetivos,
                 bloqueos, regla de leyendas, mano máxima y coste final de un hechizo
   mana.js       maná: costes, fuentes de maná, reserva y cómo pagar un coste
-  backgrounds.js fondos de la mesa (fotos de Unsplash) y cuál toca en cada partida
+  backgrounds.js fondos de la mesa (img/mesa/) y cuál toca en cada partida
   layout.js     cómo se coloca la mesa según la pantalla (móvil en vertical, en horizontal u ordenador)
   ui/           pantallas (inicio, mazos, buscador, sala, partida) y componentes
 data/precons.json                          listas de los mazos precon
@@ -142,20 +142,21 @@ La prueba completa simula la API de Scryfall, importa mazos (y los pasa del cast
 
 ## Fondos de la mesa
 
-Cada partida tiene de fondo una foto de fantasía distinta (dragones, castillos, caballeros…; la elige el anfitrión y todos ven la misma). Son fotos de [Unsplash](https://unsplash.com) con la [licencia de Unsplash](https://unsplash.com/license): uso gratuito, también sin atribución. Aun así, el menú de la partida muestra el autor de cada una. Se cargan desde Unsplash y se guardan para jugar sin conexión. La lista está en `js/backgrounds.js`.
+Cada partida tiene de fondo una imagen distinta (dragones, monstruos marinos, abadías, cuevas, nebulosas…; la elige el anfitrión y todos ven la misma). Todas son de uso libre: cuadros y grabados antiguos en dominio público e imágenes de la NASA, sacados de [Wikimedia Commons](https://commons.wikimedia.org). El menú de la partida muestra el título y el autor con un enlace a su ficha. Están en `img/mesa/` en WebP y se guardan en el móvil al verlas, para jugar sin conexión. La lista, con la parte que se ve en vertical (`pos`) y cuánto se oscurece (`dim`), está en `js/backgrounds.js`. Para añadir una, usa solo imágenes con licencia libre: guárdala como `img/mesa/<id>.webp` (unos 1600 px de ancho) y añade su línea a la lista.
 
-| Fondo | Autor |
+| Fondo | Autor (ficha en Commons) |
 |---|---|
-| Bosque antiguo | [Martin Katler](https://unsplash.com/photos/x7D2959S-cc) |
-| Acantilados de Islandia | [Gian-Reto Tarnutzer](https://unsplash.com/photos/eTE_LlOhmMg) |
-| Pantano de Luisiana | [Sasha Matveeva](https://unsplash.com/photos/FJBmvR0cJ4I) |
-| Volcán en erupción | [USGS](https://unsplash.com/photos/WQ5HOvrDZ6Y) |
-| Pradera dorada | [Mike Erskine](https://unsplash.com/photos/-rSka4Bw-EU) |
-| Castillo de Eltz | [Tim Rebkavets](https://unsplash.com/photos/B5PNmw5XSpk) |
-| Noche en los Dolomitas | [Marek Piwnicki](https://unsplash.com/photos/ktllNfb9cBs) |
-| Templo de Tikal | [Aaron Thomas](https://unsplash.com/photos/L-DugFVqGFs) |
-| Aurora boreal | [Vincent Guth](https://unsplash.com/photos/uhoILl3HUZM) |
-| Cueva de hielo | [Paulius Dragunas](https://unsplash.com/photos/B58imH8nRHA) |
+| Dobrynia contra el dragón de siete cabezas | [Víktor Vasnetsov](https://commons.wikimedia.org/wiki/File:Zmei_Gorinich_%28colour_fixed%29.jpg) |
+| San Jorge y el dragón | [Paolo Uccello](https://commons.wikimedia.org/wiki/File:Saint_George_and_the_Dragon_by_Paolo_Uccello_%28London%29_01.jpg) |
+| La destrucción del Leviatán | [Gustave Doré](https://commons.wikimedia.org/wiki/File:Destruction_of_Leviathan.png) |
+| Pandemónium | [John Martin](https://commons.wikimedia.org/wiki/File:John_Martin_Le_Pandemonium_Louvre.JPG) |
+| Abadía en el robledal | [Caspar David Friedrich](https://commons.wikimedia.org/wiki/File:Caspar_David_Friedrich_-_Abtei_im_Eichwald_-_Google_Art_Project.jpg) |
+| El mar de hielo | [Caspar David Friedrich](https://commons.wikimedia.org/wiki/File:Caspar_David_Friedrich_-_Das_Eismeer_-_Hamburger_Kunsthalle_-_02.jpg) |
+| Cascadas de Kaaterskill | [Thomas Cole](https://commons.wikimedia.org/wiki/File:Cole_Thomas_Kaaterskill_Falls_1826.jpg) |
+| Gruta al atardecer | [Joseph Wright of Derby](https://commons.wikimedia.org/wiki/File:Joseph_Wright_of_Derby_-_A_Grotto_in_the_Gulf_of_Salerno,_Sunset_-_Google_Art_Project.jpg) |
+| La copa del titán | [Thomas Cole](https://commons.wikimedia.org/wiki/File:The_Titan%27s_Goblet_MET_DP-12799-001.jpg) |
+| Acantilados cósmicos | [NASA, ESA, CSA y STScI](https://commons.wikimedia.org/wiki/File:NASA%E2%80%99s_Webb_Reveals_Cosmic_Cliffs,_Glittering_Landscape_of_Star_Birth.jpg) |
+| Nebulosa del Cangrejo | [NASA y ESA](https://commons.wikimedia.org/wiki/File:Crab_Nebula.jpg) |
 
 ## Aviso legal
 

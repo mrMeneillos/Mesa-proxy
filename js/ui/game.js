@@ -249,12 +249,11 @@ function handHtml() {
 // Va en un elemento fijo detrás de todo (body::before), así no parpadea al redibujar la partida
 function setTableBackground(v) {
   const b = bgById(v.settings.bg);
-  const portrait = innerHeight >= innerWidth;
-  const key = `${b.id}:${portrait}`;
-  if (S.bgKey === key) return;
-  S.bgKey = key;
+  if (S.bgKey === b.id) return;
+  S.bgKey = b.id;
   const st = document.body.style;
-  st.setProperty('--table-bg', `url("${bgUrl(b, portrait)}")`);
+  st.setProperty('--table-bg', `url("${bgUrl(b)}")`);
+  st.setProperty('--table-pos', b.pos);
   st.setProperty('--table-dim', String(b.dim));
 }
 
@@ -1945,7 +1944,7 @@ SHEETS.gmenu = {
     <div class="actions grid2">${B('Rendirse', 'concede', {}, 'danger')}${B('Salir', 'gLeave')}</div>
     ${(() => {
       const b = bgById(V()?.settings.bg);
-      return `<p class="hint bg-credit">Fondo: ${esc(b.name)} · foto de <a href="${esc(bgPage(b))}" target="_blank" rel="noopener">${esc(b.author)}</a> en Unsplash</p>`;
+      return `<p class="hint bg-credit">Fondo: <a href="${esc(bgPage(b))}" target="_blank" rel="noopener">${esc(b.name)}</a>, de ${esc(b.author)} · dominio público</p>`;
     })()}
     <div class="actions">${B(`${icon('help')} Ayuda`, 'help', { close: 1, open: 'turn' })}</div>`;
   },
