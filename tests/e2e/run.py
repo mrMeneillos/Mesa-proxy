@@ -43,7 +43,7 @@ errors = []
 def ctx_page(browser, name):
     ctx = browser.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2, is_mobile=True, has_touch=True, locale='es-ES')
     ctx.add_init_script(f"localStorage.setItem('mtgprox.settings', JSON.stringify({json.dumps(dict(NET, name=name))}))")
-    ctx.route(lambda u: '.scryfall.' in u or 'fonts.g' in u or 'images.unsplash.com' in u, handle)
+    ctx.route(lambda u: '.scryfall.' in u or 'mymemory' in u or 'fonts.g' in u or 'images.unsplash.com' in u, handle)
     mock_youtube(ctx)
     ctx.add_init_script("""window.addEventListener('DOMContentLoaded', () => { window.__toasts = []; if (!document.getElementById('toasts')) return; new MutationObserver(() => { document.querySelectorAll('#toasts .toast').forEach((t) => { if (!t.dataset.seen) { t.dataset.seen = 1; window.__toasts.push(t.textContent); } }); }).observe(document.getElementById('toasts'), { childList: true }); });""")
     p = ctx.new_page()
@@ -99,7 +99,7 @@ def cast_something(p, is_ana):
         to_main_if_asked(p)
         pay_or_skip(p)
         return
-    p.locator('.hcard img:not([alt="Mountain"]):not([alt="Island"]):not([alt="Flametongue Kavu"]):not([alt="Elvish Visionary"])').first.click()
+    p.locator('.hcard img:not([alt="Mountain"]):not([alt="Island"]):not([alt="Flametongue Kavu"]):not([alt="Elvish Visionary"])').first.click(button="right")
     sheet_btn(p, 'Lanzar')
     to_main_if_asked(p)
     pay_or_skip(p)
@@ -363,7 +363,7 @@ with sync_playwright() as pw:
     shot(a, '05-search-lib')
     sheet_btn(a, 'Barajar y cerrar')
     # jugar tierra: en el mantenimiento se ofrece pasar a la fase principal y jugarla
-    a.locator('.hcard img[alt="Mountain"]').first.click()
+    a.locator('.hcard img[alt="Mountain"]').first.click(button='right')
     sheet_btn(a, 'Jugar tierra')
     a.wait_for_selector('#dialog.open')
     assert 'fase principal' in a.inner_text('#dialog')
@@ -384,7 +384,7 @@ with sync_playwright() as pw:
     a.get_by_role('button', name='Registro').click()
     assert 'deshace' in a.inner_text('#sheet .log'), a.inner_text('#sheet .log')[-400:]
     a.locator('#sheet .sheet-h [data-a=sheetClose]').first.click()
-    a.locator('.hcard img[alt="Mountain"]').first.click()
+    a.locator('.hcard img[alt="Mountain"]').first.click(button='right')
     sheet_btn(a, 'Jugar tierra')
     a.wait_for_selector('.board img[alt="Mountain"]', timeout=4000)
     time.sleep(0.2)
@@ -392,7 +392,7 @@ with sync_playwright() as pw:
     assert 'cant' in a.locator('.hcard:has(img[alt="Llanowar Elves"])').first.get_attribute('class')
     assert 'cant' not in a.locator('.hcard:has(img[alt="Rayo"])').first.get_attribute('class')
     assert '1 más sin girar' in a.inner_text('.manabar'), a.inner_text('.manabar')
-    a.locator('.hcard img[alt="Rayo"]').first.click()
+    a.locator('.hcard img[alt="Rayo"]').first.click(button='right')
     sheet_btn(a, 'Lanzar')
     a.wait_for_selector('#sheet .fxl')
     assert 'girando Mountain' in a.inner_text('#sheet'), a.inner_text('#sheet')
@@ -402,7 +402,7 @@ with sync_playwright() as pw:
     assert a.locator('.board .slot.tapped img[alt="Mountain"]').count() == 1
     assert '17' in a.inner_text('.players'), a.inner_text('.players')
     # lanzar elfos sin maná: lo explica y deja lanzar igualmente (en solitario se resuelve al momento)
-    a.locator('.hcard img[alt="Llanowar Elves"]').first.click()
+    a.locator('.hcard img[alt="Llanowar Elves"]').first.click(button='right')
     sheet_btn(a, 'Lanzar')
     a.wait_for_selector('#sheet .nomana')
     assert 'Te falta' in a.inner_text('#sheet .nomana')
@@ -411,13 +411,13 @@ with sync_playwright() as pw:
     time.sleep(0.3)
     assert a.locator('.board img[alt="Llanowar Elves"]').count() == 1
     # planeswalker con lealtad
-    a.locator('.hcard img[alt="Jace Beleren"]').first.click()
+    a.locator('.hcard img[alt="Jace Beleren"]').first.click(button='right')
     sheet_btn(a, 'Lanzar')
     pay_or_skip(a)
     time.sleep(0.2)
     assert a.locator('.board .ctr.loy').inner_text() == '3'
     # habilidades de la carta: los elfos añaden maná (se giran) y Jace +2 hace robar a todos
-    a.locator('.board img[alt="Llanowar Elves"]').first.click()
+    a.locator('.board img[alt="Llanowar Elves"]').first.click(button='right')
     a.wait_for_selector('#sheet h4.grp:has-text("Habilidades")')
     shot(a, '05c-abilities')
     a.locator('#sheet .btn', has_text='Añade').first.click()
@@ -439,13 +439,13 @@ with sync_playwright() as pw:
     a.locator('#sheet .sheet-h [data-a=sheetClose]').first.click()
     time.sleep(0.3)
     n_hand = a.locator('.hand .hcard').count()
-    a.locator('.board img[alt="Jace Beleren"]').first.click()
+    a.locator('.board img[alt="Jace Beleren"]').first.click(button='right')
     a.locator('#sheet .btn', has_text='Cada jugador roba').first.click()
     time.sleep(0.4)
     assert a.locator('.board .ctr.loy').inner_text() == '5'
     assert a.locator('.hand .hcard').count() == n_hand + 1
     # fichas de Raise the Alarm: la app lee el efecto y las crea al resolverse
-    a.locator('.hcard img[alt="Raise the Alarm"]').first.click()
+    a.locator('.hcard img[alt="Raise the Alarm"]').first.click(button='right')
     sheet_btn(a, 'Lanzar')
     a.wait_for_selector('#sheet .nomana')  # cuesta {1}{W} y no hay llanuras
     sheet_btn(a, 'Lanzar igualmente (se avisa a todos)')
@@ -494,7 +494,7 @@ with sync_playwright() as pw:
     time.sleep(0.3)
     assert a.locator('.board .flag.tok').count() == 6, a.locator('.board .flag.tok').count()
     # contadores en los elfos
-    a.locator('.board img[alt="Llanowar Elves"]').click()
+    a.locator('.board img[alt="Llanowar Elves"]').click(button='right')
     sheet_btn(a, 'Contadores')
     a.locator('#sheet [data-a=ctrD][data-k="+1/+1"][data-d="1"]').click()
     a.locator('#sheet [data-a=ctrD][data-k="+1/+1"][data-d="1"]').click()
@@ -508,11 +508,14 @@ with sync_playwright() as pw:
     a.locator('#sheet .sheet-h [data-a=sheetClose]').first.click()
     a.locator('#sheet .sheet-h [data-a=sheetClose]').first.click()
     assert a.locator('.board .pt').first.inner_text() == '4/3'
-    # toque rápido en la tierra: está girada (pagó el Rayo) y se endereza; otro toque la gira y da su maná
-    a.locator('.brow.lands .cd').first.click()
+    # la tierra: está girada (pagó el Rayo) y se endereza; después se gira y da su maná
+    # (ahora con su menú: un toque la enseña en grande)
+    a.locator('.brow.lands .cd').first.click(button='right')
+    sheet_btn(a, 'Enderezar')
     time.sleep(0.2)
     assert a.locator('.brow.lands .slot.tapped').count() == 0
-    a.locator('.brow.lands .cd').first.click()
+    a.locator('.brow.lands .cd').first.click(button='right')
+    sheet_btn(a, 'Girar y añadir su maná')
     time.sleep(0.2)
     assert a.locator('.brow.lands .slot.tapped').count() == 1
     assert 'Reserva:' in a.inner_text('.manabar')
@@ -530,13 +533,13 @@ with sync_playwright() as pw:
     sheet_btn(a, 'Barajar y cerrar')
     time.sleep(0.2)
     n_hand = a.locator('.hand .hcard').count()
-    a.locator('.hcard img[alt="Elvish Visionary"]').first.click()
+    a.locator('.hcard img[alt="Elvish Visionary"]').first.click(button='right')
     sheet_btn(a, 'Lanzar')
     pay_or_skip(a)
     time.sleep(0.4)
     assert a.locator('.hand .hcard').count() == n_hand, (a.locator('.hand .hcard').count(), n_hand)  # jugó una y robó otra
     n_tok = a.locator('.board .flag.tok').count()
-    a.locator('.hcard img[alt="Flametongue Kavu"]').first.click()
+    a.locator('.hcard img[alt="Flametongue Kavu"]').first.click(button='right')
     sheet_btn(a, 'Lanzar')
     time.sleep(0.3)
     if a.locator('#sheet .nomana').count():
@@ -865,7 +868,7 @@ with sync_playwright() as pw:
     assert a.locator('.g-main > .board').bounding_box()['height'] > 200
     assert a.locator('.g-act .g-bar').inner_text().strip()
     a.locator('.pchip').first.click()
-    a.locator('.board img[alt="Krenko, Mob Boss"]').first.click()
+    a.locator('.board img[alt="Krenko, Mob Boss"]').first.click(button='right')
     sb = a.locator('#sheet .sheet').bounding_box()
     assert sb['x'] > 250 and sb['height'] > 380, sb
     shot(a, '18b-landscape-sheet')

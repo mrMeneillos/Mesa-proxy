@@ -132,7 +132,7 @@ def ctx_page(browser, name):
     ctx.add_init_script(f"localStorage.setItem('mtgprox.settings', JSON.stringify({json.dumps(dict(NET, name=name))}))")
     # Guarda los avisos que van saliendo (duran unos segundos en pantalla)
     ctx.add_init_script("""window.addEventListener('DOMContentLoaded', () => { window.__toasts = []; if (!document.getElementById('toasts')) return; new MutationObserver(() => { document.querySelectorAll('#toasts .toast').forEach((t) => { if (!t.dataset.seen) { t.dataset.seen = 1; window.__toasts.push(t.textContent); } }); }).observe(document.getElementById('toasts'), { childList: true }); });""")
-    ctx.route(lambda u: '.scryfall.' in u or 'fonts.g' in u or 'images.unsplash.com' in u, handle)
+    ctx.route(lambda u: '.scryfall.' in u or 'mymemory' in u or 'fonts.g' in u or 'images.unsplash.com' in u, handle)
     mock_youtube(ctx)
     p = ctx.new_page()
     p.on('console', lambda m: m.type == 'error' and 'Failed to load resource' not in m.text and errors.append(f'[{name}] {m.text}'))
@@ -266,13 +266,13 @@ def fetch(p, items):
 
 
 def hand_card(p, name):
-    # Un toque abre su menú tras un instante (espera por si es un doble toque, que la lanza)
-    p.locator(f'.hand .hcard:has(img[alt="{name}"])').first.click()
+    # Sus acciones: clic derecho (en el móvil, pulsación larga); un toque solo la enseña en grande
+    p.locator(f'.hand .hcard:has(img[alt="{name}"])').first.click(button='right')
     p.wait_for_selector('#sheet.open .card-detail', timeout=3000)
 
 
 def board_card(p, name, nth=0):
-    p.locator(f'.board .cd:has(img[alt="{name}"])').nth(nth).click()
+    p.locator(f'.board .cd:has(img[alt="{name}"])').nth(nth).click(button='right')
 
 
 def attack(p, name, expect=None):
@@ -651,11 +651,13 @@ def rules_game(host, X, Y, tag):
     until(lambda: cards(host, 'Thornwood Falls', z='battlefield') and cards(host, 'Thornwood Falls', z='battlefield')[0]['tapped'], 5, 'Thornwood Falls entra girada')
     settle(host, [X, Y])  # su disparo: ganas 1 vida
     board_card(X, 'Thornwood Falls')
+    sheet_btn(X, 'Enderezar')
     t = dialog_text(X)
     assert 'Esta tierra ha entrado girada' in t and 'no se endereza ni da maná' in t, t
     shot(X, f'{tag}00a-tierra-girada')
     dialog(X, False)
     time.sleep(0.3)
+    close_sheets(X)
     assert cards(host, 'Thornwood Falls', z='battlefield')[0]['tapped']
 
     step('Momento: las criaturas, en tu turno; los instantáneos, cuando sea')

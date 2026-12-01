@@ -198,6 +198,9 @@ def handle(route, request):
         sym = url.path.rsplit('/', 1)[-1].split('.')[0]
         col = {'R': '#e49977', 'U': '#aae0fa', 'G': '#9bd3ae', 'W': '#fffbd5', 'B': '#cbc2bf'}.get(sym, '#ccc')
         return route.fulfill(status=200, content_type='image/svg+xml', body=f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" fill="{col}"/><text x="50" y="66" text-anchor="middle" font-size="48" font-family="sans-serif">{sym}</text></svg>')
+    if host == 'api.mymemory.translated.net':  # traducción automática: «[ES] » delante del texto
+        qq = urllib.parse.parse_qs(urllib.parse.urlparse(request.url).query).get('q', [''])[0]
+        return route.fulfill(status=200, content_type='application/json', body=json.dumps({'responseData': {'translatedText': '[ES] ' + qq}}), headers={'Access-Control-Allow-Origin': '*'})
     if host != 'api.scryfall.com':
         return route.abort()
     path = url.path

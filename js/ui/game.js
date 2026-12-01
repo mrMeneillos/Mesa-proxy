@@ -2,7 +2,7 @@
 import { esc } from '../util.js';
 import * as store from '../store.js';
 import { PHASES, ZONE_NAMES, phaseIndex } from '../engine.js';
-import { cardById, searchTokens, tokenFor } from '../scryfall.js';
+import { cardById, searchTokens, tokenFor, spanishFor } from '../scryfall.js';
 import { imgOf, nameOf, face, boardRow, ptOf, isLand, isCreature, hasKw, abilityLines, typeOf, creatureNow, typeNow, crewOf, PT_COUNTER } from '../cardinfo.js';
 import { S, SCREENS, SHEETS, A, go, render, renderSheet, toast, openSheet, closeSheet, topSheet, ask, confirmDlg, icon, symText, faceHtml } from './core.js';
 import { shownOpponent } from '../layout.js';
@@ -107,8 +107,10 @@ function badges(c) {
   return `${out.length ? `<span class="ctrs">${out.join('')}</span>` : ''}${extra}`;
 }
 
-function cardBtn(c, { a = 'cardMenu', extraCls = '', count = 0, ids = '' } = {}) {
-  const fx = a === 'cardMenu' ? fxCard(c) : null;
+// Un toque: la carta en grande (con su traducción si está en inglés); pulsación larga o clic derecho: sus acciones.
+// En el combate visual, al elegir atacantes o bloqueadores, el toque sigue eligiendo.
+function cardBtn(c, { a = 'cardZoom', extraCls = '', count = 0, ids = '' } = {}) {
+  const fx = a === 'cardZoom' ? fxCard(c) : null;
   if (fx) {
     a = fx.a || a;
     extraCls += ` ${fx.cls}`;
@@ -154,13 +156,13 @@ function boardHtml(pid, compact = false) {
   const mine = pid === v.me;
   const lands = landGroups(rows.land)
     .map((g) => {
-      if (g.items.length === 1) return cardBtn(g.items[0], { a: mine ? 'landTap' : 'cardMenu' });
+      if (g.items.length === 1) return cardBtn(g.items[0]);
       const untapped = g.items.filter((c) => !c.tapped);
       const tapped = g.items.filter((c) => c.tapped);
       // Una pila para las enderezadas y otra para las giradas
       return [untapped, tapped]
         .filter((l) => l.length)
-        .map((l) => cardBtn(l[0], { a: mine ? 'landTap' : 'cardMenu', count: l.length, ids: l.map((c) => c.iid).join(',') }))
+        .map((l) => cardBtn(l[0], { count: l.length, ids: l.map((c) => c.iid).join(',') }))
         .join('');
     })
     .join('');
@@ -275,7 +277,7 @@ function handHtml() {
         ? strict() && landIssues(v, v.me, def, ph, statics()).some((x) => x.code !== 'phase')
         : (manaOn() && d && !castable(c)) || (strict() && d && notNow(castTiming(v, v.me, c, def, ph)));
       const can = !cant && learnOn() && learn().can.has(i);
-      return `<button class="hcard ${cant ? 'cant' : ''} ${can ? 'can' : ''}" data-a="cardMenu" data-lp="cardMenu" data-i="${esc(i)}">${cardFace(c)}</button>`;
+      return `<button class="hcard ${cant ? 'cant' : ''} ${can ? 'can' : ''}" data-a="cardZoom" data-lp="cardMenu" data-i="${esc(i)}">${cardFace(c)}</button>`;
     })
     .join('');
 }
@@ -834,6 +836,53 @@ async function untapGo(c, close = false) {
 
 // ---------- hoja de carta ----------
 A.cardMenu = (ds) => openSheet('gcard', { iid: ds.i });
+
+// ---------- ver una carta en grande ----------
+// Solo la carta, grande para leerla. Si está en inglés, debajo su texto en castellano (la impresión oficial o, si
+// no la hay, una traducción automática). Las acciones, con una pulsación larga (o clic derecho en el ordenador).
+A.cardZoom = (ds) => openSheet('czoom', { iid: ds.i, face: V()?.cards[ds.i]?.face || 0 });
+SHEETS.czoom = {
+  title(sh) {
+    const c = V()?.cards[sh.iid];
+    const d = c && def(c.def);
+    if (!c || !d || (c.down && c.ctrl !== V().me && c.owner !== V().me)) return 'Carta boca abajo';
+    return nameOf(d, sh.face);
+  },
+  html(sh) {
+    const v = V();
+    const c = v?.cards[sh.iid];
+    if (!c) return '<p class="empty">Esta carta ya no está aquí.</p>';
+    const d = def(c.def);
+    const hidden = !d || (c.down && c.ctrl !== v.me && c.owner !== v.me);
+    const big = hidden ? '<div class="zoom-img back"></div>' : imgOf(d, sh.face, 'normal') ? `<img class="zoom-img" src="${esc(imgOf(d, sh.face, 'normal'))}" alt="${esc(nameOf(d, sh.face))}">` : `<div class="zoom-img txt">${cardFace({ ...c, face: sh.face }, 'normal')}</div>`;
+    const flip = !hidden && d.faces?.length > 1 ? `<button class="btn small" data-a="zoomFlip">Ver la otra cara</button>` : '';
+    let tr = '';
+    if (!hidden && !d.lang) {
+      // En inglés: su traducción (se busca una vez y se guarda en el móvil)
+      if (sh.tr === undefined) {
+        sh.tr = null;
+        spanishFor(d)
+          .then((r) => (sh.tr = r || false))
+          .catch(() => (sh.tr = false))
+          .finally(() => topSheet() === sh && renderSheet());
+      }
+      const f = sh.tr?.faces?.[Math.min(sh.face, (sh.tr?.faces?.length || 1) - 1)];
+      tr =
+        sh.tr === null
+          ? '<p class="hint zoom-tr">Buscando el texto en castellano…</p>'
+          : f
+            ? `<div class="zoom-tr"><p class="zt-h">En castellano <small>${sh.tr.src === 'oficial' ? '· texto oficial' : '· traducción automática'}</small></p><p class="zt-n"><b>${esc(f.name)}</b> <small>${esc(f.type || '')}</small></p>${f.text ? `<p class="zt-t">${symText(f.text).replace(/\n/g, '<br>')}</p>` : ''}</div>`
+            : '<p class="hint zoom-tr">No se ha podido traducir ahora (sin conexión).</p>';
+    }
+    return `<div class="zoom">${big}${flip}${tr}<p class="hint zoom-hint">${matchMedia('(hover: hover)').matches ? 'Clic derecho en la carta' : 'Mantén pulsada la carta'} para ver lo que puedes hacer con ella.</p></div>`;
+  },
+};
+A.zoomFlip = () => {
+  const sh = topSheet();
+  const d = def(V()?.cards[sh.iid]?.def);
+  sh.face = (sh.face + 1) % (d?.faces?.length || 1);
+  renderSheet();
+};
 
 function sheetCard() {
   const sh = topSheet();

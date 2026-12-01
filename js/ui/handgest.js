@@ -1,5 +1,6 @@
 // Gestos sobre las cartas de la mano:
-//  · un toque: su menú (como siempre), tras esperar un instante por si llega el segundo toque;
+//  · un toque: la carta en grande para leerla (tras esperar un instante por si llega el segundo toque); sus acciones,
+//    con una pulsación larga o clic derecho (core.js, data-lp);
 //  · doble toque (o doble clic): «Lanzar» (o «Jugar tierra» si es una tierra);
 //  · arrastrarla hacia el campo de batalla (hacia arriba, o mantenerla pulsada y moverla): al soltarla en el campo,
 //    «Lanzar» igual que con el doble toque. La mano se sigue desplazando de lado con el dedo.
@@ -45,7 +46,7 @@ window.addEventListener(
       return;
     }
     if (tap) clearTimeout(tap.t);
-    tap = { iid, t: setTimeout(() => ((tap = null), A.cardMenu({ i: iid })), DOUBLE_MS) };
+    tap = { iid, t: setTimeout(() => ((tap = null), A.cardZoom({ i: iid })), DOUBLE_MS) };
   },
   true
 );

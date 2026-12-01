@@ -474,3 +474,65 @@ export async function setCards(code, onProgress = () => {}) {
   }
   return out;
 }
+
+// ---------- traducción al castellano para leer una carta en inglés ----------
+// 1) Su impresión oficial en castellano (Scryfall: printed_name, printed_type_line, printed_text).
+// 2) Si no la hay (las ediciones nuevas a veces tardan), una traducción automática gratuita (MyMemory) del texto,
+//    con los tipos traducidos con un pequeño diccionario y el nombre en inglés.
+// Se guarda en el móvil para no repetirla. Devuelve { src: 'oficial' | 'auto', faces: [{ name, type, text }] }.
+const TR_KEY = 'mtgprox.tr.';
+const TYPES = { Legendary: 'legendaria', Basic: 'básica', Snow: 'nevada', Token: 'Ficha', Creature: 'Criatura', Instant: 'Instantáneo', Sorcery: 'Conjuro', Enchantment: 'Encantamiento', Artifact: 'Artefacto', Land: 'Tierra', Planeswalker: 'Planeswalker', Battle: 'Batalla', Tribal: 'Tribal', Kindred: 'Afín', Emblem: 'Emblema', Vehicle: 'Vehículo', Equipment: 'Equipo', Aura: 'Aura', Saga: 'Saga', Food: 'Comida', Treasure: 'Tesoro', Clue: 'Pista', Forest: 'Bosque', Island: 'Isla', Mountain: 'Montaña', Plains: 'Llanura', Swamp: 'Pantano' };
+const trType = (t) => String(t || '').replace(/\b[A-Z][a-z]+\b/g, (w) => TYPES[w] || w);
+
+async function autoTr(text) {
+  if (!text) return '';
+  // MyMemory admite ~500 caracteres por consulta: se traduce por párrafos
+  const out = [];
+  for (const part of String(text).split('\n')) {
+    if (!part.trim()) {
+      out.push('');
+      continue;
+    }
+    // Los símbolos ({T}, {2}{R}) no se tocan: se protegen y se vuelven a poner
+    const syms = [];
+    const safe = part.replace(/\{[^}]+\}/g, (m) => `[${syms.push(m) - 1}]`).slice(0, 480);
+    const r = await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(safe)}&langpair=en|es`);
+    if (!r.ok) throw new Error('No se ha podido traducir');
+    const j = await r.json();
+    const t = String(j?.responseData?.translatedText || part).replace(/\[(\d+)\]/g, (m, k) => syms[+k] ?? m);
+    out.push(t);
+  }
+  return out.join('\n');
+}
+
+export async function spanishFor(d) {
+  if (!d?.name) return null;
+  const key = TR_KEY + (d.oracle_id || d.name);
+  try {
+    const hit = JSON.parse(localStorage.getItem(key) || 'null');
+    if (hit) return hit;
+  } catch {}
+  let res = null;
+  if (!d.custom && !/^Token\b/.test(d.type_line || '')) {
+    try {
+      const r = await api(`/cards/search?q=${encodeURIComponent(`lang:es !"${d.name.replace(/"/g, '')}"`)}&unique=prints&include_multilingual=true`);
+      const c = (r.data || []).find((x) => x.lang === 'es' && (x.printed_text || x.printed_name || x.card_faces?.some((f) => f.printed_text)));
+      if (c) {
+        const fs = Array.isArray(c.card_faces) ? c.card_faces : [c];
+        res = { src: 'oficial', faces: fs.map((f) => ({ name: f.printed_name || f.name, type: f.printed_type_line || trType(f.type_line), text: f.printed_text ?? '' })) };
+      }
+    } catch (e) {
+      if (e.status !== 404) throw e;
+    }
+  }
+  if (!res) {
+    const fs = d.faces?.length ? d.faces : [d];
+    const faces = [];
+    for (const f of fs) faces.push({ name: f.name, type: trType(f.type_line), text: await autoTr(f.oracle_text) });
+    res = { src: 'auto', faces };
+  }
+  try {
+    localStorage.setItem(key, JSON.stringify(res));
+  } catch {}
+  return res;
+}

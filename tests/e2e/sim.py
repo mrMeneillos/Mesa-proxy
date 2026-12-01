@@ -88,6 +88,14 @@ with sync_playwright() as pw:
     assert player(a, 'Luis')['life'] == 20
     assert 'Ana deshace' in logs(a), logs(a)[-300:]
     check_views(a, both)
+    # Un toque en la carta de la mano: se ve en grande con su texto oficial en castellano
+    close_sheets(a)
+    a.locator('.hand .hcard:has(img[alt="Lightning Bolt"])').first.click()
+    a.wait_for_selector('#sheet .zoom .zoom-img', timeout=3000)
+    until(lambda: 'Rayo' in a.inner_text('#sheet .zoom'), 6, 'texto oficial del Rayo')
+    assert 'texto oficial' in a.inner_text('#sheet .zoom-tr') and '3 puntos de daño' in a.inner_text('#sheet .zoom-tr'), a.inner_text('#sheet .zoom-tr')
+    shot(a, 'sim-00-zoom-rayo')
+    close_sheets(a)
 
     step('Luis deshace su «pasar» y lo vuelve a hacer; Ana ya no puede deshacer su rayo')
     cast_at(a, 'Lightning Bolt', 'Luis')
@@ -255,7 +263,7 @@ with sync_playwright() as pw:
     assert not leak, f'la guía de Ana menciona cartas ocultas de Luis: {leak}'
     # Explicación de una carta en la mesa: Goblin Guide tiene prisa
     close_sheets(a)
-    a.locator('.board .cd:has(img[alt="Goblin Guide"])').first.click()
+    a.locator('.board .cd:has(img[alt="Goblin Guide"])').first.click(button='right')
     a.wait_for_selector('#sheet .learn-box', timeout=4000)
     assert 'Prisa' in a.inner_text('#sheet .learn-box'), a.inner_text('#sheet .learn-box')
     close_sheets(a)
@@ -279,7 +287,7 @@ with sync_playwright() as pw:
     starter = active_name(a)
     # Apunta las animaciones que van saliendo (vuelos, muertes, vidas que flotan)
     for q in both:
-        q.evaluate("""() => { window.__anim = { fly: 0, dying: 0, burn: 0, portal: 0, striker: 0, floats: [] }; new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) { if (!n.classList) continue; const k = n.classList; if (k.contains('fly')) window.__anim.fly++; for (const x of ['dying', 'burn', 'portal', 'striker']) if (k.contains(x)) window.__anim[x]++; if (k.contains('life-float')) window.__anim.floats.push(n.textContent); } }).observe(document.body, { childList: true }); }""")
+        q.evaluate("""() => { window.__anim = { fly: 0, dying: 0, fade: 0, portal: 0, striker: 0, floats: [] }; new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) { if (!n.classList) continue; const k = n.classList; if (k.contains('fly')) window.__anim.fly++; for (const x of ['dying', 'fade', 'portal', 'striker']) if (k.contains(x)) window.__anim[x]++; if (k.contains('life-float')) window.__anim.floats.push(n.textContent); } }).observe(document.body, { childList: true }); }""")
     for q in both:
         if q.name != starter and q.locator('.mull [data-a=keep]').count():
             q.locator('.mull [data-a=keep]').click()
@@ -327,7 +335,8 @@ with sync_playwright() as pw:
     step('Command Tower solo da colores de tu comandante: con Krenko (rojo) añade {R} sin preguntar')
     fetch(a, [('Command Tower', 'Al campo')])
     close_sheets(a)
-    a.locator('.board .cd:has(img[alt="Command Tower"])').first.click()
+    a.locator('.board .cd:has(img[alt="Command Tower"])').first.click(button='right')
+    sheet_btn(a, 'Girar y añadir su maná')
     until(lambda: a.evaluate("window.__mesa.S.room.game.players.find((p) => p.name === 'Ana').pool.R") == 1, 5, 'Command Tower añade {R}')
     assert not sheet_open(a), 'no pregunta el color: Krenko solo es rojo'
     shot(a, 'sim-06-mando-brilla')
@@ -367,7 +376,8 @@ with sync_playwright() as pw:
     fetch(b, [('City of Brass', 'Al campo')])
     life0 = player(a, 'Luis')['life']
     close_sheets(b)
-    b.locator('.board .cd:has(img[alt="City of Brass"])').first.click()
+    b.locator('.board .cd:has(img[alt="City of Brass"])').first.click(button='right')
+    sheet_btn(b, 'Girar y añadir su maná')
     time.sleep(0.4)
     if sheet_open(b):  # elige el color
         b.locator('#sheet .btn').first.click()
@@ -375,11 +385,12 @@ with sync_playwright() as pw:
     until(lambda: player(a, 'Luis')['life'] == life0 - 1, 6, 'City of Brass hace daño a Luis')
     assert 'City of Brass' in logs(a)
 
-    step('Tierra de dolor con un toque: elige entre {C} y su color (que avisa del daño)')
+    step('Tierra de dolor desde su menú: elige entre {C} y su color (que avisa del daño)')
     fetch(b, [('Karplusan Forest', 'Al campo')])
     life0 = player(a, 'Luis')['life']
     close_sheets(b)
-    b.locator('.board .slot:not(.tapped) .cd:has(img[alt="Karplusan Forest"])').first.click()
+    b.locator('.board .slot:not(.tapped) .cd:has(img[alt="Karplusan Forest"])').first.click(button='right')
+    sheet_btn(b, 'Girar y añadir su maná')
     b.wait_for_selector('#sheet .manapick')
     opts = b.locator('#sheet .manapick .btn')
     assert opts.count() == 3, b.inner_text('#sheet')
@@ -395,7 +406,7 @@ with sync_playwright() as pw:
     # Antes de tripularlo es un artefacto: va en la fila de abajo, no con las criaturas
     assert b.locator('.board .brow').first.locator('img[alt="Smuggler\'s Copter"]').count() == 0
     close_sheets(b)
-    b.locator(cop).first.click()
+    b.locator(cop).first.click(button='right')
     sheet_btn(b, 'Tripular (fuerza 1)')
     b.wait_for_selector('#sheet .tgc.on')
     # Propone el oso (recién llegado y con la fuerza justa) en vez de Baloth
@@ -450,7 +461,7 @@ with sync_playwright() as pw:
     until(lambda: b.evaluate('window.__anim.portal') >= 1, 4, 'Luis ve el portal del exilio')
     vdef = a.evaluate(f"(() => {{ const r = window.__mesa.S.room; const c = r.game.cards['{victim['iid']}']; const d = r.getDef(c.def); return [d.power, d.toughness]; }})()")
     close_sheets(a)
-    a.locator('.board .cd:has(img[alt="Duplicant"])').first.click()
+    a.locator('.board .cd:has(img[alt="Duplicant"])').first.click(button='right')
     a.wait_for_selector('#sheet .card-detail')
     det = a.inner_text('#sheet .card-detail')
     assert f"{vdef[0]}/{vdef[1]}" in det and 'Ha exiliado' in det and victim['name'] in det, det
@@ -462,7 +473,7 @@ with sync_playwright() as pw:
     fetch(a, [('Oblivion Ring', 'Al campo')])
     settle(a, both)
     close_sheets(a)
-    a.locator('.board .cd:has(img[alt="Oblivion Ring"])').first.click()
+    a.locator('.board .cd:has(img[alt="Oblivion Ring"])').first.click(button='right')
     sheet_btn(a, 'Exiliar una carta con Oblivion Ring')
     a.wait_for_selector('#sheet h4.grp')
     assert 'Campo de Luis' in a.inner_text('#sheet')
@@ -474,10 +485,11 @@ with sync_playwright() as pw:
     assert 'exilia Smuggler\'s Copter con Oblivion Ring' in logs(a)
     # El anillo se va al cementerio: se avisa y Ana lo devuelve desde el exilio de Luis
     close_sheets(a)
-    a.locator('.board .cd:has(img[alt="Oblivion Ring"])').first.click()
+    a.locator('.board .cd:has(img[alt="Oblivion Ring"])').first.click(button='right')
     sheet_btn(a, 'Al cementerio')
     until(lambda: cards(a, 'Oblivion Ring', z='graveyard'), 5, 'el anillo al cementerio')
-    until(lambda: a.evaluate('window.__anim.burn') >= 1, 4, 'el anillo se quema al ir al cementerio')
+    until(lambda: a.evaluate('window.__anim.fade') >= 1, 4, 'el anillo se desvanece (sin contar puntos) al ir al cementerio')
+    assert a.evaluate('window.__anim.dying') == 0, 'un encantamiento no hace la cuenta atrás de criatura'
     assert 'tenía exiliada Smuggler\'s Copter' in logs(a)
     close_sheets(a)
     a.evaluate(f"() => window.__mesa.A.cardMenu({{ i: '{cop_ex}' }})") if a.evaluate("!!window.__mesa.A") else a.evaluate(f"() => {{ const S = window.__mesa.S; S.sheets.push({{ type: 'gcard', iid: '{cop_ex}' }}); window.__mesa.render(); }}")
@@ -488,7 +500,8 @@ with sync_playwright() as pw:
 
     step('Animaciones: girar, «Hacer daño» (cálculo, daño que baja y muerte con viaje al cementerio) y vidas en verde')
     close_sheets(a)
-    a.locator('.board .brow.lands .slot:not(.tapped) .cd:has(img[alt="Mountain"])').first.click()
+    a.locator('.board .brow.lands .slot:not(.tapped) .cd:has(img[alt="Mountain"])').first.click(button='right')
+    sheet_btn(a, 'Girar y añadir su maná')
     a.wait_for_selector('.board .cd.anim-tap', timeout=2000)
     time.sleep(0.7)
     a.evaluate("() => window.__mesa.S.room.do({ type: 'tap', iid: Object.values(window.__mesa.S.room.view.cards).find((c) => c.z === 'battlefield' && c.tapped && c.ctrl === window.__mesa.S.room.view.me).iid })")
@@ -496,7 +509,7 @@ with sync_playwright() as pw:
     # Hacer daño a Duplicant: primero 1 (sobrevive y tiembla) y luego letal (muere y va al cementerio)
     dupc = '.board .cd:has(img[alt="Duplicant"])'
     close_sheets(a)
-    a.locator(dupc).first.click()
+    a.locator(dupc).first.click(button='right')
     sheet_btn(a, 'Hacer daño')
     a.wait_for_selector('#sheet .hurt-calc')
     calc = a.inner_text('#sheet .hurt-calc')
@@ -507,7 +520,7 @@ with sync_playwright() as pw:
     until(lambda: a.locator(dupc + ' .pt.hurt').count() == 1, 4, 'Duplicant con el daño a la vista')
     time.sleep(1)
     close_sheets(a)
-    a.locator(dupc).first.click()
+    a.locator(dupc).first.click(button='right')
     sheet_btn(a, 'Hacer daño')
     a.fill('#sheet .hurt-row input', '9')
     until(lambda: 'muere y va al cementerio' in a.inner_text('#sheet .hurt-calc'), 3, 'el cálculo dice que muere')
@@ -590,6 +603,7 @@ with sync_playwright() as pw:
     finish_cast(n0 + 1, 'doble toque: el oso se lanza')
     # Arrastrar la otra hacia arriba hasta el campo
     close_sheets(b)
+    b.locator('.hand .hcard:has(img[alt="Grizzly Bears"])').first.scroll_into_view_if_needed()
     hb = b.locator('.hand .hcard:has(img[alt="Grizzly Bears"])').first.bounding_box()
     bb = b.locator('#app .board').first.bounding_box()
     x0, y0 = hb['x'] + hb['width'] / 2, hb['y'] + hb['height'] / 2
@@ -602,20 +616,32 @@ with sync_playwright() as pw:
     b.mouse.up()
     finish_cast(n0 + 2, 'arrastrar: el oso se lanza')
     assert b.locator('.drag-ghost').count() == 0
-    # Un toque sigue abriendo el menú (tras un instante)
+    # Un toque solo enseña la carta en grande; el menú sale con pulsación larga o clic derecho
     fetch(b, [('Forest', 'A la mano')])
     close_sheets(b)
     b.locator('.hand .hcard:has(img[alt="Forest"])').first.click()
+    b.wait_for_selector('#sheet .zoom .zoom-img', timeout=3000)
+    assert b.locator('#sheet .card-detail').count() == 0, 'un toque no abre las acciones'
+    assert 'Clic derecho' in b.inner_text('#sheet .zoom') or 'Mantén pulsada' in b.inner_text('#sheet .zoom')
+    close_sheets(b)
+    b.locator('.hand .hcard:has(img[alt="Forest"])').first.click(button='right')
     b.wait_for_selector('#sheet .card-detail', timeout=3000)
     close_sheets(b)
-    # Sacrificar uno de los osos: se quema en los dos móviles... en el de Luis se ve su campo
-    burn0 = b.evaluate('window.__anim.burn')
+    # En el campo igual: un toque en una carta en inglés la amplía con su traducción
+    b.locator('.board .cd:has(img[alt="Smuggler\'s Copter"])').first.click()
+    b.wait_for_selector('#sheet .zoom .zoom-tr', timeout=3000)
+    until(lambda: '[ES]' in b.inner_text('#sheet .zoom-tr'), 6, 'traducción automática del vehículo')
+    assert 'automática' in b.inner_text('#sheet .zoom-tr'), b.inner_text('#sheet .zoom-tr')
+    shot(b, 'sim-11e-zoom-traduccion')
+    close_sheets(b)
+    # Sacrificar uno de los osos: cuenta atrás y fundido en el móvil de Luis
+    burn0 = b.evaluate('window.__anim.fade')
     oso = [c for c in cards(a, 'Grizzly Bears', z='battlefield') if not c['att']][-1]['iid']
     b.evaluate(f"() => {{ const S = window.__mesa.S; S.sheets.push({{ type: 'gcard', iid: '{oso}' }}); window.__mesa.render(); }}")
     sheet_btn(b, 'Sacrificar')
     dialog(b, True)
     until(lambda: a.evaluate(f"window.__mesa.S.room.game.cards['{oso}'].z") == 'graveyard', 5, 'el oso sacrificado al cementerio')
-    until(lambda: b.evaluate('window.__anim.burn') > burn0, 4, 'Luis ve quemarse el oso')
+    until(lambda: b.evaluate('window.__anim.fade') > burn0, 4, 'Luis ve desvanecerse el oso')
     assert 'Luis sacrifica Grizzly Bears' in logs(a)
 
     step('Estadísticas: durante la partida desde el menú y, al rendirse Luis, se abren solas en los dos móviles')

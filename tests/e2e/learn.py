@@ -42,7 +42,7 @@ with sync_playwright() as pw:
     browser = pw.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox'])
     ctx = browser.new_context(viewport={'width': 360, 'height': 760}, device_scale_factor=2, is_mobile=True, has_touch=True, locale='es-ES')
     ctx.add_init_script(f"localStorage.setItem('mtgprox.settings', JSON.stringify({json.dumps({'name': 'Ana'})}))")
-    ctx.route(lambda u: '.scryfall.' in u or 'fonts.g' in u, handle)
+    ctx.route(lambda u: '.scryfall.' in u or 'mymemory' in u or 'fonts.g' in u, handle)
     mock_youtube(ctx)
     p = ctx.new_page()
     p.on('pageerror', lambda e: errors.append(f'PAGEERROR {e}'))
@@ -93,7 +93,7 @@ with sync_playwright() as pw:
     card = p.locator('.hand .hcard img[alt="Serra Angel"], .hand .hcard img[alt="Grizzly Bears"]')
     # (si no, una tierra básica: la primera carta de la mano podría ser un instantáneo)
     land = p.locator(', '.join(f'.hand .hcard:has(img[alt="{n}"])' for n in ('Plains', 'Island', 'Swamp', 'Mountain', 'Forest', 'Llanura', 'Isla', 'Pantano', 'Montaña', 'Bosque')))
-    (card if card.count() else land if land.count() else p.locator('.hand .hcard')).first.click()
+    (card if card.count() else land if land.count() else p.locator('.hand .hcard')).first.click(button='right')
     p.wait_for_selector('#sheet .learn-box')
     box = p.inner_text('#sheet .learn-box')
     assert 'Para aprender' in box, box
@@ -106,7 +106,7 @@ with sync_playwright() as pw:
     time.sleep(0.2)
 
     # Jugar una tierra: ya no brillan las tierras y el consejo cambia
-    p.locator('.hand .hcard.can').first.click()
+    p.locator('.hand .hcard.can').first.click(button='right')
     sheet_btn(p, 'Jugar tierra')
     time.sleep(0.4)
     g = p.inner_text('.guide')

@@ -4,8 +4,8 @@
 //    campo; al cementerio...). La de un rival sale de su recuadro de jugador (su mano no se ve).
 //  · combate: cada atacante (y cada bloqueador) va hasta su objetivo y da un golpe por cada punto de daño; en
 //    cada golpe baja su fuerza y la resistencia del objetivo (o las vidas del jugador). Después, lo que muere.
-//  · del campo al cementerio: la carta se quema y se desvanece (si es una criatura que muere por daño, antes
-//    baja su resistencia a 0) y el cementerio se ilumina. Del campo al exilio: un portal se la lleva.
+//  · del campo al cementerio: si es una criatura, su resistencia baja hasta 0 y se desvanece; si no, solo se
+//    desvanece. Del campo al exilio: un portal se la lleva.
 //  · una carta se gira o se endereza: el giro entero, levantándose un poco.
 //  · daño a una criatura que sobrevive: su F/R baja poco a poco y la carta tiembla.
 //  · vidas: el número baja (rojo) o sube (verde) poco a poco, con «−3» o «+2» flotando.
@@ -125,9 +125,8 @@ function moveAnim(iid, o, c, R = rects, afterCombat = false) {
   }
   const proto = R[iid]?.node || to;
   if (!proto || !dest) return;
-  // La cuenta atrás de la resistencia solo si muere por daño (no al sacrificarla o mandarla a mano al cementerio)
-  const byDamage = (S.room?.view?.died || []).includes(iid);
-  if (o.z === 'battlefield' && (!c || c.z === 'graveyard')) return burnAnim(from, proto, c ? dest : null, o, !afterCombat && o.cre && byDamage);
+  // Al cementerio: la resistencia baja a 0 (si es criatura; tras el combate ya se ha visto bajar) y se desvanece
+  if (o.z === 'battlefield' && (!c || c.z === 'graveyard')) return deathAnim(from, proto, c ? dest : null, o, !afterCombat);
   if (o.z === 'battlefield' && c.z === 'exile') return portalAnim(from, proto);
   fly(iid, from, proto, dest.getBoundingClientRect(), !!to);
 }
@@ -176,10 +175,11 @@ function fly(iid, from, proto, to, hideTarget) {
   a.oncancel = end;
 }
 
-// Del campo al cementerio: si es una criatura que muere, su resistencia baja hasta 0 mientras tiembla; luego se
-// quema (de arriba abajo, con la línea de brasas) y el cementerio se ilumina. Si era una ficha, solo se quema.
-async function burnAnim(from, proto, dest, o, countdown) {
-  const box = cloneBox(from, proto, `burn ${o.cre ? 'dying' : ''}`);
+// Del campo al cementerio: si es una criatura, su resistencia baja hasta 0 mientras tiembla (salvo que ya se
+// haya visto bajar en el combate) y después se desvanece camino del cementerio. Si no es una criatura, solo se
+// desvanece. (Si era una ficha, se desvanece donde está.)
+async function deathAnim(from, proto, dest, o, countdown) {
+  const box = cloneBox(from, proto, `fade ${o.cre ? 'dying' : ''}`);
   try {
     if (countdown && o.cre) {
       const t0 = Math.max(0, (o.t ?? 1) - (o.dmg || 0));
@@ -198,29 +198,21 @@ async function burnAnim(from, proto, dest, o, countdown) {
       }
       await shake.finished;
     }
-    // Una pequeña explosión roja y después las brasas: unas chispas que suben
-    const boom = document.createElement('div');
-    boom.className = 'boom';
-    Object.assign(boom.style, { left: `${from.left + from.width / 2}px`, top: `${from.top + from.height / 2}px` });
-    document.body.appendChild(boom);
-    boom.animate([{ transform: 'translate(-50%,-50%) scale(.2)', opacity: 1 }, { transform: 'translate(-50%,-50%) scale(1.6)', opacity: 0 }], { duration: 450, easing: 'ease-out' }).onfinish = () => boom.remove();
-    const ember = document.createElement('i');
-    ember.className = 'ember';
-    box.appendChild(ember);
-    for (let k = 0; k < 7; k++) {
-      const sp = document.createElement('i');
-      sp.className = 'spark';
-      sp.style.left = `${8 + Math.random() * 84}%`;
-      sp.style.animationDelay = `${Math.random() * 600}ms`;
-      box.appendChild(sp);
-    }
-    box.classList.add('burning');
-    await wait(1050);
-    if (dest) {
-      const z = dest.isConnected ? dest : null;
-      z?.classList.add('gy-glow');
-      setTimeout(() => z?.classList.remove('gy-glow'), 900);
-    }
+    // Se apaga...
+    await box.animate([{ filter: 'none', opacity: 1 }, { filter: 'grayscale(1) brightness(.55)', opacity: 0.95 }], { duration: 380, fill: 'forwards' }).finished;
+    // ...y se desvanece camino del cementerio (o donde está, si era una ficha)
+    const to = dest?.isConnected ? dest.getBoundingClientRect() : null;
+    const { dx, dy, s } = to ? delta(from, to) : { dx: 0, dy: 0, s: 1 };
+    await box.animate(
+      to
+        ? [
+            { transform: 'translate(0,0) scale(1)', opacity: 0.95, filter: 'grayscale(1) brightness(.55)' },
+            { transform: `translate(${dx / 2}px, ${dy / 2 - 40}px) scale(${(1 + s) / 2})`, opacity: 0.6, filter: 'grayscale(1) brightness(.55)', offset: 0.5 },
+            { transform: `translate(${dx}px, ${dy}px) scale(${s * 0.8})`, opacity: 0, filter: 'grayscale(1) brightness(.55)' },
+          ]
+        : [{ transform: 'scale(1)', opacity: 0.95, filter: 'grayscale(1) brightness(.55)' }, { transform: 'scale(.85)', opacity: 0, filter: 'grayscale(1) brightness(.55)' }],
+      { duration: 650, easing: 'cubic-bezier(.4,.1,.4,1)', fill: 'forwards' }
+    ).finished;
   } catch {}
   box.remove();
 }
