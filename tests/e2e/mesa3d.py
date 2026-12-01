@@ -485,6 +485,88 @@ def hover_and_tap(a, b):
     close_sheets(a)
 
 
+def touch_path(p, pts):
+    """Arrastra el dedo de verdad (eventos táctiles) por esos puntos."""
+    cdp = p.context.new_cdp_session(p)
+    cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': pts[0][0], 'y': pts[0][1]}]})
+    for x, y in pts[1:]:
+        cdp.send('Input.dispatchTouchEvent', {'type': 'touchMove', 'touchPoints': [{'x': x, 'y': y}]})
+    cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
+    cdp.detach()
+
+
+def touch_drag(a):
+    """Con el dedo: arrastrar en diagonal una carta de la mano al campo la juega; deslizar de lado mueve la mano."""
+    step('Arrastrar con el dedo en diagonal y deslizar la mano de lado')
+    aid = pid_of(a, 'Ana')
+
+    def land_to_hand():
+        iid = find(a, aid, 'library', 'Mountain') or find(a, aid, 'library', 'Forest')
+        assert iid, 'quedan tierras en la biblioteca'
+        do(a, {'type': 'move', 'iid': iid, 'to': 'hand'})
+        until(lambda: a.locator(f'#app .hand .hcard[data-i="{iid}"]').count() == 1, 4, 'la tierra llega a la mano')
+        time.sleep(0.3)
+        return iid
+
+    for vp, cls in (((780, 360), 'wide'), ((360, 780), 'tall')):
+        a.set_viewport_size({'width': vp[0], 'height': vp[1]})
+        a.wait_for_selector(f'.game.{cls}')
+        iid = land_to_hand()
+        # La carta de más a la derecha, arrastrada hacia el centro del campo (en horizontal, una diagonal muy tumbada).
+        # Eventos de puntero lanzados desde la página, seguidos: con eventos táctiles de verdad, este navegador de pruebas
+        # tarda tanto con la mesa 3D (sin tarjeta gráfica) que el gesto se convierte en una pulsación larga
+        # En vertical (la mano no cabe) empieza de lado, como si desplazara la mano, y luego sube: al salir de la mano
+        # por arriba pasa a arrastrar la carta
+        a.evaluate("""([iid, sideFirst]) => {
+          const h = document.querySelector('#app .hand');
+          h.scrollLeft = h.scrollWidth;
+          const el = h.querySelector(`.hcard[data-i="${iid}"]`);
+          el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+          const r = el.getBoundingClientRect();
+          const z = document.querySelector('#app .game .half.mine').getBoundingClientRect();
+          const x0 = r.left + r.width / 2, y0 = r.top + r.height / 2, x1 = z.left + z.width / 2, y1 = z.top + z.height / 2;
+          const at = (t, x, y) => el.dispatchEvent(new PointerEvent(t, { bubbles: true, cancelable: true, composed: true, pointerId: 78, pointerType: 'touch', isPrimary: true, button: 0, buttons: t === 'pointerup' ? 0 : 1, clientX: x, clientY: y }));
+          const ev = (t, k) => at(t, x0 + ((x1 - x0) * k) / 12, y0 + ((y1 - y0) * k) / 12);
+          ev('pointerdown', 0);
+          if (sideFirst) for (let k = 1; k <= 3; k++) at('pointermove', x0 - 15 * k, y0);
+          for (let k = 1; k <= 12; k++) ev('pointermove', k);
+          window.__ghostSeen = !!document.querySelector('.drag-ghost.ok');
+          ev('pointerup', 12);
+        }""", [iid, cls == 'tall'])
+        assert a.evaluate('window.__ghostSeen'), f'{vp}: la carta se arrastra y el campo la acepta'
+        until(lambda: G(a)['cards'][iid]['z'] == 'battlefield', 5, f'{vp}: la tierra arrastrada en diagonal llega al campo')
+        until(lambda: a.locator('.drag-ghost').count() == 0, 3, 'el fantasma se va')
+        close_sheets(a)
+
+    # Deslizar de lado sobre una carta (a 360 px la mano no cabe): se mueve la mano y no se selecciona ni se lanza
+    for _ in range(3):
+        land_to_hand()
+    a.evaluate("() => { document.querySelector('#app .hand').scrollLeft = 0; }")
+    time.sleep(0.3)
+    room = a.evaluate("() => { const h = document.querySelector('#app .hand'); return h.scrollWidth - h.clientWidth; }")
+    assert room > 40, f'la mano no cabe a 360 px ({room})'
+    n0 = len(G(a)['zones'][aid]['hand'])
+    # Con eventos de puntero lanzados desde la página, seguidos: el navegador de pruebas es tan lento con la mesa 3D
+    # (sin tarjeta gráfica) que entre tocar y mover pasan más de 320 ms, y eso ya es «mantener pulsada y mover»
+    a.evaluate("""() => {
+      const h = document.querySelector('#app .hand');
+      h.scrollLeft = 0;
+      const el = h.querySelectorAll('.hcard')[2];
+      const r = el.getBoundingClientRect();
+      const x = r.left + r.width / 2, y = r.top + r.height / 2;
+      const ev = (t, dx, dy) => el.dispatchEvent(new PointerEvent(t, { bubbles: true, cancelable: true, composed: true, pointerId: 77, pointerType: 'touch', isPrimary: true, button: 0, buttons: t === 'pointerup' ? 0 : 1, clientX: x + dx, clientY: y + dy }));
+      ev('pointerdown', 0, 0);
+      for (let k = 1; k <= 8; k++) ev('pointermove', -12 * k, k % 2);
+      ev('pointerup', -96, 0);
+    }""")
+    time.sleep(0.6)
+    moved = a.evaluate("document.querySelector('#app .hand').scrollLeft")
+    assert moved > 20, f'la mano se desplaza ({moved})'
+    assert a.locator('.hand .hslot.sel').count() == 0, 'deslizar no selecciona la carta'
+    assert a.locator('.drag-ghost').count() == 0 and len(G(a)['zones'][aid]['hand']) == n0, 'deslizar no lanza nada'
+    shot(a, 'drag-dedo')
+
+
 if __name__ == '__main__':
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--disable-features=WebRtcHideLocalIpsWithMdns', '--no-sandbox'])
@@ -497,6 +579,7 @@ if __name__ == '__main__':
             table_game(n, ps)
             if n == 2:
                 hover_and_tap(ps[0], ps[1])
+                touch_drag(ps[0])
             leave(ps[0], ps[1:n])
         browser.close()
 

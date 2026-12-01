@@ -82,8 +82,13 @@ window.addEventListener(
   (e) => {
     const el = handCard(e.target);
     if (!el || e.button !== 0) return;
+    const hand = el.closest('.hand');
     press = { iid: el.dataset.i, el, x: e.clientX, y: e.clientY, t0: Date.now(), id: e.pointerId, mouse: e.pointerType === 'mouse', drag: false, long: false };
-    if (!press.mouse) press.lt = setTimeout(() => press && !press.drag && (press.long = true), 450);
+    // ¿Se puede desplazar la mano de lado? Si cabe entera, la carta se arrastra en cualquier dirección
+    press.hand = hand;
+    press.sl = hand?.scrollLeft || 0;
+    press.scrolls = !!hand && hand.scrollWidth > hand.clientWidth + 2;
+    if (!press.mouse) press.lt = setTimeout(() => press && !press.drag && !press.scroll && (press.long = true), 450);
   },
   true
 );
@@ -94,15 +99,46 @@ window.addEventListener(
     if (!press || e.pointerId !== press.id || press.long) return;
     const dx = e.clientX - press.x;
     const dy = e.clientY - press.y;
+    // Con el dedo de lado sobre una carta, la mano la desplaza la app (el navegador no: ver el touchmove de abajo)
+    if (press.scroll) {
+      // Si el dedo acaba saliendo de la mano por arriba, era arrastrar la carta (una diagonal muy tumbada)
+      if (e.clientY >= press.hand.getBoundingClientRect().top - 4) {
+        press.hand.scrollLeft = press.sl - dx;
+        return;
+      }
+      press.scroll = false;
+      press.hand.style.scrollSnapType = '';
+      startDrag(e);
+      moveGhost(e.clientX, e.clientY);
+      return;
+    }
     if (!press.drag) {
       const held = Date.now() - press.t0 >= HOLD_MS;
-      const up = dy < -14 && Math.abs(dy) > Math.abs(dx) * 1.2;
       const far = Math.hypot(dx, dy) > 10;
-      if (!(up || (far && (held || press.mouse)))) return;
+      if (!far) return;
+      // Hacia arriba, aunque sea en diagonal, arrastra la carta; de lado, desplaza la mano (si no cabe entera)
+      const up = dy < 0 && Math.abs(dy) > Math.abs(dx) * 0.4;
+      if (!(up || held || press.mouse || !press.scrolls)) {
+        press.scroll = true;
+        clearTimeout(press.lt);
+        press.hand.style.scrollSnapType = 'none'; // si no, el imán de la mano la devolvería a su sitio
+        press.hand.scrollLeft = press.sl - dx;
+        return;
+      }
       startDrag(e);
     }
     moveGhost(e.clientX, e.clientY);
     e.preventDefault();
+  },
+  { capture: true, passive: false }
+);
+// Con el dedo sobre una carta de la mano el navegador no desplaza nada (ni la mano ni la página): si lo hiciera en
+// cuanto el dedo se mueve un poco de lado, cancelaría el gesto (pointercancel) antes de saber si es arrastrar la
+// carta. Por eso las cartas llevan touch-action: none y aquí se cancela el touchmove; la mano la mueve la app
+window.addEventListener(
+  'touchmove',
+  (e) => {
+    if (press && !press.mouse && e.cancelable) e.preventDefault();
   },
   { capture: true, passive: false }
 );
@@ -148,6 +184,11 @@ function endPress(e, cancelled) {
   const p = press;
   press = null;
   clearTimeout(p.lt);
+  if (p.scroll) {
+    p.hand.style.scrollSnapType = '';
+    swallow = Date.now() + 400; // el clic que llega al soltar no selecciona la carta
+    return;
+  }
   if (!p.drag) {
     // Pulsación larga sin arrastrar: el menú ya lo abre el manejador general; el clic que sigue se ignora
     if (p.long) swallow = Date.now() + 400;

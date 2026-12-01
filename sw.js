@@ -1,6 +1,6 @@
 // Service worker: la app funciona sin conexión una vez abierta; las imágenes de cartas y los tapetes se guardan al verlos.
 // YouTube (la música) no se guarda nunca: sin conexión, la partida sigue sin música.
-const VERSION = 'mesa-proxy-v58';
+const VERSION = 'mesa-proxy-v59';
 const SHELL = [
   './', './index.html', './css/app.css', './manifest.webmanifest', './lib/peerjs.min.js',
   './js/main.js', './js/util.js', './js/cardinfo.js', './js/parser.js', './js/formats.js', './js/scryfall.js',

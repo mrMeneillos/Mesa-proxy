@@ -876,7 +876,7 @@ input[type='range'] { width: 100%; min-height: 44px; accent-color: var(--brass);
 
 /* ---------- gestos de la mano (js/ui/handgest.js) ---------- */
 /* El dedo desplaza la mano de lado; hacia arriba, arrastra la carta al campo */
-.hand .hcard { touch-action: pan-x; -webkit-user-drag: none; user-select: none; -webkit-touch-callout: none; }
+.hand .hcard { touch-action: none; -webkit-user-drag: none; user-select: none; -webkit-touch-callout: none; }
 .hand .hcard img { -webkit-user-drag: none; }
 .hcard.dragging { opacity: 0.35; }
 body.hand-drag { user-select: none; cursor: grabbing; }
