@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseCost, planPayment, manaSources, manaOptions, emptyPool, costText, commanderIdentity } from '../js/mana.js';
 import { activatedAbilities } from '../js/effects.js';
-import { createGame, apply, phaseIndex } from '../js/engine.js';
+import { createGame, apply, phaseIndex, manaBack } from '../js/engine.js';
 
 const C = (id, name, type_line, oracle_text, mana_cost = '', extra = {}) => ({ id, name, type_line, oracle_text, mana_cost, kw: [], ...extra });
 const D = {
@@ -215,4 +215,23 @@ test('motor: Command Tower da a elegir los colores del comandante; Path of Ances
   assert.equal(A.pool.R, 1);
   assert.ok(!st.pendingFx, 'no adivina al momento');
   assert.ok(st.log.some((e) => /Path of Ancestry: si ese maná se gasta/.test(e.m)));
+});
+
+test('motor: recuperar el maná de una tierra girada (unmana) solo si sigue en la reserva', () => {
+  const st = setup();
+  const P = st.players[0];
+  const taiga = give(st, 'a', 'taiga', 'battlefield');
+  ok(apply(st, 'a', { type: 'activate', iid: taiga, idx: 0, opt: 1 }, ctx));
+  assert.equal(P.pool.G, 1);
+  assert.deepEqual(manaBack(st, st.cards[taiga]), ['G']);
+  ok(apply(st, 'a', { type: 'unmana', iid: taiga }, ctx));
+  assert.equal(P.pool.G, 0);
+  assert.equal(st.cards[taiga].tapped, false);
+  assert.match(st.log.at(-1).m, /quita \{G\} de su reserva/);
+  // Si el maná ya se ha gastado, no se puede recuperar
+  ok(apply(st, 'a', { type: 'activate', iid: taiga, idx: 0, opt: 0 }, ctx));
+  P.pool.R = 0;
+  assert.equal(manaBack(st, st.cards[taiga]), null);
+  assert.equal(apply(st, 'a', { type: 'unmana', iid: taiga }, ctx).ok, false);
+  assert.equal(st.cards[taiga].tapped, true);
 });

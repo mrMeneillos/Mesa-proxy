@@ -884,16 +884,19 @@ body.hand-drag { user-select: none; cursor: grabbing; }
 .skull { position: fixed; z-index: 49; pointer-events: none; font-size: 54px; color: #4dff7a; text-shadow: 0 0 12px #1aff5a, 0 -10px 18px rgba(120, 255, 150, 0.6), 0 -22px 26px rgba(160, 255, 180, 0.35); }
 
 /* ---------- carta en grande (un toque) ---------- */
-.zoom { display: grid; gap: 10px; justify-items: center; }
-.zoom-img { width: min(88vw, 400px); aspect-ratio: 488 / 680; height: auto; border-radius: 4.5%; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.6); object-fit: cover; }
-.zoom-img.back { background: url('../icons/icon-512.png') center / 60% no-repeat, linear-gradient(160deg, #0b2a6b, #050d24); }
-.zoom-img.txt { position: relative; }
-.zoom-img.txt > * { width: 100%; height: 100%; }
-.zoom-tr { width: min(92vw, 440px); padding: 10px 12px; border-radius: 12px; background: var(--panel2); border: 1px solid var(--line); }
-.zoom-tr p { margin: 0; }
+.zoomv { position: fixed; inset: 0; z-index: 200; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 12px; padding: max(16px, env(safe-area-inset-top)) 12px max(16px, env(safe-area-inset-bottom)); overflow-y: auto; background: rgba(2, 6, 16, 0.86); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); animation: zv-in 0.16s ease-out; }
+@keyframes zv-in { from { opacity: 0; } }
+.zv-card { flex: none; width: min(92vw, 420px, calc((100dvh - 150px) * 488 / 680)); aspect-ratio: 488 / 680; height: auto; border-radius: 4.5%; box-shadow: 0 12px 36px rgba(0, 0, 0, 0.7); object-fit: cover; }
+.zv-card.back { background: url('../icons/icon-512.png') center / 60% no-repeat, linear-gradient(160deg, #0b2a6b, #050d24); }
+.zv-card.txt { position: relative; }
+.zv-card.txt > * { width: 100%; height: 100%; }
+.zv-btn { flex: none; min-height: 44px; }
+.zv-hint { margin: 0; color: var(--muted); font-size: 13px; }
+.zv-tr { flex: none; width: min(92vw, 440px); margin: 0; padding: 10px 12px; border-radius: 12px; background: var(--panel2); border: 1px solid var(--line); }
+.zv-tr.hint { text-align: center; }
+.zv-tr p { margin: 0; }
 .zt-h { font-size: 12px; color: #9fd0ff; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; }
 .zt-h small { text-transform: none; color: var(--muted); font-weight: 400; }
 .zt-n { margin-top: 4px !important; }
 .zt-n small { color: var(--muted); }
 .zt-t { margin-top: 6px !important; line-height: 1.4; }
-.zoom-hint { text-align: center; }

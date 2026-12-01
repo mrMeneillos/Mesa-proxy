@@ -88,13 +88,25 @@ with sync_playwright() as pw:
     assert player(a, 'Luis')['life'] == 20
     assert 'Ana deshace' in logs(a), logs(a)[-300:]
     check_views(a, both)
-    # Un toque en la carta de la mano: se ve en grande con su texto oficial en castellano
+    # En el móvil, un toque en la carta de la mano la enseña en grande, sola; el botón de debajo la traduce
     close_sheets(a)
-    a.locator('.hand .hcard:has(img[alt="Lightning Bolt"])').first.click()
-    a.wait_for_selector('#sheet .zoom .zoom-img', timeout=3000)
-    until(lambda: 'Rayo' in a.inner_text('#sheet .zoom'), 6, 'texto oficial del Rayo')
-    assert 'texto oficial' in a.inner_text('#sheet .zoom-tr') and '3 puntos de daño' in a.inner_text('#sheet .zoom-tr'), a.inner_text('#sheet .zoom-tr')
+    a.locator('.hand .hcard:has(img[alt="Lightning Bolt"])').first.tap()
+    a.wait_for_selector('.zoomv .zv-card', timeout=3000)
+    assert not sheet_open(a), 'un toque no abre las acciones'
+    shot(a, 'sim-00-zoom')
+    a.locator('.zoomv [data-z=tr]').click()
+    until(lambda: 'Rayo' in a.inner_text('.zoomv'), 6, 'texto oficial del Rayo')
+    assert 'texto oficial' in a.inner_text('.zoomv .zv-tr') and '3 puntos de daño' in a.inner_text('.zoomv .zv-tr'), a.inner_text('.zoomv .zv-tr')
     shot(a, 'sim-00-zoom-rayo')
+    # Tocar la carta no la cierra; tocar fuera, sí
+    a.locator('.zoomv .zv-card').click()
+    assert a.locator('.zoomv').count() == 1
+    a.mouse.click(10, 10)
+    until(lambda: a.locator('.zoomv').count() == 0, 3, 'el zoom se cierra al tocar fuera')
+    # Con el ratón (ordenador), el clic abre las acciones como antes
+    a.locator('.hand .hcard:has(img[alt="Lightning Bolt"])').first.click()
+    a.wait_for_selector('#sheet.open .card-detail', timeout=3000)
+    assert a.locator('.zoomv').count() == 0
     close_sheets(a)
 
     step('Luis deshace su «pasar» y lo vuelve a hacer; Ana ya no puede deshacer su rayo')
@@ -340,6 +352,14 @@ with sync_playwright() as pw:
     until(lambda: a.evaluate("window.__mesa.S.room.game.players.find((p) => p.name === 'Ana').pool.R") == 1, 5, 'Command Tower añade {R}')
     assert not sheet_open(a), 'no pregunta el color: Krenko solo es rojo'
     shot(a, 'sim-06-mando-brilla')
+    # Tocar la tierra girada pregunta si recuperar el maná: se endereza y el {R} sale de la reserva
+    a.locator('.board .cd:has(img[alt="Command Tower"])').first.tap()
+    assert '¿Recuperar el maná?' in dialog_text(a) and '{R}' in a.inner_text('#dialog'), a.inner_text('#dialog')
+    shot(a, 'sim-06b-recuperar-mana')
+    dialog(a, True)
+    until(lambda: a.evaluate("window.__mesa.S.room.game.players.find((p) => p.name === 'Ana').pool.R") == 0, 5, 'el {R} sale de la reserva')
+    assert not cards(a, 'Command Tower', z='battlefield')[0]['tapped']
+    assert 'quita {R} de su reserva' in logs(a)
 
     step('Luis (invitado): la tierra de dolor cuenta para pagar y resta la vida; las tierras iguales se juntan')
     end_turn(a, a)
@@ -616,24 +636,25 @@ with sync_playwright() as pw:
     b.mouse.up()
     finish_cast(n0 + 2, 'arrastrar: el oso se lanza')
     assert b.locator('.drag-ghost').count() == 0
-    # Un toque solo enseña la carta en grande; el menú sale con pulsación larga o clic derecho
+    # En el móvil un toque solo enseña la carta; el menú sale con clic derecho (o pulsación larga)
     fetch(b, [('Forest', 'A la mano')])
     close_sheets(b)
-    b.locator('.hand .hcard:has(img[alt="Forest"])').first.click()
-    b.wait_for_selector('#sheet .zoom .zoom-img', timeout=3000)
-    assert b.locator('#sheet .card-detail').count() == 0, 'un toque no abre las acciones'
-    assert 'Clic derecho' in b.inner_text('#sheet .zoom') or 'Mantén pulsada' in b.inner_text('#sheet .zoom')
-    close_sheets(b)
+    b.locator('.hand .hcard:has(img[alt="Forest"])').first.tap()
+    b.wait_for_selector('.zoomv .zv-card', timeout=3000)
+    assert not sheet_open(b), 'un toque no abre las acciones'
+    b.mouse.click(10, 10)
+    until(lambda: b.locator('.zoomv').count() == 0, 3, 'se cierra al tocar fuera')
     b.locator('.hand .hcard:has(img[alt="Forest"])').first.click(button='right')
     b.wait_for_selector('#sheet .card-detail', timeout=3000)
     close_sheets(b)
-    # En el campo igual: un toque en una carta en inglés la amplía con su traducción
-    b.locator('.board .cd:has(img[alt="Smuggler\'s Copter"])').first.click()
-    b.wait_for_selector('#sheet .zoom .zoom-tr', timeout=3000)
-    until(lambda: '[ES]' in b.inner_text('#sheet .zoom-tr'), 6, 'traducción automática del vehículo')
-    assert 'automática' in b.inner_text('#sheet .zoom-tr'), b.inner_text('#sheet .zoom-tr')
+    # En el campo igual: un toque en una carta en inglés la amplía y el botón la traduce
+    b.locator('.board .cd:has(img[alt="Smuggler\'s Copter"])').first.tap()
+    b.locator('.zoomv [data-z=tr]').click()
+    until(lambda: '[ES]' in b.inner_text('.zoomv'), 6, 'traducción automática del vehículo')
+    assert 'automática' in b.inner_text('.zoomv .zv-tr'), b.inner_text('.zoomv .zv-tr')
     shot(b, 'sim-11e-zoom-traduccion')
-    close_sheets(b)
+    b.mouse.click(10, 10)
+    until(lambda: b.locator('.zoomv').count() == 0, 3, 'se cierra al tocar fuera')
     # Sacrificar uno de los osos: cuenta atrás y fundido en el móvil de Luis
     burn0 = b.evaluate('window.__anim.fade')
     oso = [c for c in cards(a, 'Grizzly Bears', z='battlefield') if not c['att']][-1]['iid']

@@ -154,6 +154,9 @@ export const confirmDlg = (title, text, ok = 'Sí', danger = false) => ask({ tit
 
 // ---------- eventos ----------
 let suppressClick = false;
+// Con qué se tocó lo último: 'mouse' (ordenador) o 'touch'/'pen' (móvil): un clic y un toque hacen cosas distintas
+let lastPtr = 'touch';
+export const lastPointer = () => lastPtr;
 let lp = null;
 
 export function initEvents() {
@@ -191,7 +194,6 @@ export function initEvents() {
     }
   });
   // Pulsación larga (data-lp): abre el menú completo de una carta. Con ratón, también el clic derecho.
-  let lastPtr = 'touch';
   document.addEventListener('pointerdown', (e) => {
     lastPtr = e.pointerType;
     if (e.button !== 0) return;

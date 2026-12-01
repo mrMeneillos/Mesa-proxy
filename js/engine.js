@@ -199,6 +199,7 @@ function resetPerm(c) {
   delete c.gain;
   delete c.dtouch;
   delete c.etbT;
+  delete c.manaGot;
   delete c.attTo;
   delete c.blkOf;
   delete c.blocked;
@@ -1029,9 +1030,22 @@ function specMatch(st, sp, ev, L) {
 }
 
 // Gira un permanente que estaba sin girar: dispara «whenever ~ becomes tapped» (City of Brass)
+// El paso en que se añadió un maná: al cambiar de paso la reserva se vacía y ya no se puede recuperar
+const manaStamp = (st) => `${st.turn?.n ?? 0}.${st.turn?.phase ?? 0}`;
+// ¿Se puede deshacer el giro para maná de esta carta? (sigue girada, en el mismo paso y su maná sin gastar)
+export function manaBack(st, c) {
+  const g = c?.manaGot;
+  if (!g || !c.tapped || c.z !== 'battlefield' || g.at !== manaStamp(st)) return null;
+  const P = player(st, c.ctrl);
+  const need = {};
+  for (const m of g.m) need[m] = (need[m] || 0) + 1;
+  return P && Object.entries(need).every(([m, n]) => (P.pool?.[m] || 0) >= n) ? g.m : null;
+}
+
 function tapCard(st, c, ctx) {
   if (c.tapped) return;
   c.tapped = true;
+  delete c.manaGot;
   raise(st, { type: 'tapped', card: c }, ctx);
 }
 
@@ -1755,7 +1769,11 @@ const ACTIONS = {
     const costTxt = paid.length ? ` (${paid.join(', ')})` : '';
     if (ab.mana) {
       // Habilidad de maná: no usa la pila; el maná va a la reserva
+      const before = { ...(P.pool || emptyPool()) };
       const got = manaOn(st) ? addMana(st, P, ab.fx.find((x) => x.t === 'mana').mana, a.opt, ctx) : '';
+      // Se recuerda qué maná dio (y en qué paso) por si el jugador se arrepiente y lo recupera («unmana»)
+      const bundle = Object.keys(P.pool).flatMap((m) => Array(Math.max(0, P.pool[m] - (before[m] || 0))).fill(m));
+      if (bundle.length && ab.cost.tap && !ab.cost.sacSelf) c.manaGot = { m: bundle, at: manaStamp(st) };
       log(st, `${P.name} activa ${nm}${costTxt}: ${got ? `añade ${got}` : ab.fx.filter((x) => x.t === 'mana').map((x) => describe(x)).join(', ')}.`, { by: P.id });
       // «Cuando ese maná se gaste en…» (Path of Ancestry): depende de en qué se gaste, se recuerda y se hace a mano
       const later = ab.side && ab.rest.find((r) => /when(?:ever)? that mana is spent/i.test(r));
@@ -2032,10 +2050,26 @@ const ACTIONS = {
     }
     for (const c of cs) {
       if (val) tapCard(st, c, ctx);
-      else c.tapped = false;
+      else {
+        c.tapped = false;
+        delete c.manaGot;
+      }
     }
     const foreign = cs.filter((c) => c.ctrl !== P.id);
     if (foreign.length) log(st, `${P.name} ${val ? 'gira' : 'endereza'} ${foreign.map((c) => nameFor(st, c, ctx)).join(', ')}.`, { by: P.id });
+  },
+
+  // Recuperar el maná: endereza una carta girada para maná y quita de la reserva lo que añadió
+  unmana(st, P, a, ctx) {
+    const [c, e] = cardFor(st, P, a.iid);
+    if (!c) return err(e);
+    if (c.ctrl !== P.id) return err('Solo puedes recuperar el maná de tus cartas');
+    const m = manaBack(st, c);
+    if (!m) return err('Su maná ya no está en tu reserva (se ha gastado o ha cambiado el paso)');
+    for (const x of m) P.pool[x]--;
+    c.tapped = false;
+    delete c.manaGot;
+    log(st, `${P.name} endereza ${nameFor(st, c, ctx)} y quita ${m.map((x) => `{${x}}`).join('')} de su reserva.`, { by: P.id });
   },
 
   // Atacar (o retirar del ataque). a.to: {p: jugador} | {c: planeswalker o batalla}

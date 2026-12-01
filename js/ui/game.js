@@ -1,10 +1,10 @@
 // Pantalla de partida: mesa, mano, pila, prioridad, jugadores y menús de carta
 import { esc } from '../util.js';
 import * as store from '../store.js';
-import { PHASES, ZONE_NAMES, phaseIndex } from '../engine.js';
+import { PHASES, ZONE_NAMES, phaseIndex, manaBack } from '../engine.js';
 import { cardById, searchTokens, tokenFor, spanishFor } from '../scryfall.js';
 import { imgOf, nameOf, face, boardRow, ptOf, isLand, isCreature, hasKw, abilityLines, typeOf, creatureNow, typeNow, crewOf, PT_COUNTER } from '../cardinfo.js';
-import { S, SCREENS, SHEETS, A, go, render, renderSheet, toast, openSheet, closeSheet, topSheet, ask, confirmDlg, icon, symText, faceHtml } from './core.js';
+import { S, SCREENS, SHEETS, A, go, render, renderSheet, toast, openSheet, closeSheet, topSheet, ask, confirmDlg, icon, symText, faceHtml, afterRender, lastPointer } from './core.js';
 import { shownOpponent } from '../layout.js';
 import { leaveRoom } from './room.js';
 import { castEffects, activatedAbilities, triggeredAbilities, describe, matchTarget, xHint, kwName, castOptions, selfKeywords } from '../effects.js';
@@ -837,52 +837,93 @@ async function untapGo(c, close = false) {
 // ---------- hoja de carta ----------
 A.cardMenu = (ds) => openSheet('gcard', { iid: ds.i });
 
-// ---------- ver una carta en grande ----------
-// Solo la carta, grande para leerla. Si está en inglés, debajo su texto en castellano (la impresión oficial o, si
-// no la hay, una traducción automática). Las acciones, con una pulsación larga (o clic derecho en el ordenador).
-A.cardZoom = (ds) => openSheet('czoom', { iid: ds.i, face: V()?.cards[ds.i]?.face || 0 });
-SHEETS.czoom = {
-  title(sh) {
-    const c = V()?.cards[sh.iid];
-    const d = c && def(c.def);
-    if (!c || !d || (c.down && c.ctrl !== V().me && c.owner !== V().me)) return 'Carta boca abajo';
-    return nameOf(d, sh.face);
-  },
-  html(sh) {
-    const v = V();
-    const c = v?.cards[sh.iid];
-    if (!c) return '<p class="empty">Esta carta ya no está aquí.</p>';
-    const d = def(c.def);
-    const hidden = !d || (c.down && c.ctrl !== v.me && c.owner !== v.me);
-    const big = hidden ? '<div class="zoom-img back"></div>' : imgOf(d, sh.face, 'normal') ? `<img class="zoom-img" src="${esc(imgOf(d, sh.face, 'normal'))}" alt="${esc(nameOf(d, sh.face))}">` : `<div class="zoom-img txt">${cardFace({ ...c, face: sh.face }, 'normal')}</div>`;
-    const flip = !hidden && d.faces?.length > 1 ? `<button class="btn small" data-a="zoomFlip">Ver la otra cara</button>` : '';
+// ---------- tocar una carta ----------
+// En el ordenador (ratón), el clic abre sus acciones. En el móvil, un toque la enseña en grande, sola, sin marco:
+// tocando fuera se cierra y, si está en inglés, un botón debajo la traduce. Las acciones, manteniéndola pulsada.
+// Una tierra tuya girada pregunta si quieres recuperar el maná que dio (te equivocaste al girarla).
+A.cardZoom = (ds) => {
+  const v = V();
+  const c = v?.cards[ds.i];
+  if (!c) return;
+  if (c.z === 'battlefield' && c.ctrl === v.me && c.tapped && isLand(def(c.def), c.face)) return landBack(ds);
+  if (lastPointer() === 'mouse') return A.cardMenu(ds);
+  showZoom(ds.i);
+};
+
+async function landBack(ds) {
+  const v = V();
+  const cs = (ds.ids || ds.i).split(',').map((i) => v.cards[i]).filter((c) => c?.tapped);
+  const back = cs.find((c) => manaBack(v, c));
+  if (back) {
+    const m = manaBack(v, back).map((x) => `{${x}}`).join('');
+    const yes = await confirmDlg('¿Recuperar el maná?', `${nameOf(def(back.def), back.face)} se endereza y ${m} sale de tu reserva de maná.`, 'Recuperar');
+    if (yes) act({ type: 'unmana', iid: back.iid });
+    return;
+  }
+  // Su maná ya se gastó (o cambió el paso y la reserva se vació): se avisa, pero se puede enderezar igualmente
+  const c = cs.find((x) => !justTapped(x)) || cs[0];
+  if (!c) return;
+  if (justTapped(c)) return untapGo(c);
+  const yes = await confirmDlg('¿Recuperar el maná?', `El maná de ${nameOf(def(c.def), c.face)} ya no está en tu reserva: se ha gastado o se perdió al cambiar de paso. Puedes enderezarla igualmente; se verá en el registro.`, 'Enderezar igualmente', true);
+  if (yes) untapGo(c);
+}
+
+let zoomEl = null;
+export function closeZoom() {
+  zoomEl?.remove();
+  zoomEl = null;
+}
+function showZoom(iid) {
+  closeZoom();
+  const v = V();
+  const c = v.cards[iid];
+  const d = def(c.def);
+  const hidden = !d || (c.down && c.ctrl !== v.me && c.owner !== v.me);
+  const z = { face: c.face || 0, tr: undefined };
+  const el = document.createElement('div');
+  el.className = 'zoomv';
+  el.setAttribute('role', 'dialog');
+  el.setAttribute('aria-label', hidden ? 'Carta boca abajo' : nameOf(d, z.face));
+  const draw = () => {
+    const src = !hidden && imgOf(d, z.face, 'normal');
+    const big = hidden ? '<div class="zv-card back"></div>' : src ? `<img class="zv-card" src="${esc(src)}" alt="${esc(nameOf(d, z.face))}">` : `<div class="zv-card txt">${cardFace({ ...c, face: z.face }, 'normal')}</div>`;
     let tr = '';
     if (!hidden && !d.lang) {
-      // En inglés: su traducción (se busca una vez y se guarda en el móvil)
-      if (sh.tr === undefined) {
-        sh.tr = null;
-        spanishFor(d)
-          .then((r) => (sh.tr = r || false))
-          .catch(() => (sh.tr = false))
-          .finally(() => topSheet() === sh && renderSheet());
-      }
-      const f = sh.tr?.faces?.[Math.min(sh.face, (sh.tr?.faces?.length || 1) - 1)];
+      const f = z.tr?.faces?.[Math.min(z.face, z.tr.faces.length - 1)];
       tr =
-        sh.tr === null
-          ? '<p class="hint zoom-tr">Buscando el texto en castellano…</p>'
-          : f
-            ? `<div class="zoom-tr"><p class="zt-h">En castellano <small>${sh.tr.src === 'oficial' ? '· texto oficial' : '· traducción automática'}</small></p><p class="zt-n"><b>${esc(f.name)}</b> <small>${esc(f.type || '')}</small></p>${f.text ? `<p class="zt-t">${symText(f.text).replace(/\n/g, '<br>')}</p>` : ''}</div>`
-            : '<p class="hint zoom-tr">No se ha podido traducir ahora (sin conexión).</p>';
+        z.tr === undefined
+          ? '<button class="btn zv-btn" data-z="tr">Traducir al castellano</button>'
+          : z.tr === null
+            ? '<p class="zv-tr hint">Traduciendo…</p>'
+            : f
+              ? `<div class="zv-tr"><p class="zt-h">En castellano <small>${z.tr.src === 'oficial' ? '· texto oficial' : '· traducción automática'}</small></p><p class="zt-n"><b>${esc(f.name)}</b> <small>${esc(f.type || '')}</small></p>${f.text ? `<p class="zt-t">${symText(f.text).replace(/\n/g, '<br>')}</p>` : ''}</div>`
+              : '<p class="zv-tr hint">No se ha podido traducir ahora (¿sin conexión?).</p><button class="btn zv-btn" data-z="tr">Reintentar</button>';
     }
-    return `<div class="zoom">${big}${flip}${tr}<p class="hint zoom-hint">${matchMedia('(hover: hover)').matches ? 'Clic derecho en la carta' : 'Mantén pulsada la carta'} para ver lo que puedes hacer con ella.</p></div>`;
-  },
-};
-A.zoomFlip = () => {
-  const sh = topSheet();
-  const d = def(V()?.cards[sh.iid]?.def);
-  sh.face = (sh.face + 1) % (d?.faces?.length || 1);
-  renderSheet();
-};
+    const flip = !hidden && d.faces?.length > 1 ? '<p class="zv-hint">Toca la carta para ver la otra cara</p>' : '';
+    el.innerHTML = `${big}${flip}${tr}`;
+  };
+  el.addEventListener('click', (e) => {
+    if (e.target === el) return closeZoom();
+    if (e.target.closest('.zv-card') && !hidden && d.faces?.length > 1) {
+      z.face = (z.face + 1) % d.faces.length;
+      return draw();
+    }
+    if (e.target.closest('[data-z=tr]')) {
+      z.tr = null;
+      draw();
+      spanishFor(d)
+        .then((r) => (z.tr = r || false))
+        .catch(() => (z.tr = false))
+        .finally(() => zoomEl === el && draw());
+    }
+  });
+  el.addEventListener('contextmenu', (e) => e.preventDefault());
+  draw();
+  document.body.appendChild(el);
+  zoomEl = el;
+}
+document.addEventListener('keydown', (e) => e.key === 'Escape' && closeZoom());
+afterRender.push(() => S.screen !== 'game' && closeZoom());
 
 function sheetCard() {
   const sh = topSheet();
