@@ -93,6 +93,9 @@ with sync_playwright() as pw:
     a.locator('.hand .hcard:has(img[alt="Lightning Bolt"])').first.tap()
     a.wait_for_selector('.zoomv .zv-card', timeout=3000)
     assert not sheet_open(a), 'un toque no abre las acciones'
+    # Se puede pagar: se ilumina la montaña que se giraría y se dice debajo de la carta
+    assert a.locator('#app .board .cd.pay-hi').count() == 1, a.locator('#app .board .cd.pay-hi').count()
+    assert 'Se pagaría con Mountain' in a.inner_text('.zoomv .zv-pay'), a.inner_text('.zoomv')
     shot(a, 'sim-00-zoom')
     a.locator('.zoomv [data-z=tr]').click()
     until(lambda: 'Rayo' in a.inner_text('.zoomv'), 6, 'texto oficial del Rayo')
@@ -103,11 +106,19 @@ with sync_playwright() as pw:
     assert a.locator('.zoomv').count() == 1
     a.mouse.click(10, 10)
     until(lambda: a.locator('.zoomv').count() == 0, 3, 'el zoom se cierra al tocar fuera')
-    # Con el ratón (ordenador), el clic abre las acciones como antes
+    assert a.locator('.pay-hi').count() == 0, 'al cerrar se apaga'
+    # Con el ratón (ordenador), el clic abre las acciones como antes, y también se ilumina lo que pagaría
+    a.set_viewport_size({'width': 1280, 'height': 800})
+    a.wait_for_selector('.game.split .half.mine', timeout=5000)
     a.locator('.hand .hcard:has(img[alt="Lightning Bolt"])').first.click()
     a.wait_for_selector('#sheet.open .card-detail', timeout=3000)
     assert a.locator('.zoomv').count() == 0
+    assert a.locator('#app .board .cd.pay-hi').count() == 1
+    shot(a, 'sim-00-pc-paga')
     close_sheets(a)
+    until(lambda: a.locator('.pay-hi').count() == 0, 3, 'al cerrar el menú se apaga')
+    a.set_viewport_size({'width': 360, 'height': 780})
+    a.wait_for_selector('.game:not(.wide):not(.split)', timeout=5000)
 
     step('Luis deshace su «pasar» y lo vuelve a hacer; Ana ya no puede deshacer su rayo')
     cast_at(a, 'Lightning Bolt', 'Luis')
@@ -642,6 +653,7 @@ with sync_playwright() as pw:
     b.locator('.hand .hcard:has(img[alt="Forest"])').first.tap()
     b.wait_for_selector('.zoomv .zv-card', timeout=3000)
     assert not sheet_open(b), 'un toque no abre las acciones'
+    assert b.locator('.pay-hi').count() == 0 and b.locator('.zoomv .zv-pay').count() == 0, 'una tierra no se paga'
     b.mouse.click(10, 10)
     until(lambda: b.locator('.zoomv').count() == 0, 3, 'se cierra al tocar fuera')
     b.locator('.hand .hcard:has(img[alt="Forest"])').first.click(button='right')

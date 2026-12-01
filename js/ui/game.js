@@ -835,7 +835,10 @@ async function untapGo(c, close = false) {
 }
 
 // ---------- hoja de carta ----------
-A.cardMenu = (ds) => openSheet('gcard', { iid: ds.i });
+A.cardMenu = (ds) => {
+  payHi = payGlow(ds.i);
+  openSheet('gcard', { iid: ds.i });
+};
 
 // ---------- tocar una carta ----------
 // En el ordenador (ratón), el clic abre sus acciones. En el móvil, un toque la enseña en grande, sola, sin marco:
@@ -849,6 +852,52 @@ A.cardZoom = (ds) => {
   if (lastPointer() === 'mouse') return A.cardMenu(ds);
   showZoom(ds.i);
 };
+
+// ---------- el maná que se gastaría ----------
+// Al tocar una carta tuya que puedes pagar ahora con lo que hay en la mesa, se iluminan las fuentes que el pago
+// automático giraría (y la reserva, si se usa). Dura mientras está abierta (zoom, menú) o se arrastra.
+let payHi = null; // { iid, taps: Set, pool, names }
+function payGlow(iid) {
+  const v = V();
+  const c = v?.cards[iid];
+  if (!c || !manaOn() || c.owner !== v.me || !['hand', 'command'].includes(c.z) || !c.def) return null;
+  const d = def(c.def);
+  if (!d || isLand(d, c.face)) return null;
+  let cp;
+  try {
+    cp = castPlan(c);
+  } catch {
+    return null;
+  }
+  if (!cp.plan.ok || !cp.cost.total) return null;
+  const made = cp.plan.taps.reduce((n, t) => n + t.bundle.length, 0);
+  const names = {};
+  for (const t of cp.plan.taps) {
+    const x = v.cards[t.iid];
+    const nm = nameOf(def(x?.def), x?.face || 0);
+    (names[nm] ||= { n: 0, c: x }).n++;
+  }
+  return { iid, taps: new Set(cp.plan.taps.map((t) => t.iid)), pool: made + (cp.plan.life ? cp.plan.life / 2 : 0) < cp.cost.total, names };
+}
+function paintPayHi() {
+  document.querySelectorAll('.pay-hi').forEach((el) => el.classList.remove('pay-hi'));
+  if (!payHi) return;
+  document.querySelectorAll('#app .board .cd[data-i]').forEach((el) => {
+    const ids = (el.dataset.ids || el.dataset.i).split(',');
+    if (ids.some((i) => payHi.taps.has(i))) el.classList.add('pay-hi');
+  });
+  if (payHi.pool) document.querySelector('#app .manabar')?.classList.add('pay-hi');
+}
+A.payHint = (iid) => {
+  payHi = iid ? payGlow(iid) : null;
+  paintPayHi();
+  return payHi;
+};
+// Se apaga cuando ya no se está mirando esa carta
+afterRender.push(() => {
+  if (payHi) payHi = zoomEl?.dataset.i === payHi.iid || topSheet()?.iid === payHi.iid || document.body.classList.contains('hand-drag') ? payGlow(payHi.iid) : null;
+  paintPayHi();
+});
 
 async function landBack(ds) {
   const v = V();
@@ -870,8 +919,13 @@ async function landBack(ds) {
 
 let zoomEl = null;
 export function closeZoom() {
-  zoomEl?.remove();
+  if (!zoomEl) return;
+  zoomEl.remove();
   zoomEl = null;
+  if (payHi) {
+    payHi = null;
+    paintPayHi();
+  }
 }
 function showZoom(iid) {
   closeZoom();
@@ -882,6 +936,17 @@ function showZoom(iid) {
   const z = { face: c.face || 0, tr: undefined };
   const el = document.createElement('div');
   el.className = 'zoomv';
+  el.dataset.i = iid;
+  payHi = payGlow(iid);
+  // En el móvil la mesa queda detrás: lo que se giraría se enseña aquí también, iluminado
+  const pay = payHi
+    ? `<div class="zv-pay"><p>Se pagaría con ${[...Object.entries(payHi.names).map(([n, g]) => `<b>${esc(n)}${g.n > 1 ? ` ×${g.n}` : ''}</b>`), ...(payHi.pool ? ['tu reserva'] : [])].join(', ').replace(/, ([^,]*)$/, ' y $1')}</p><div class="zv-src">${Object.entries(payHi.names)
+        .map(([n, g]) => {
+          const src = imgOf(def(g.c?.def), g.c?.face || 0, 'small');
+          return `<span class="zv-mini">${src ? `<img src="${esc(src)}" alt="${esc(n)}">` : `<i>${esc(n)}</i>`}${g.n > 1 ? `<b>×${g.n}</b>` : ''}</span>`;
+        })
+        .join('')}${payHi.pool ? `<span class="zv-mini pool">${symText(Object.entries(me()?.pool || {}).filter(([, k]) => k).map(([m]) => `{${m}}`).join(''))}</span>` : ''}</div></div>`
+    : '';
   el.setAttribute('role', 'dialog');
   el.setAttribute('aria-label', hidden ? 'Carta boca abajo' : nameOf(d, z.face));
   const draw = () => {
@@ -900,7 +965,7 @@ function showZoom(iid) {
               : '<p class="zv-tr hint">No se ha podido traducir ahora (¿sin conexión?).</p><button class="btn zv-btn" data-z="tr">Reintentar</button>';
     }
     const flip = !hidden && d.faces?.length > 1 ? '<p class="zv-hint">Toca la carta para ver la otra cara</p>' : '';
-    el.innerHTML = `${big}${flip}${tr}`;
+    el.innerHTML = `${big}${flip}${pay}${tr}`;
   };
   el.addEventListener('click', (e) => {
     if (e.target === el) return closeZoom();
@@ -921,6 +986,7 @@ function showZoom(iid) {
   draw();
   document.body.appendChild(el);
   zoomEl = el;
+  paintPayHi();
 }
 document.addEventListener('keydown', (e) => e.key === 'Escape' && closeZoom());
 afterRender.push(() => S.screen !== 'game' && closeZoom());

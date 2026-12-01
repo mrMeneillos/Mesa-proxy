@@ -116,6 +116,7 @@ function startDrag(e) {
   else g.textContent = press.el.textContent;
   document.body.appendChild(g);
   press.ghost = g;
+  A.payHint?.(press.iid); // se iluminan las fuentes que pagarían la carta
   press.el.classList.add('dragging');
   document.body.classList.add('hand-drag');
   navigator.vibrate?.(10);
@@ -141,6 +142,7 @@ function endPress(e, cancelled) {
     return;
   }
   swallow = Date.now() + 400;
+  A.payHint?.(null);
   p.el.classList.remove('dragging');
   document.body.classList.remove('hand-drag');
   board()?.classList.remove('drop-hot');
