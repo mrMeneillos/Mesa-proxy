@@ -53,8 +53,9 @@ window.addEventListener(
 
 // ---------- arrastrar al campo ----------
 function board() {
-  // Tu campo de batalla: la zona de la mesa por encima de tu mano (sin la barra de abajo)
-  return document.querySelector('#app .game .board') || document.querySelector('#app .board');
+  // Tu campo de batalla: la zona de la mesa por encima de tu mano (sin la barra de abajo). En el ordenador se ven
+  // dos campos (el del rival arriba): vale tu mitad entera
+  return document.querySelector('#app .game .half.mine') || document.querySelector('#app .game .board') || document.querySelector('#app .board');
 }
 function overBoard(x, y) {
   const b = board();
@@ -116,7 +117,7 @@ function startDrag(e) {
   else g.textContent = press.el.textContent;
   document.body.appendChild(g);
   press.ghost = g;
-  A.payHint?.(press.iid); // se iluminan las fuentes que pagarían la carta
+  A.payHint?.(press.iid, { drag: true }); // se iluminan las fuentes que pagarían la carta (o se avisa si no llega)
   press.el.classList.add('dragging');
   document.body.classList.add('hand-drag');
   navigator.vibrate?.(10);
@@ -159,4 +160,6 @@ function endPress(e, cancelled) {
   if (dropped) play(p.iid);
 }
 window.addEventListener('pointerup', (e) => endPress(e, false), true);
+// Con ratón, el navegador intentaría arrastrar la imagen de la carta (y cancelaría el gesto): se impide
+window.addEventListener('dragstart', (e) => handCard(e.target) && e.preventDefault(), true);
 window.addEventListener('pointercancel', (e) => endPress(e, true), true);

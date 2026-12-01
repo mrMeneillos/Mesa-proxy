@@ -315,10 +315,21 @@ def untap_all(p):
     time.sleep(0.25)
 
 
+def debug_state(p, tag):
+    shot(p, f'FALLO-{tag}')
+    print('FALLO', tag, p.evaluate("[document.querySelector('#dialog.open')?.innerText, document.querySelector('#sheet.open')?.innerText?.slice(0, 400), document.querySelector('.g-bar')?.innerText, document.querySelector('.phase')?.innerText, !!document.querySelector('.zoomv')]"), flush=True)
+    print('PILA', p.evaluate("JSON.stringify((window.__mesa.S.room.view.stack || []).map((x) => [x.kind, x.srcName || x.iid, x.text || x.fxText]))"), flush=True)
+    print('REGISTRO', p.evaluate("(window.__mesa.S.room.view.log || []).slice(-8).map((e) => e.m).join(' | ')"), flush=True)
+
+
 def goto_phase(p, label):
     close_sheets(p)
     p.locator('.phase').click()
-    sheet_btn(p, label, exact=False)
+    try:
+        p.locator('#sheet').get_by_role('button', name=label).first.click(timeout=10000)
+    except Exception:
+        debug_state(p, 'fase')
+        raise
     time.sleep(0.3)
 
 
@@ -448,8 +459,10 @@ def settle(host, ps, timeout=40):
     while time.time() - t0 < timeout:
         st = G(host)
         if not st['stack'] and not st['trigs']:
-            time.sleep(0.2)
-            if not G(host)['stack']:
+            # Un disparo puede llegar un instante después: se comprueba otra vez (pila, disparos y botones)
+            time.sleep(0.35)
+            st2 = G(host)
+            if not st2['stack'] and not st2['trigs'] and not any(p.locator('.g-bar [data-a=passPrio]').count() for p in ps):
                 return
         moved = False
         for p in ps:
@@ -479,7 +492,11 @@ def discard(p):
 def end_turn(host, p):
     close_sheets(p)
     before = G(host)['turn']['n']
-    btn(p, 'Pasar turno')
+    try:
+        p.get_by_role('button', name='Pasar turno', exact=True).first.click(timeout=10000)
+    except Exception:
+        debug_state(p, 'pasar-turno')
+        raise
     time.sleep(0.4)
     if p.locator('#sheet [data-a=chooseDiscard]').count() or p.locator('.g-bar [data-a=openChoice]').count():
         handle_pending(p)
@@ -539,7 +556,10 @@ def join(p, code, deck_label=None, precon=False):
     p.fill('input[name=code]', code)
     if precon:
         p.wait_for_selector('select[name=deck] option[value^="precon:"]', state='attached', timeout=10000)
-        first = p.eval_on_selector('select[name=deck] option[value^="precon:"]', 'o => o.value')
+        # MESA_PRECON=n: el precon n.º n de la lista (para jugar contra rivales distintos)
+        vals = p.eval_on_selector_all('select[name=deck] option[value^="precon:"]', 'os => os.map((o) => o.value)')
+        first = vals[int(os.environ.get('MESA_PRECON', '0')) % len(vals)]
+        print(f'    precon de {p.name if hasattr(p, "name") else "invitado"}: {first}', flush=True)
         p.select_option('select[name=deck]', value=first)
         p.wait_for_function("document.querySelector('.deck-status')?.textContent.includes('guardado en tus mazos')", timeout=30000)
     elif deck_label:
@@ -1386,7 +1406,7 @@ with sync_playwright() as pw:
 
         rnd_n = [0]
         fx_stats = {'att': 0, 'blk': 0}
-        for rnd in range(3):
+        for rnd in range(int(os.environ.get('MESA_ROUNDS', '3'))):
             step(f'Ronda {rnd + 1}')
             if rnd == 1:
                 # Pablo pierde: la partida sigue con cinco y su turno se salta

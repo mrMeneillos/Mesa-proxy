@@ -572,6 +572,11 @@ export function staticAbilities(d, i = 0) {
         out.push({ k: 'amp', color: m[1] ? ES_COLOR[m[1]] : null, mine: !!m[2], noncombat: !!m[3], opp: m[4].startsWith('an opponent'), mult: m[5].startsWith('double') ? 2 : m[5].startsWith('triple') ? 3 : 1, plus: m[6] ? num(m[6]) : 0 });
         continue;
       }
+      // «Double all damage that creatures you control with counters on them would deal» (Raphael, the Muscle)
+      if ((m = low.match(/^(double|triple) all (combat )?damage that (sources|creatures|permanents) you control( with counters on them)? would deal$/))) {
+        out.push({ k: 'amp', color: null, mine: true, noncombat: false, opp: false, mult: m[1] === 'double' ? 2 : 3, plus: 0, creature: m[3] === 'creatures', ctr: !!m[4], ...(m[2] ? { combatOnly: true } : {}) });
+        continue;
+      }
       if (/\b(until end of turn|as long as|for each|where x|if |unless)\b/.test(low)) continue;
       if ((m = low.match(/^prevent all (combat )?damage that would be dealt to (~|you)$/))) {
         out.push({ k: 'prevent', combat: !!m[1], to: m[2] === '~' ? 'self' : 'you' });

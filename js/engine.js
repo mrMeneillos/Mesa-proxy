@@ -200,6 +200,7 @@ function resetPerm(c) {
   delete c.dtouch;
   delete c.etbT;
   delete c.manaGot;
+  delete c.dbl;
   delete c.attTo;
   delete c.blkOf;
   delete c.blocked;
@@ -406,7 +407,7 @@ function blockProblems(st, pairs, ctx) {
 // niebla, escudos, «prevent all damage that would be dealt to ~») y lo multiplica («deals double that
 // damage»). Aplica infectar, marchitar, tóxico, toque mortal, vínculo vital y daño de comandante.
 // Devuelve el daño hecho de verdad. notes: dónde apuntar por qué se previene.
-function dealDamage(st, src, to, n, ctx, { combat = false, ctrl = src?.ctrl, notes = null } = {}) {
+function dealDamage(st, src, to, n, ctx, { combat = false, ctrl = src?.ctrl, notes = null, raw = false } = {}) {
   if (!(n > 0)) return 0;
   const sts = fieldStatics(st, ctx.getDef);
   const sq = sourceOf(st, src, ctx.getDef, ctrl, sts);
@@ -435,12 +436,19 @@ function dealDamage(st, src, to, n, ctx, { combat = false, ctrl = src?.ctrl, not
       notes?.push(`se previene (${s.srcName})`);
       return 0;
     }
-  for (const s of sts) {
+  // raw: daño que se repite tal cual («Repetir su daño»): ya se multiplicó la primera vez
+  for (const s of raw ? [] : sts) {
     const a = s.ab;
     if (a.k !== 'amp' || (a.mine && sq.ctrl !== s.src.ctrl) || (a.color && !sq.colors.includes(a.color)) || (a.noncombat && combat)) continue;
     if (a.opp && (tc ? tc.ctrl : tp.id) === s.src.ctrl) continue;
+    // «Double all damage that creatures you control [with counters on them] would deal» (Raphael, the Muscle)
+    if (a.creature && !(src?.z === 'battlefield' && creatureNow(ctx.getDef(src.def), src))) continue;
+    if (a.ctr && !Object.values(src?.ctr || {}).some((k) => k > 0)) continue;
+    if (a.combatOnly && !combat) continue;
     n = n * a.mult + a.plus;
   }
+  // Duplicado a mano (para lo que la app no lee sola): hasta el final del turno
+  if (!raw && src?.dbl) n *= 2;
   const infect = sq.kw.has('infect');
   if (tc) {
     const d = ctx.getDef(tc.def);
@@ -522,7 +530,7 @@ function combatDamage(st, ctx) {
   const atts = attackers(st);
   if (!atts.length) return;
   // Los golpes de este combate (quién, a quién y cuánto): los móviles los animan
-  st.combatFx = { id: st.nid++, hits: [] };
+  st.combatFx = { id: st.nid++, hits: [], turn: st.turn.n };
   const first = (c) => KW(st, c, ctx, 'First strike') || KW(st, c, ctx, 'Double strike');
   const fighters = atts.flatMap((a) => [a, ...blockersOf(st, a)]);
   const lines = [];
@@ -1419,6 +1427,7 @@ function newTurn(st, ctx) {
       delete c.gain;
       delete c.dtouch;
       delete c.crew; // la tripulación dura hasta el final del turno
+      delete c.dbl;
     }
   st.fog = null;
   st.shields = [];
@@ -2057,6 +2066,39 @@ const ACTIONS = {
     }
     const foreign = cs.filter((c) => c.ctrl !== P.id);
     if (foreign.length) log(st, `${P.name} ${val ? 'gira' : 'endereza'} ${foreign.map((c) => nameFor(st, c, ctx)).join(', ')}.`, { by: P.id });
+  },
+
+  // Duplicar a mano el daño que haga una carta hasta el final del turno (o dejar de duplicarlo)
+  double(st, P, a, ctx) {
+    const [c, e] = cardFor(st, P, a.iid);
+    if (!c) return err(e);
+    if (c.z !== 'battlefield') return err('Solo las cartas del campo');
+    if (c.dbl) delete c.dbl;
+    else c.dbl = true;
+    log(st, c.dbl ? `${P.name}: ${nameFor(st, c, ctx)} hace el doble de daño hasta el final del turno.` : `${P.name}: ${nameFor(st, c, ctx)} ya no duplica su daño.`, { by: P.id });
+  },
+
+  // Repetir el daño de combate que ha hecho una criatura este turno (un efecto que la app no ha aplicado:
+  // duplicar su daño, golpear otra vez...). Va a los mismos sitios, si siguen ahí.
+  redamage(st, P, a, ctx) {
+    const [c, e] = cardFor(st, P, a.iid);
+    if (!c) return err(e);
+    const fx = st.combatFx;
+    const hits = fx && fx.turn === st.turn.n ? fx.hits.filter((h) => h.s === c.iid && h.n > 0) : [];
+    if (!hits.length) return err('Esta criatura no ha hecho daño de combate este turno');
+    const nm = nameFor(st, c, ctx);
+    st.combatFx = { id: st.nid++, hits: [], turn: st.turn.n };
+    const lines = [];
+    for (const h of hits) {
+      const T = h.p ? player(st, h.p) : null;
+      const tc = h.c ? st.cards[h.c] : null;
+      if (T ? T.out : tc?.z !== 'battlefield') continue;
+      const n = dealDamage(st, c, T ? { p: T } : { c: tc }, h.n, ctx, { combat: true, raw: true });
+      st.combatFx.hits.push({ ...h, n });
+      lines.push(`${n} a ${T ? T.name : nameFor(st, tc, ctx)}`);
+    }
+    log(st, lines.length ? `${P.name} repite el daño de ${nm}: ${lines.join(', ')}.` : `${P.name} quiere repetir el daño de ${nm}, pero ya no está a quien lo hizo.`, { k: 'combat', by: P.id });
+    stateChecks(st, ctx);
   },
 
   // Recuperar el maná: endereza una carta girada para maná y quita de la reserva lo que añadió

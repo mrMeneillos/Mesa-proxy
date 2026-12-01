@@ -14,6 +14,7 @@ const D = {
   priest: C('priest', 'Lifelink Priest', 2, 2, ['Lifelink']),
   goblin: C('goblin', 'Menace Goblin', 2, 2, ['Menace']),
   krenko: C('krenko', 'Krenko, Mob Boss', 3, 3, [], 'Legendary Creature — Goblin Warrior'),
+  raph: { ...C('raph', 'Raphael, the Muscle', 4, 4, [], 'Legendary Creature — Mutant Ninja Turtle'), oracle_text: 'Double all damage that creatures you control with counters on them would deal.\nWhen Raphael enters, create a Mutagen token.' },
   jace: { id: 'jace', name: 'Jace Beleren', type_line: 'Legendary Planeswalker — Jace', oracle_text: '', loyalty: '3' },
 };
 let seed = 11;
@@ -193,4 +194,39 @@ test('atacar: solo en tu turno, al declarar atacantes, y sin girar, mareo, defen
   st.settings.rules = false;
   ok(apply(st, O, { type: 'attack', iid: bear }, ctx));
   assert.ok(st.log.some((e) => e.k === 'warn' && /en el turno de otro jugador/.test(e.m)));
+});
+
+test('Raphael: las criaturas con contadores hacen el doble; «Duplicar su daño» y «Repetir su daño» a mano', () => {
+  const { st, P, O, pl } = setup();
+  give(st, P, 'raph', { sick: true });
+  const bear = give(st, P, 'bear', { ctr: { '+1/+1': 1 } }); // 3/3 con un contador
+  const ogre = give(st, P, 'ogre'); // sin contadores: daño normal
+  ok(apply(st, P, { type: 'attack', iid: bear }, ctx));
+  ok(apply(st, P, { type: 'attack', iid: ogre }, ctx));
+  ok(apply(st, P, { type: 'next' }, ctx));
+  assert.equal(pl(O).life, 20 - 6 - 3);
+  // Repetir el daño del oso: lo mismo otra vez (sin volver a duplicarlo)
+  ok(apply(st, P, { type: 'redamage', iid: bear }, ctx));
+  assert.equal(pl(O).life, 20 - 6 - 3 - 6);
+  assert.match(st.log.at(-1).m, /repite el daño de Grizzly Bears: 6 a Luis/);
+  assert.equal(st.combatFx.hits.length, 1);
+  // Una criatura que no ha hecho daño no puede repetirlo
+  const other = give(st, P, 'bear');
+  assert.equal(apply(st, P, { type: 'redamage', iid: other }, ctx).ok, false);
+  // Duplicar a mano (hasta el final del turno)
+  ok(apply(st, P, { type: 'double', iid: other }, ctx));
+  assert.equal(st.cards[other].dbl, true);
+  ok(apply(st, P, { type: 'double', iid: other }, ctx));
+  assert.equal(st.cards[other].dbl, undefined);
+});
+
+test('«Duplicar su daño» se aplica al combate y se quita al acabar el turno', () => {
+  const { st, P, O, pl } = setup();
+  const ogre = give(st, P, 'ogre');
+  ok(apply(st, P, { type: 'double', iid: ogre }, ctx));
+  ok(apply(st, P, { type: 'attack', iid: ogre }, ctx));
+  ok(apply(st, P, { type: 'next' }, ctx));
+  assert.equal(pl(O).life, 14);
+  for (let k = 0; k < 8 && st.turn.active === P; k++) ok(apply(st, P, { type: 'next' }, ctx));
+  assert.equal(st.cards[ogre].dbl, undefined);
 });

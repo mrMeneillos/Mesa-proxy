@@ -102,6 +102,7 @@ function badges(c) {
   if (exN) extra += `<b class="flag exw" title="Ha exiliado ${exN} carta${exN === 1 ? '' : 's'}">Exilió ${exN}</b>`;
   if (c.crew && c.z === 'battlefield') extra += `<b class="flag crew" title="${esc(`Tripulado por ${c.crew.by.map((i) => nameOf(def(V().cards[i]?.def), V().cards[i]?.face || 0)).join(', ')}`)}">Tripulado</b>`;
   if (c.cmd) extra += `<b class="flag cmd">${icon('crown')}</b>`;
+  if (c.dbl && c.z === 'battlefield') extra += '<b class="flag dbl" title="Hace el doble de daño hasta el final del turno">×2</b>';
   if (c.note) extra += `<b class="note">${esc(c.note)}</b>`;
   if (c.dmg && c.z === 'battlefield' && hurt == null) extra += `<b class="dmg">${c.dmg} daño</b>`;
   return `${out.length ? `<span class="ctrs">${out.join('')}</span>` : ''}${extra}`;
@@ -888,14 +889,57 @@ function paintPayHi() {
   });
   if (payHi.pool) document.querySelector('#app .manabar')?.classList.add('pay-hi');
 }
-A.payHint = (iid) => {
+A.payHint = (iid, { drag = false } = {}) => {
   payHi = iid ? payGlow(iid) : null;
   paintPayHi();
+  dragShort(drag && !payHi ? iid : null);
   return payHi;
 };
+// Arrastrando una carta que no puedes pagar: tus tierras se oscurecen y se dice qué falta
+function dragShort(iid) {
+  document.body.classList.remove('pay-short');
+  document.getElementById('payMsg')?.remove();
+  const v = V();
+  const c = iid && v?.cards[iid];
+  const d = c && def(c.def);
+  if (!c || !d || !manaOn() || c.z !== 'hand' || isLand(d, c.face)) return;
+  let cp;
+  try {
+    cp = castPlan(c);
+  } catch {
+    return;
+  }
+  if (cp.plan.ok || castable(c)) return;
+  document.body.classList.add('pay-short');
+  const m = document.createElement('div');
+  m.id = 'payMsg';
+  m.setAttribute('role', 'status');
+  m.innerHTML = `No tienes suficiente maná${cp.plan.missing ? ` · te falta ${symText(costText(cp.plan.missing))}` : ''}`;
+  document.body.appendChild(m);
+}
+// En el ordenador, también al pasar el ratón por una carta de la mano
+let hoverIid = null;
+const hoverCard = (t) => t?.closest?.('#app .hand .hcard[data-i]');
+document.addEventListener('pointerover', (e) => {
+  if (e.pointerType !== 'mouse') return;
+  const el = hoverCard(e.target);
+  if (!el || el.dataset.i === hoverIid) return;
+  hoverIid = el.dataset.i;
+  if (!payHi || payHi.iid !== hoverIid) A.payHint(hoverIid);
+});
+document.addEventListener('pointerout', (e) => {
+  if (e.pointerType !== 'mouse' || !hoverIid) return;
+  const el = hoverCard(e.target);
+  if (!el || hoverCard(e.relatedTarget) === el) return;
+  const was = hoverIid;
+  hoverIid = null;
+  if (payHi?.iid === was && !lookingAt(was)) A.payHint(null);
+});
 // Se apaga cuando ya no se está mirando esa carta
+const lookingAt = (iid) => zoomEl?.dataset.i === iid || topSheet()?.iid === iid || document.body.classList.contains('hand-drag');
 afterRender.push(() => {
-  if (payHi) payHi = zoomEl?.dataset.i === payHi.iid || topSheet()?.iid === payHi.iid || document.body.classList.contains('hand-drag') ? payGlow(payHi.iid) : null;
+  if (payHi) payHi = lookingAt(payHi.iid) || payHi.iid === hoverIid ? payGlow(payHi.iid) : null;
+  else if (hoverIid && V()?.cards[hoverIid]?.z === 'hand') payHi = payGlow(hoverIid);
   paintPayHi();
 });
 
@@ -1053,6 +1097,11 @@ SHEETS.gcard = {
         if (combat || c.att) acts.push(B(c.att ? 'Retirar del ataque' : 'Atacar', 'gAttack', {}, c.att ? '' : 'warn'));
         if (combat || c.blk) acts.push(B(c.blk ? 'No bloquear' : 'Bloquear', 'gBlock'));
       }
+      // Efectos que la app no aplica sola (duplicar el daño, golpear otra vez...): repetir el daño que ya hizo en
+      // este combate o, antes de que lo haga, duplicarlo hasta el final del turno
+      const hit = v.combatFx?.turn === v.turn.n && v.combatFx.hits.some((h) => h.s === c.iid && h.n > 0);
+      if (mine && hit) acts.push(B('Repetir su daño (volver a atacar)', 'gRedamage', {}, 'warn'));
+      if (mine && !hidden && d) acts.push(B(c.dbl ? 'Dejar de duplicar su daño' : 'Duplicar su daño', 'gDouble'));
       // Permanentes que exilian «con» ellos (Duplicant, Oblivion Ring...): se elige qué carta y queda enlazada
       if (mine && !hidden && d && /\bexile/i.test(face(d, c.face)?.oracle_text || d.oracle_text || '')) acts.push(B(`Exiliar una carta con ${nameOf(d, c.face)}`, 'gExWith'));
       if (!hidden && d && (creatureNow(d, c) || /\bPlaneswalker\b/.test(typeNow(d, c)))) acts.push(B('Hacer daño', 'gHurt'));
@@ -1400,6 +1449,19 @@ A.gCtrlTo = (ds) => doClose({ type: 'control', iid: ds.i, to: ds.id });
 // ---------- hacer daño a mano ----------
 // Se escribe el daño y se ve el cálculo antes de hacerlo: resistencia − daño que ya tiene − el nuevo
 A.gHurt = () => openSheet('hurt', { iid: topSheet().iid, n: 1 });
+A.gDouble = () => {
+  const c = sheetCard();
+  if (c) doClose({ type: 'double', iid: c.iid });
+};
+A.gRedamage = async () => {
+  const c = sheetCard();
+  if (!c) return;
+  const v = V();
+  const hits = v.combatFx.hits.filter((h) => h.s === c.iid && h.n > 0);
+  const to = hits.map((h) => `${h.n} a ${h.p ? (h.p === v.me ? 'ti' : pl(h.p)?.name) : nameOf(def(v.cards[h.c]?.def), v.cards[h.c]?.face || 0)}`).join(', ');
+  if (!(await confirmDlg(`¿Repetir el daño de ${nameOf(def(c.def), c.face)}?`, `Vuelve a hacer el mismo daño de combate: ${to}. Úsalo para lo que la app no aplica sola (duplicar su daño, golpear otra vez…).`, 'Repetir'))) return;
+  doClose({ type: 'redamage', iid: c.iid });
+};
 A.gSac = async () => {
   const c = sheetCard();
   if (!c) return;

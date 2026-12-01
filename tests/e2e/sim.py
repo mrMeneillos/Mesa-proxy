@@ -110,6 +110,13 @@ with sync_playwright() as pw:
     # Con el ratón (ordenador), el clic abre las acciones como antes, y también se ilumina lo que pagaría
     a.set_viewport_size({'width': 1280, 'height': 800})
     a.wait_for_selector('.game.split .half.mine', timeout=5000)
+    # Al pasar el ratón por la carta ya se ilumina lo que la pagaría; al salir, se apaga
+    a.locator('.hand .hcard:has(img[alt="Lightning Bolt"])').first.hover()
+    until(lambda: a.locator('#app .board .cd.pay-hi').count() == 1, 3, 'pasar el ratón ilumina la montaña')
+    shot(a, 'sim-00-pc-hover')
+    mb = a.locator('#app .half.mine .board').first.bounding_box()
+    a.mouse.move(mb['x'] + mb['width'] - 20, mb['y'] + mb['height'] - 20)
+    until(lambda: a.locator('.pay-hi').count() == 0, 3, 'al quitar el ratón se apaga')
     a.locator('.hand .hcard:has(img[alt="Lightning Bolt"])').first.click()
     a.wait_for_selector('#sheet.open .card-detail', timeout=3000)
     assert a.locator('.zoomv').count() == 0
@@ -117,6 +124,21 @@ with sync_playwright() as pw:
     shot(a, 'sim-00-pc-paga')
     close_sheets(a)
     until(lambda: a.locator('.pay-hi').count() == 0, 3, 'al cerrar el menú se apaga')
+    # Arrastrar con el ratón desde la mano hasta tu campo (abajo, con el del rival encima) lanza la carta
+    hb = a.locator('.hand .hcard:has(img[alt="Lightning Bolt"])').first.bounding_box()
+    mb = a.locator('#app .half.mine .board').first.bounding_box()
+    x0, y0 = hb['x'] + hb['width'] / 2, hb['y'] + hb['height'] / 2
+    a.mouse.move(x0, y0)
+    a.mouse.down()
+    a.mouse.move(x0 + 20, y0 - 20, steps=4)
+    a.mouse.move(mb['x'] + mb['width'] / 2, mb['y'] + mb['height'] / 2, steps=10)
+    assert a.locator('.drag-ghost.ok').count() == 1 and a.locator('#app .drop-hot').count() == 1, 'tu campo se marca al pasar la carta'
+    assert a.locator('#app .board .cd.pay-hi').count() == 1, 'al arrastrar también se ilumina lo que pagaría'
+    shot(a, 'sim-00-pc-arrastrar')
+    a.mouse.up()
+    a.wait_for_selector('#sheet.open .fxl', timeout=5000)  # «Lanzar»: pide el objetivo
+    assert a.locator('.drag-ghost').count() == 0
+    close_sheets(a)
     a.set_viewport_size({'width': 360, 'height': 780})
     a.wait_for_selector('.game:not(.wide):not(.split)', timeout=5000)
 
@@ -609,6 +631,27 @@ with sync_playwright() as pw:
     shot(a, 'sim-11c-combate')
     time.sleep(1.5)
     until(lambda: a.inner_text(f'.life[data-id="{pid_of(a, "Ana")}"]').strip() == str(life_a - 2), 4, 'las vidas de Ana quedan bien')
+    # Repetir su daño (lo que la app no aplica sola, como duplicarlo): el oso vuelve a golpear a Ana
+    s1 = a.evaluate('window.__anim.striker')
+    close_sheets(b)
+    b.locator('.board .cd.att:has(img[alt="Grizzly Bears"])').first.click(button='right')
+    sheet_btn(b, 'Repetir su daño (volver a atacar)')
+    assert '2 a Ana' in dialog_text(b), b.inner_text('#dialog')
+    dialog(b, True)
+    until(lambda: player(a, 'Ana')['life'] == life_a - 4, 6, 'Ana recibe otra vez 2')
+    until(lambda: a.evaluate('window.__anim.striker') > s1, 4, 'se ve el golpe otra vez')
+    assert 'Luis repite el daño de Grizzly Bears: 2 a Ana' in logs(a)
+    # Duplicar su daño (antes de atacar): se marca ×2 en la carta
+    close_sheets(b)
+    b.locator('.board .cd.att:has(img[alt="Grizzly Bears"])').first.click(button='right')
+    sheet_btn(b, 'Duplicar su daño')
+    until(lambda: b.locator('.board .cd:has(img[alt="Grizzly Bears"]) .flag.dbl').count() == 1, 4, 'la marca ×2')
+    shot(b, 'sim-11c2-duplicar')
+    close_sheets(b)
+    b.locator('.board .cd:has(.flag.dbl)').first.click(button='right')
+    sheet_btn(b, 'Dejar de duplicar su daño')
+    until(lambda: b.locator('.flag.dbl').count() == 0, 4, 'sin la marca')
+    close_sheets(b)
 
     step('Gestos de la mano: doble toque y arrastrar al campo lanzan; «Sacrificar» quema la carta')
     goto_phase(b, 'Principal 2')
@@ -647,6 +690,29 @@ with sync_playwright() as pw:
     b.mouse.up()
     finish_cast(n0 + 2, 'arrastrar: el oso se lanza')
     assert b.locator('.drag-ghost').count() == 0
+    assert b.locator('body.pay-short').count() == 0 and b.locator('#payMsg').count() == 0
+    # Arrastrar una carta que no se puede pagar: las tierras se oscurecen y se avisa; al soltarla fuera, nada
+    fetch(b, [('Leatherback Baloth', 'A la mano')])
+    close_sheets(b)
+    bal = b.locator('.hand .hcard:has(img[alt="Leatherback Baloth"])').first
+    bal.scroll_into_view_if_needed()
+    if 'cant' in (bal.get_attribute('class') or ''):
+        hb = bal.bounding_box()
+        x0, y0 = hb['x'] + hb['width'] / 2, hb['y'] + hb['height'] / 2
+        b.mouse.move(x0, y0)
+        b.mouse.down()
+        b.mouse.move(x0, y0 - 30, steps=4)
+        b.mouse.move(x0, y0 - 120, steps=6)
+        assert b.locator('body.pay-short').count() == 1 and 'No tienes suficiente maná' in b.inner_text('#payMsg'), 'aviso de maná insuficiente'
+        assert b.locator('.board .cd.pay-hi').count() == 0
+        shot(b, 'sim-11d2-sin-mana')
+        b.mouse.move(x0, y0, steps=6)
+        b.mouse.up()
+        until(lambda: b.locator('body.pay-short').count() == 0 and b.locator('#payMsg').count() == 0, 3, 'el aviso se quita al soltar')
+        assert cards(a, 'Leatherback Baloth', z='hand'), 'soltada en la mano: no se lanza'
+    else:
+        print('    (el Baloth se puede pagar: no se prueba el aviso)')
+    # Arrastrar una que sí se puede pagar ilumina lo que la pagaría (lo comprueba la partida en el ordenador)
     # En el móvil un toque solo enseña la carta; el menú sale con clic derecho (o pulsación larga)
     fetch(b, [('Forest', 'A la mano')])
     close_sheets(b)
