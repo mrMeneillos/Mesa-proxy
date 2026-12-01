@@ -1,10 +1,13 @@
-// Service worker: la app funciona sin conexión una vez abierta; las imágenes de cartas y los fondos se guardan al verlas.
-const VERSION = 'mesa-proxy-v57';
+// Service worker: la app funciona sin conexión una vez abierta; las imágenes de cartas y los tapetes se guardan al verlos.
+// YouTube (la música) no se guarda nunca: sin conexión, la partida sigue sin música.
+const VERSION = 'mesa-proxy-v58';
 const SHELL = [
   './', './index.html', './css/app.css', './manifest.webmanifest', './lib/peerjs.min.js',
   './js/main.js', './js/util.js', './js/cardinfo.js', './js/parser.js', './js/formats.js', './js/scryfall.js',
-  './js/store.js', './js/engine.js', './js/net.js', './js/wire.js', './js/effects.js', './js/mana.js', './js/rules.js', './js/backgrounds.js', './js/layout.js', './js/guide.js', './js/ui/core.js', './js/ui/room.js', './js/ui/screens.js', './js/ui/game.js', './js/ui/precons.js', './js/ui/importer.js', './js/ui/sealed.js', './js/ui/help.js', './js/ui/arrows.js', './js/ui/music.js', './js/ui/priotimer.js', './js/ui/stats.js', './js/ui/trigfeed.js', './js/ui/anim.js', './js/ui/handgest.js', './js/stats.js', './js/youtube.js', './js/sealed.js', './data/booster-sets.json', './data/precons.json',
+  './js/store.js', './js/engine.js', './js/net.js', './js/wire.js', './js/effects.js', './js/mana.js', './js/rules.js', './js/backgrounds.js', './js/layout.js', './js/guide.js', './js/ui/core.js', './js/ui/room.js', './js/ui/screens.js', './js/ui/game.js', './js/ui/precons.js', './js/ui/importer.js', './js/ui/sealed.js', './js/ui/help.js', './js/ui/arrows.js', './js/ui/music.js', './js/ui/priotimer.js', './js/ui/stats.js', './js/ui/trigfeed.js', './js/ui/anim.js', './js/ui/handgest.js', './js/stats.js', './js/youtube.js', './js/sealed.js', './js/colors.js', './js/mats.js', './js/ui/sfx.js', './js/ui/universe.js', './js/ui/mats.js', './data/booster-sets.json', './data/precons.json',
   './icons/favicon.png', './icons/icon-192.png', './icons/icon-512.png', './img/fondo.webp', './img/hechizos-verde.webp', './img/hechizos-rojo.webp', './img/hechizos-morado.webp',
+  // Sonido al entrar un comandante (funciona sin conexión). Los tapetes (img/mesa/) se guardan al usarlos, no aquí.
+  './assets/audio/Sonido_comandante.mp3',
 ];
 const IMG = 'mesa-proxy-img-v1';
 

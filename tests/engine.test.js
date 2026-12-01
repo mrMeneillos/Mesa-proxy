@@ -268,3 +268,97 @@ test('quién empieza: el que salió en el sorteo de la sala; si no hay sorteo (o
   assert.ok(['a', 'b', 'c'].includes(st.turn.active));
   assert.doesNotMatch(st.log[0].m, /sorteo/);
 });
+
+test('barajar: avisa con un contador por jugador, nunca con el orden de la biblioteca', () => {
+  const st = game(4); const ctx = mkctx();
+  const before = viewFor(st, 'b').shuf.a || 0;
+  const order = [...st.zones.a.library];
+  ok(apply(st, 'a', { type: 'shuffle' }, ctx));
+  assert.notDeepEqual(st.zones.a.library, order, 'el motor sí baraja');
+  for (const pid of ['a', 'b', 'c', 'd']) {
+    const v = viewFor(st, pid);
+    assert.equal(v.shuf.a, before + 1, `${pid} sabe que A ha barajado`);
+    assert.equal(v.zones.a.lib, order.length);
+    const txt = JSON.stringify(v);
+    // Nadie (ni A) recibe qué cartas hay en la biblioteca ni en qué orden
+    for (const i of st.zones.a.library) assert.ok(!txt.includes(`"${i}"`), `${pid} no recibe la carta ${i} de la biblioteca de A`);
+    // Ni las manos de los demás
+    for (const o of ['a', 'b', 'c', 'd'].filter((x) => x !== pid)) for (const i of st.zones[o].hand) assert.equal(v.cards[i], undefined);
+  }
+  // Volver a poner una carta en la biblioteca y barajar también avisa
+  const iid = st.zones.a.hand[0];
+  ok(apply(st, 'a', { type: 'move', iid, to: 'library', shuffle: true }, ctx));
+  assert.equal(viewFor(st, 'c').shuf.a, before + 2);
+  assert.equal(viewFor(st, 'c').cards[iid], undefined);
+  // El mulligan baraja la mano en la biblioteca
+  ok(apply(st, 'b', { type: 'mulligan' }, ctx));
+  assert.equal(viewFor(st, 'a').shuf.b, 2);
+});
+
+test('el comandante avisa al entrar en el campo (al resolverse, no al lanzarlo) y cada vez que vuelve', () => {
+  const st = game(3); const ctx = mkctx();
+  st.turn.phase = phaseIndex('main1');
+  const act = st.turn.active;
+  const others = ['a', 'b', 'c'].filter((x) => x !== act);
+  const k = st.zones[act].command[0];
+  assert.equal(viewFor(st, others[0]).cmdIn, null);
+  ok(apply(st, act, { type: 'cast', iid: k }, ctx));
+  assert.equal(viewFor(st, others[0]).cmdIn, null, 'al lanzarlo, todavía no');
+  for (let i = 0; i < 6 && st.stack.length; i++) ok(apply(st, st.turn.prio, { type: 'pass' }, ctx));
+  assert.equal(st.cards[k].z, 'battlefield');
+  for (const pid of ['a', 'b', 'c']) assert.deepEqual(viewFor(st, pid).cmdIn, { n: 1, pid: act, iid: k }, `${pid} recibe el aviso`);
+  // Vuelve a la zona de mando y entra otra vez (ahora directamente): suena otra vez
+  ok(apply(st, act, { type: 'move', iid: k, to: 'command' }, ctx));
+  assert.equal(viewFor(st, others[1]).cmdIn.n, 1);
+  ok(apply(st, act, { type: 'move', iid: k, to: 'battlefield' }, ctx));
+  assert.equal(viewFor(st, others[1]).cmdIn.n, 2);
+  // Una criatura que no es comandante no avisa
+  const bear = st.zones[act].library.find((i) => st.cards[i].def === 'bear');
+  ok(apply(st, act, { type: 'move', iid: bear, to: 'battlefield' }, ctx));
+  assert.equal(viewFor(st, others[1]).cmdIn.n, 2);
+});
+
+test('revelar cartas de la mano: solo esa carta, solo a quien debe verla y hasta cuando toca', () => {
+  const st = game(4); const ctx = mkctx();
+  const [x, y] = st.zones.a.hand;
+  const others = ['b', 'c', 'd'];
+  const shownTo = (pid) => viewFor(st, pid).zones.a.shown || [];
+  // A todos: los otros tres reciben esa carta (con su sitio en la mano) y ninguna más
+  ok(apply(st, 'a', { type: 'show', iid: x }, ctx));
+  for (const pid of others) {
+    const v = viewFor(st, pid);
+    assert.deepEqual(shownTo(pid).map((r) => [r.def, r.pos]), [[st.cards[x].def, st.zones.a.hand.indexOf(x)]]);
+    assert.equal(v.zones.a.hand, null, 'el resto de la mano sigue oculto');
+    assert.equal(v.cards[x], undefined, 'ni siquiera el identificador de la carta');
+    assert.ok(!JSON.stringify(v).includes(`"${y}"`));
+    assert.ok(v.log.some((e) => e.k === 'show' && e.m.startsWith('A revela')), 'el registro lo cuenta');
+  }
+  assert.deepEqual(viewFor(st, 'a').zones.a.myShown, [{ iid: x, to: 'all', until: 'hide' }]);
+  // Ocultar: vuelve a ser un dorso para todos
+  ok(apply(st, 'a', { type: 'unshow', iid: x }, ctx));
+  for (const pid of others) assert.deepEqual(shownTo(pid), []);
+  // A un solo jugador: solo él la recibe; los demás, nada (ni el nombre en el registro)
+  ok(apply(st, 'a', { type: 'show', iid: y, to: 'c' }, ctx));
+  assert.equal(shownTo('c').length, 1);
+  const nm = st.cards[y].def;
+  for (const pid of ['b', 'd']) {
+    const v = viewFor(st, pid);
+    assert.deepEqual(shownTo(pid), []);
+    assert.ok(!JSON.stringify(v).includes(`"${nm}"`) || Object.values(v.cards).some((c) => c.def === nm), `${pid} no recibe ningún dato de la carta`);
+    assert.ok(!v.log.some((e) => e.k === 'show' && e.by === 'a' && e.m.includes(' a C')), `${pid} no ve el registro`);
+  }
+  assert.ok(viewFor(st, 'c').log.some((e) => e.k === 'show' && e.m.includes(' a C')));
+  // Al salir de la mano (aunque sea al campo), se acaba
+  ok(apply(st, 'a', { type: 'move', iid: y, to: 'battlefield' }, ctx));
+  assert.deepEqual(shownTo('c'), []);
+  ok(apply(st, 'a', { type: 'move', iid: y, to: 'hand' }, ctx));
+  assert.deepEqual(shownTo('c'), [], 'al volver a la mano no se revela otra vez');
+  // Toda la mano, hasta el final del turno
+  ok(apply(st, 'a', { type: 'show', all: true, until: 'eot' }, ctx));
+  assert.equal(shownTo('b').length, st.zones.a.hand.length);
+  st.turn.n++; // otro turno
+  assert.deepEqual(shownTo('b'), [], 'pasado el turno, ya no');
+  // No se puede revelar lo que no está en tu mano, ni a alguien que no juega
+  assert.equal(apply(st, 'a', { type: 'show', iid: st.zones.b.hand[0] }, ctx).ok, false);
+  assert.equal(apply(st, 'a', { type: 'show', iid: x, to: 'zz' }, ctx).ok, false);
+});

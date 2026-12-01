@@ -62,7 +62,36 @@ export const layoutNow = () => layoutFor(innerWidth, innerHeight);
 export const afterRender = [];
 export const beforeRender = []; // antes de cambiar el DOM (p. ej. para apuntar dónde estaban las cartas)
 
+// En la partida, si hay un dedo (o el ratón) pulsado, el repintado espera a que se suelte (como mucho 0,6 s): si no,
+// un estado que llega justo entre pulsar y soltar sustituye el botón pulsado y el toque se pierde.
+let pressing = false;
+let pending = null;
+let pressT = 0;
+function flushPress() {
+  pressing = false;
+  clearTimeout(pressT);
+  if (!pending) return;
+  const o = pending;
+  pending = null;
+  render(o);
+}
+document.addEventListener(
+  'pointerdown',
+  () => {
+    pressing = true;
+    clearTimeout(pressT);
+    pressT = setTimeout(flushPress, 600);
+  },
+  true
+);
+for (const t of ['pointerup', 'pointercancel']) document.addEventListener(t, () => setTimeout(flushPress, 0), true);
+
 export function render(opts = {}) {
+  if (pressing && S.screen === 'game' && document.body.dataset.screen === 'game') {
+    pending = { ...(pending || {}), ...opts };
+    return;
+  }
+  pending = null;
   for (const h of beforeRender) h();
   const scr = SCREENS[S.screen] || SCREENS.home;
   const app = $('#app');
@@ -196,7 +225,8 @@ export function initEvents() {
   // Pulsación larga (data-lp): abre el menú completo de una carta. Con ratón, también el clic derecho.
   document.addEventListener('pointerdown', (e) => {
     lastPtr = e.pointerType;
-    if (e.button !== 0) return;
+    // Con ratón el menú sale con el clic derecho: mantener pulsado y mover tiene que arrastrar, no abrir el menú
+    if (e.button !== 0 || e.pointerType === 'mouse') return;
     const el = e.target.closest('[data-lp]');
     if (!el) return;
     const x = e.clientX;
@@ -256,6 +286,7 @@ A.go = (ds) => go(ds.to, ds.id ? { id: ds.id } : {});
 // ---------- piezas comunes ----------
 const ICONS = {
   x: '<path d="M6 6l12 12M18 6L6 18"/>',
+  eye: '<path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
   trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/>',
   back: '<path d="M15 5l-7 7 7 7"/>',
   menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',

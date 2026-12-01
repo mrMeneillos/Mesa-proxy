@@ -9,7 +9,9 @@ import { S, SCREENS, SHEETS, A, go, render, toast, openSheet, closeSheet, ask, c
 import { hostRoom, joinRoom, restoreHost, leaveRoom, deckPayload } from './room.js';
 import { importText, relangDecks, localized } from './importer.js';
 import { preconList, ensurePrecons, addPrecon, GROUPS as PRECON_GROUPS } from './precons.js';
-import { musicSettings, parseYouTube, DEFAULT_MUSIC } from './music.js';
+import { musicSettings, trackSelect, setMusicChoice } from './music.js';
+import { sfxVol } from './sfx.js';
+import { matSettingsHtml } from './mats.js';
 
 const fmtOptions = (sel) =>
   Object.entries(FORMATS)
@@ -105,6 +107,10 @@ SCREENS.home = {
 A.restore = () => restoreHost();
 A.musicVolLabel = (v, el) => {
   const b = el.closest('.field')?.querySelector('.music-vol');
+  if (b) b.textContent = `${v}%`;
+};
+A.sfxVolLabel = (v, el) => {
+  const b = el.closest('.field')?.querySelector('.sfx-vol');
   if (b) b.textContent = `${v}%`;
 };
 // Combate visual (brillos y flechas): un ajuste de cada jugador, en su móvil
@@ -516,11 +522,12 @@ SCREENS.settings = {
         <p class="hint">Al importar o añadir cartas se usa su versión en castellano si Scryfall la tiene; si no, la inglesa. Las reglas se leen siempre del texto oficial en inglés.</p></div>
         <label class="check-l"><input type="checkbox" name="anim" ${s.anim !== false ? 'checked' : ''}> Animaciones en la partida (cartas que vuelan, giros, vidas que suben y bajan)</label>
         <label class="check-l"><input type="checkbox" name="prioTimer" ${s.prioTimer !== false ? 'checked' : ''}> Pasar la prioridad sola si tardo más de 20 s (a los 10 s sale una cuenta atrás)</label>
-        <fieldset class="music-set"><legend>Música en la partida</legend>
-          <label class="check-l"><input type="checkbox" name="music" ${s.music !== false ? 'checked' : ''}> Música de fondo en el campo de batalla</label>
-          <label class="field"><span>Volumen: <b class="music-vol">${musicSettings().vol}%</b></span><input type="range" name="musicVol" min="0" max="100" step="5" value="${musicSettings().vol}" data-in="musicVolLabel"></label>
-          <label class="field"><span>Enlace de YouTube (vídeo o lista)</span><input name="musicUrl" type="text" inputmode="url" autocomplete="off" spellcheck="false" value="${esc(musicSettings().url)}" placeholder="${DEFAULT_MUSIC}"></label>
-          <p class="hint">Suena el audio de ese vídeo en bucle (o la lista entera). También se cambia durante la partida en Menú → Música.</p>
+        <fieldset class="music-set"><legend>Música y sonido</legend>
+          <label class="field"><span>Música de fondo en la partida</span>${trackSelect('name="musicTrack"')}</label>
+          <p class="hint">«Aleatoria»: en cada partida suena una distinta (sin repetir la anterior). Es de YouTube y suena en su reproductor, pequeño en una esquina. Solo en tu móvil. En la pantalla de inicio no suena nada.</p>
+          <label class="field"><span>Volumen de la música: <b class="music-vol">${musicSettings().vol}%</b></span><input type="range" name="musicVol" min="0" max="100" step="5" value="${musicSettings().vol}" data-in="musicVolLabel"></label>
+          <label class="field"><span>Efectos de sonido: <b class="sfx-vol">${sfxVol()}%</b></span><input type="range" name="sfxVol" min="0" max="100" step="5" value="${sfxVol()}" data-in="sfxVolLabel" aria-label="Volumen de los efectos de sonido"></label>
+          <p class="hint">Por ejemplo, el sonido cuando entra un comandante en el campo. A 0 %, en silencio.</p>
         </fieldset>
         <details><summary>Conexión avanzada</summary>
           <p class="hint">Por defecto se usa el servidor gratuito de PeerJS solo para presentar a los jugadores; la partida va directa entre móviles. Si alguna vez no conectáis por internet (algunas redes móviles lo impiden), añade un servidor TURN.</p>
@@ -534,6 +541,7 @@ SCREENS.settings = {
         </details>
         <button class="btn primary block">Guardar</button>
       </form>
+      ${matSettingsHtml()}
       <h3 class="sec">Datos</h3>
       <button class="btn block" data-a="relang">${s.cardLang !== 'en' ? 'Pasar a castellano los mazos que ya tengo' : 'Pasar al inglés los mazos que ya tengo'}</button>
       <button class="btn block" data-a="pruneCache">Limpiar cartas que no usa ningún mazo</button>
@@ -545,16 +553,13 @@ A.saveSettings = async (f) => {
   const e = f.elements;
   const before = store.settings().cardLang;
   const cardLang = e.cardLang.checked ? 'es' : 'en';
-  const musicUrl = e.musicUrl.value.trim();
-  if (musicUrl && !parseYouTube(musicUrl)) return toast('El enlace de la música no es de YouTube', 'err');
   // Se guardan junto a lo demás (combate visual, aprendiz…), sin borrarlo
   store.saveSettings({
     ...store.settings(),
-    music: e.music.checked,
     prioTimer: e.prioTimer.checked,
     anim: e.anim.checked,
-    musicUrl: musicUrl || DEFAULT_MUSIC,
     musicVol: +e.musicVol.value,
+    sfxVol: +e.sfxVol.value,
     name: e.name.value.trim().slice(0, 24),
     cardLang,
     peerHost: e.peerHost.value.trim(),
@@ -565,6 +570,7 @@ A.saveSettings = async (f) => {
     turnUser: e.turnUser.value.trim(),
     turnPass: e.turnPass.value,
   });
+  setMusicChoice(e.musicTrack.value);
   toast('Ajustes guardados');
   if (cardLang !== before && store.listDecks().length) {
     const ok = await confirmDlg(

@@ -53,7 +53,7 @@ function newLogToasts(v) {
   if (S.room?.offline) return;
   const mine = (e) => e.by === v.me;
   // Los disparos tienen su propio aviso («⚡ Disparo», en game.js): aquí no se repiten
-  const show = fresh.filter((e) => !mine(e) && !e.trig && ['stack', 'reveal', 'roll', 'chat', 'turn', 'warn', 'combat'].includes(e.k)).slice(-2);
+  const show = fresh.filter((e) => !mine(e) && !e.trig && ['stack', 'reveal', 'show', 'roll', 'chat', 'turn', 'warn', 'combat'].includes(e.k)).slice(-2);
   for (const e of show) toast(e.m, e.k === 'warn' ? 'warn' : '');
   // A quien empieza una partida a dos se le avisa de que no roba (es la regla, no un fallo)
   if (fresh.some((e) => e.k === 'nodraw' && mine(e))) toast('No robas: en una partida a dos, quien empieza no roba en su primer turno.', 'warn');

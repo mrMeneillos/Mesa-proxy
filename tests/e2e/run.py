@@ -40,6 +40,11 @@ Deck
 errors = []
 
 
+
+def lives(p):
+    """Todas las vidas de la mesa (la tuya va en el tapete, junto a tu zona de mando; las de los rivales, en sus fichas)."""
+    return ' '.join(p.locator('#app .life').all_inner_texts())
+
 def ctx_page(browser, name):
     ctx = browser.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2, is_mobile=True, has_touch=True, locale='es-ES')
     ctx.add_init_script(f"localStorage.setItem('mtgprox.settings', JSON.stringify({json.dumps(dict(NET, name=name))}))")
@@ -141,20 +146,18 @@ with sync_playwright() as pw:
     # El engranaje de Ajustes se puede tocar (antes lo tapaban las cartas decorativas de la portada)
     a.locator('[data-to=settings]').click(timeout=5000)
     a.wait_for_selector('form[data-submit=saveSettings]')
-    # Ajustes trae la música: activada, al 20 % y con el enlace por defecto; un enlace raro no se guarda
-    assert a.is_checked('input[name=music]') and a.input_value('input[name=musicVol]') == '20'
-    assert 'B_OB2ExizMM' in a.input_value('input[name=musicUrl]')
+    # Ajustes trae la música («Aleatoria» por defecto, al 20 %), los efectos de sonido y el tapete
+    assert a.input_value('select[name=musicTrack]') == 'random' and a.input_value('input[name=musicVol]') == '20'
+    opts = a.locator('select[name=musicTrack] option').all_inner_texts()
+    assert opts[0] == 'Aleatoria' and opts[-1] == 'Sin música' and len(opts) == 9 and 'Nu metal de los 2000' in opts, opts
+    assert a.locator('input[name=sfxVol]').count() == 1 and a.locator('.mat-set .mat-opt').count() >= 6
     assert a.evaluate('document.documentElement.scrollWidth') <= 390
-    a.fill('input[name=musicUrl]', 'no es un enlace')
-    tap(a, 'Guardar')
-    a.wait_for_function("window.__toasts.some((t) => t.includes('no es de YouTube'))")
-    a.fill('input[name=musicUrl]', '')
     # Guardar no borra los ajustes que no están en el formulario (antes se perdían el combate visual y el aprendiz)
     a.evaluate("""() => { const s = JSON.parse(localStorage.getItem('mtgprox.settings')); s.learn = true; s.fx = false; localStorage.setItem('mtgprox.settings', JSON.stringify(s)); }""")
     tap(a, 'Guardar')
     a.wait_for_function("window.__toasts.some((t) => t.includes('Ajustes guardados'))")
     st = a.evaluate("JSON.parse(localStorage.getItem('mtgprox.settings'))")
-    assert st.get('learn') is True and st.get('fx') is False and st['musicVol'] == 20 and 'B_OB2ExizMM' in st['musicUrl'], st
+    assert st.get('learn') is True and st.get('fx') is False and st['musicVol'] == 20 and st['musicTrack'] == 'random', st
     a.evaluate("""() => { const s = JSON.parse(localStorage.getItem('mtgprox.settings')); delete s.learn; s.fx = true; localStorage.setItem('mtgprox.settings', JSON.stringify(s)); }""")
     to_home0 = a.locator('main.home')
     if not to_home0.count():
@@ -400,7 +403,7 @@ with sync_playwright() as pw:
     sheet_btn(a, 'Lanzar')
     time.sleep(0.4)
     assert a.locator('.board .slot.tapped img[alt="Mountain"]').count() == 1
-    assert '17' in a.inner_text('.players'), a.inner_text('.players')
+    assert '17' in lives(a), lives(a)
     # lanzar elfos sin maná: lo explica y deja lanzar igualmente (en solitario se resuelve al momento)
     a.locator('.hcard img[alt="Llanowar Elves"]').first.click(button='right')
     sheet_btn(a, 'Lanzar')
@@ -560,14 +563,15 @@ with sync_playwright() as pw:
     tap(a, 'Ir a robar ›')
     time.sleep(0.2)
     shot(a, '08-solo-turn2')
-    # fondo de la mesa: una de las imágenes de img/mesa/, y que de verdad carga
-    bg = a.evaluate("getComputedStyle(document.body).getPropertyValue('--table-bg')")
-    assert '/img/mesa/' in bg and bg.strip().endswith('.webp")'), bg
-    src = bg.split('"')[1]
+    # Tapete: una de las imágenes de img/mesa/ en tu lado de la mesa, y que de verdad carga; alrededor, el universo
+    src = a.locator('.side.mine .mat img').get_attribute('src')
+    assert '/img/mesa/' in src and src.endswith('.webp'), src
     assert a.evaluate("(u) => new Promise((ok) => { const i = new Image(); i.onload = () => ok(i.naturalWidth > 0); i.onerror = () => ok(false); i.src = u; })", src), src
-    # Música de fondo: suena al entrar en la partida, al 20 %, con el vídeo por defecto, en un reproductor visible
+    assert a.locator('#universe:not([hidden]) canvas').count() == 2
+    # Música de fondo: suena al entrar en la partida, al 20 %, una de las pistas («Aleatoria»), en un reproductor visible
     a.wait_for_function('window.__yt && window.__yt.vol === 20 && window.__yt.played > 0', timeout=6000)
-    assert 'B_OB2ExizMM' in a.evaluate('window.__yt.src'), a.evaluate('window.__yt.src')
+    track = a.evaluate("JSON.parse(localStorage.getItem('mtgprox.lastTrack'))")
+    assert track and track in a.evaluate('window.__yt.src'), (track, a.evaluate('window.__yt.src'))
     # Plegada es una nota de 44 px justo encima de su hueco en la cabecera: no tapa la mesa
     mb = a.locator('#music').bounding_box()
     sb = a.locator('#app .music-slot').bounding_box()
@@ -581,19 +585,15 @@ with sync_playwright() as pw:
     a.wait_for_function('window.__yt.vol === 55')
     assert '55%' in a.inner_text('#sheet .music-vol')
     assert a.evaluate("JSON.parse(localStorage.getItem('mtgprox.settings')).musicVol") == 55
-    a.fill('#sheet input[name=url]', 'vimeo.com/123')
-    sheet_btn(a, 'Poner esta música')
-    a.wait_for_function("window.__toasts.some((t) => t.includes('no es de un vídeo'))")
-    a.fill('#sheet input[name=url]', 'youtu.be/dQw4w9WgXcQ')
-    sheet_btn(a, 'Poner esta música')
-    a.wait_for_function("window.__yt.loads.includes('dQw4w9WgXcQ')")
-    a.locator('#sheet input[data-ch=musicOn]').click()
+    # Una pista concreta; «Sin música» la para; «Aleatoria» vuelve a poner una (al azar)
+    a.select_option('#sheet select[data-ch=musicPick]', 'h_8jNDjVG8E')
+    a.wait_for_function("window.__yt.loads.includes('h_8jNDjVG8E')")
+    assert a.evaluate("JSON.parse(localStorage.getItem('mtgprox.settings')).musicTrack") == 'h_8jNDjVG8E'
+    a.select_option('#sheet select[data-ch=musicPick]', 'off')
     a.wait_for_function("!document.getElementById('music') && window.__yt.destroyed > 0")
-    a.locator('#sheet input[data-ch=musicOn]').click()
+    a.select_option('#sheet select[data-ch=musicPick]', 'random')
     a.wait_for_selector('#music')
-    a.wait_for_function("window.__yt.vol === 55 && window.__yt.src.includes('dQw4w9WgXcQ')")
-    sheet_btn(a, 'La de siempre')
-    a.wait_for_function("window.__yt.loads.includes('B_OB2ExizMM')")
+    a.wait_for_function("window.__yt.vol === 55")
     assert a.evaluate('document.documentElement.scrollWidth') <= 390
     shot(a, '08b-musica')
     a.locator('#sheet .sheet-h [data-a=sheetClose]').first.click()
@@ -606,7 +606,7 @@ with sync_playwright() as pw:
     a.get_by_role('button', name='Salir de pantalla completa').click()
     a.wait_for_function('!document.fullscreenElement', timeout=4000)
     a.get_by_role('button', name='Menú').click()
-    assert a.inner_text('#sheet .bg-credit').startswith('Fondo: ')
+    assert a.inner_text('#sheet .bg-credit').startswith('Tapetes: ')
     # «Créditos» abre la Ayuda en la lista de autores de los fondos
     a.locator('#sheet .bg-credit [data-open=credits]').click()
     a.wait_for_function("document.querySelector('#sheet.open .helpbox details[open] summary')?.textContent === 'Créditos de los fondos'", timeout=4000)
@@ -702,7 +702,7 @@ with sync_playwright() as pw:
     assert b.locator('.hand .hcard').count() == 7
     assert a.locator('.hand .hcard').count() == 7
     # Ana tiene 40 vidas (Commander)
-    assert '40' in a.inner_text('.players')
+    assert '40' in lives(a)
     # ambos se quedan la mano
     tap(a, 'Quedarme')
     tap(b, 'Quedarme')
@@ -776,16 +776,16 @@ with sync_playwright() as pw:
     time.sleep(0.4)
     b.locator('#sheet .sheet-h [data-a=sheetClose]').first.click()
     a.wait_for_timeout(500)
-    assert '35' in a.inner_text('.players') or '15' in a.inner_text('.players'), a.inner_text('.players')
+    assert '35' in lives(a) or '15' in lives(a), lives(a)
     # El invitado deshace su última acción (pasa por el anfitrión) y vuelve a hacerla
-    before_txt = a.inner_text('.players')
+    before_txt = lives(a)
     b.wait_for_selector('.g-top [data-a=gUndo]', timeout=4000)
     assert a.locator('.g-top [data-a=gUndo]').count() == 0
     b.locator('.g-top [data-a=gUndo]').click()
     b.wait_for_selector('#dialog.open', timeout=3000)
     b.locator('#dialog [data-x="1"]').click()
-    a.wait_for_function(f"document.querySelector('.players').innerText !== {json.dumps(before_txt)}", timeout=5000)
-    assert '35' not in a.inner_text('.players') and '15' not in a.inner_text('.players'), a.inner_text('.players')
+    a.wait_for_function(f"[...document.querySelectorAll('#app .life')].map((x) => x.innerText).join(' ') !== {json.dumps(before_txt)}", timeout=5000)
+    assert '35' not in lives(a) and '15' not in lives(a), lives(a)
     a.get_by_role('button', name='Registro').click()
     assert 'Luis deshace' in a.inner_text('#sheet .log'), a.inner_text('#sheet .log')[-300:]
     a.locator('#sheet .sheet-h [data-a=sheetClose]').first.click()
@@ -794,7 +794,7 @@ with sync_playwright() as pw:
     time.sleep(0.4)
     b.locator('#sheet .sheet-h [data-a=sheetClose]').first.click()
     a.wait_for_timeout(500)
-    assert '35' in a.inner_text('.players') or '15' in a.inner_text('.players'), a.inner_text('.players')
+    assert '35' in lives(a) or '15' in lives(a), lives(a)
     # combate: Luis pone un oso en el campo; quien tiene el turno ataca y el otro decide si bloquea
     b.locator('.zone.lib').click()
     sheet_btn(b, 'Buscar una carta')
@@ -851,7 +851,7 @@ with sync_playwright() as pw:
     att.locator('#sheet .sheet-h [data-a=sheetClose]').first.click()
     shot(att, '16c-after-combat')
     # ver el campo del rival
-    a.locator('.pchip').nth(1).click()
+    a.locator('.pchip.otok').first.click()
     time.sleep(0.2)
     shot(a, '17-view-opponent')
     # registro
@@ -865,7 +865,7 @@ with sync_playwright() as pw:
     a.set_viewport_size({'width': 844, 'height': 390})
     a.wait_for_selector('.game.wide .g-side .pchip', timeout=5000)
     assert a.evaluate('document.documentElement.scrollWidth') <= 844
-    assert a.locator('.g-main > .board').bounding_box()['height'] > 200
+    assert a.locator('.g-main .mesa3d').first.bounding_box()['height'] > 200
     assert a.locator('.g-act .g-bar').inner_text().strip()
     a.locator('.pchip').first.click()
     a.locator('.board img[alt="Krenko, Mob Boss"]').first.click(button='right')
@@ -906,7 +906,7 @@ with sync_playwright() as pw:
 
     # el anfitrión recarga la app: recupera la partida y el invitado se reconecta solo
     a.on('dialog', lambda d: d.accept())
-    hand_a = int(b.locator('.pchip').nth(1).locator('.mini').first.inner_text().split()[0])
+    hand_a = int(b.locator('.pchip.otok').first.locator('.mini').first.inner_text().split()[0])
     a.reload()
     a.wait_for_selector('.home')
     tap(a, 'Recuperar partida')
@@ -918,10 +918,10 @@ with sync_playwright() as pw:
         assert 'No te toca robar' in a.inner_text('#dialog')
         a.locator('#dialog [data-x="1"]').click()
     try:
-        b.wait_for_function(f"document.querySelectorAll('.pchip')[1].querySelector('.mini').innerText.trim().startsWith('{hand_a + 1}')", timeout=10000)
+        b.wait_for_function(f"document.querySelector('.pchip.otok').querySelector('.mini').innerText.trim().startsWith('{hand_a + 1}')", timeout=10000)
     except Exception:
         shot(a, 'FAIL-restore-a'); shot(b, 'FAIL-restore-b')
-        print('ERR', errors); print('TOASTS A', a.evaluate('window.__toasts')[-8:]); print('MINI', hand_a, b.locator('.pchip').nth(1).inner_text())
+        print('ERR', errors); print('TOASTS A', a.evaluate('window.__toasts')[-8:]); print('MINI', hand_a, b.locator('.pchip.otok').first.inner_text())
         raise
     shot(a, '20-host-restored')
     browser.close()

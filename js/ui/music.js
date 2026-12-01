@@ -1,19 +1,63 @@
-// Música de fondo en la partida: el audio de un vídeo (o lista) de YouTube, con su reproductor oficial.
-// Solo suena en la pantalla de la partida; al salir se para. Cada jugador lo configura en su móvil
-// (Ajustes o «Música» en el menú de la partida): activada, enlace y volumen (20 % por defecto).
-// El reproductor se ve pequeño en una esquina, como pide YouTube para sus vídeos incrustados.
+// Música de fondo en la partida: el audio de un vídeo de YouTube, con su reproductor oficial (IFrame Player API).
+// No se descarga ni se extrae el audio. Solo suena en la pantalla de la partida (en la de inicio, nada); al salir se
+// para. Cada jugador la elige en su móvil (Ajustes o «Música» en el menú de la partida) y no se sincroniza por la red:
+// «Aleatoria» (por defecto: una pista al azar en cada partida, sin repetir la anterior), una pista o «Sin música»;
+// y el volumen (20 % por defecto). Empieza al entrar en la partida (tras el toque de «Empezar partida»).
+// El reproductor se ve pequeño en una esquina (plegable), como pide YouTube para sus vídeos incrustados.
+// Sin conexión, la partida sigue sin música y sin avisos.
 import { S, SHEETS, A, toast, openSheet, render, afterRender, topSheet } from './core.js';
 import * as store from '../store.js';
 import { esc } from '../util.js';
 
-import { DEFAULT_MUSIC, parseYouTube } from '../youtube.js';
+import { DEFAULT_MUSIC, parseYouTube, TRACKS, RANDOM, NO_MUSIC, trackFor } from '../youtube.js';
+import { sfxVol } from './sfx.js';
 export { DEFAULT_MUSIC, parseYouTube };
 
+// choice: «random», el id de una pista o «off». (Quien la tenía quitada con el ajuste antiguo, sigue sin música.)
 export const musicSettings = () => {
   const s = store.settings();
-  return { on: s.music !== false, url: s.musicUrl || DEFAULT_MUSIC, vol: Number.isFinite(+s.musicVol) ? Math.max(0, Math.min(100, +s.musicVol)) : 20 };
+  const choice = s.musicTrack || (s.music === false ? NO_MUSIC : RANDOM);
+  return { choice, on: choice !== NO_MUSIC, url: nowUrl(), vol: Number.isFinite(+s.musicVol) ? Math.max(0, Math.min(100, +s.musicVol)) : 20 };
 };
-const save = (o) => store.saveSettings({ ...store.settings(), ...o });
+const save = (o) => {
+  try {
+    store.saveSettings({ ...store.settings(), ...o });
+  } catch {}
+};
+
+// La pista de esta partida: se elige una vez por partida (al azar, sin repetir la de la anterior, o la elegida)
+let game = { gid: null, id: null };
+function nowUrl() {
+  return game.id ? `https://www.youtube.com/watch?v=${game.id}` : '';
+}
+function trackForGame() {
+  const gid = S.room?.view?.gid || null;
+  if (!gid) return null;
+  if (game.gid !== gid) {
+    const s = store.settings();
+    const choice = s.musicTrack || (s.music === false ? NO_MUSIC : RANDOM);
+    game = { gid, id: trackFor(choice, store.get('lastTrack', null)) };
+    if (game.id) store.set('lastTrack', game.id);
+  }
+  return game.id;
+}
+// Cambia la elección (desde Ajustes o el panel «Música»): suena ya la nueva
+export function setMusicChoice(choice) {
+  const c = choice === NO_MUSIC || choice === RANDOM || TRACKS.some((t) => t.id === choice) ? choice : RANDOM;
+  save({ musicTrack: c, music: c !== NO_MUSIC });
+  if (game.gid) {
+    game.id = trackFor(c, game.id || store.get('lastTrack', null));
+    if (game.id) store.set('lastTrack', game.id);
+  }
+  syncMusic();
+}
+export const trackName = (id) => TRACKS.find((t) => t.id === id)?.name || '';
+// El desplegable: «Aleatoria», una opción por pista y «Sin música»
+export const trackSelect = (attr) => {
+  const c = musicSettings().choice;
+  const opt = (v, t) => `<option value="${v}" ${c === v ? 'selected' : ''}>${esc(t)}</option>`;
+  return `<select ${attr} aria-label="Música de fondo">${opt(RANDOM, 'Aleatoria')}${TRACKS.map((t) => opt(t.id, t.name)).join('')}${opt(NO_MUSIC, 'Sin música')}</select>`;
+};
 
 let api = null; // promesa de la API de YouTube
 let player = null;
@@ -44,8 +88,9 @@ function loadApi() {
 
 // Llamado tras cada render: pone o quita la música según la pantalla y los ajustes
 export function syncMusic() {
-  const m = musicSettings();
-  const want = S.screen === 'game' && m.on && !!parseYouTube(m.url);
+  const id = S.screen === 'game' ? trackForGame() : null;
+  const m = { ...musicSettings(), url: nowUrl() };
+  const want = !!id && !!parseYouTube(m.url);
   if (!want) return stop();
   place();
   if (current === m.url && box?.isConnected) return; // ya suena (o está cargando) esta
@@ -132,8 +177,8 @@ async function start(m) {
       },
     });
   } catch (e) {
-    console.warn('Música', e);
-    toast('No se pudo cargar la música de YouTube (¿sin conexión?)', 'warn');
+    // Sin conexión (o YouTube bloqueado): la partida sigue, sin música y sin avisos
+    console.info('Música: no se pudo cargar YouTube', e?.message || e);
     stop();
   }
 }
@@ -183,47 +228,38 @@ A.musicSheet = () => {
 };
 SHEETS.music = {
   form: true, // con campos: no se redibuja con cada novedad de la red (cortaría el deslizador)
-  title: () => 'Música de fondo',
+  title: () => 'Música y sonido',
   html: () => {
     const m = musicSettings();
+    const fx = sfxVol();
     return `<div class="music-sheet">
-      <label class="home-lang"><span><b>Música en la partida</b><small>El audio de un vídeo o una lista de YouTube mientras juegas. Solo en tu móvil.</small></span>
-        <input type="checkbox" class="switch" data-ch="musicOn" ${m.on ? 'checked' : ''}></label>
-      <label class="field"><span>Volumen: <b class="music-vol">${m.vol}%</b></span><input type="range" min="0" max="100" step="5" value="${m.vol}" data-in="musicVol" aria-label="Volumen de la música"></label>
-      <form class="music-url" data-submit="musicUrl">
-        <label class="field"><span>Enlace de YouTube</span><input name="url" type="text" inputmode="url" autocomplete="off" spellcheck="false" value="${esc(m.url)}" placeholder="https://www.youtube.com/watch?v=…" required></label>
-        <div class="row2"><button class="btn primary">Poner esta música</button><button type="button" class="btn" data-a="musicDefault">La de siempre</button></div>
-      </form>
-      ${blocked ? '<p class="check bad">Tu navegador no deja que suene sola: toca la nota ♪ de la esquina o el botón «Poner esta música».</p>' : ''}
+      <label class="field"><span><b>Música de fondo</b> <small>Solo en tu móvil. Ahora: ${esc(trackName(game.id) || 'ninguna')}</small></span>${trackSelect('data-ch="musicPick"')}</label>
+      <label class="field"><span>Volumen de la música: <b class="music-vol">${m.vol}%</b></span><input type="range" min="0" max="100" step="5" value="${m.vol}" data-in="musicVol" aria-label="Volumen de la música"></label>
+      <label class="field"><span>Efectos de sonido: <b class="sfx-vol">${fx}%</b></span><input type="range" min="0" max="100" step="5" value="${fx}" data-in="sfxVol" aria-label="Volumen de los efectos de sonido"></label>
+      <p class="hint">La música es de YouTube y suena en su reproductor, pequeño en la esquina. Con «Aleatoria», cada partida una distinta.</p>
+      ${blocked ? '<p class="check bad">Tu navegador no deja que suene sola: toca la nota ♪ de la esquina.</p>' : ''}
     </div>`;
   },
 };
-A.musicOn = (on) => {
-  save({ music: !!on });
-  syncMusic();
+A.musicPick = (v) => {
+  setMusicChoice(v);
+  if (player && ready) {
+    player.playVideo();
+    setBlocked(false);
+  }
+  render();
 };
+// Compatibilidad: el interruptor antiguo de «música sí o no»
+A.musicOn = (on) => setMusicChoice(on ? RANDOM : NO_MUSIC);
 A.musicVol = (v, el) => {
   setMusicVolume(v);
   const b = el?.closest('.field')?.querySelector('.music-vol');
   if (b) b.textContent = `${Math.round(+v)}%`;
 };
-A.musicUrl = (f) => {
-  const url = f.elements.url.value.trim();
-  if (!parseYouTube(url)) return toast('Ese enlace no es de un vídeo o una lista de YouTube', 'err');
-  save({ musicUrl: url, music: true });
-  if (player && ready) {
-    change(url);
-    player.playVideo();
-    setBlocked(false);
-  } else syncMusic();
-  toast('Música cambiada');
-  render();
-};
-A.musicDefault = () => {
-  save({ musicUrl: DEFAULT_MUSIC });
-  syncMusic();
-  toast('Música de siempre');
-  render();
+A.sfxVol = (v, el) => {
+  save({ sfxVol: Math.max(0, Math.min(100, Math.round(+v || 0))) });
+  const b = el?.closest('.field')?.querySelector('.sfx-vol');
+  if (b) b.textContent = `${Math.round(+v)}%`;
 };
 
 afterRender.push(syncMusic);

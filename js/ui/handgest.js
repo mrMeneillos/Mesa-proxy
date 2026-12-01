@@ -1,10 +1,11 @@
 // Gestos sobre las cartas de la mano:
-//  · un toque: la carta en grande para leerla (tras esperar un instante por si llega el segundo toque); sus acciones,
-//    con una pulsación larga o clic derecho (core.js, data-lp);
-//  · doble toque (o doble clic): «Lanzar» (o «Jugar tierra» si es una tierra);
+//  · con el dedo: el primer toque solo la selecciona (si la puedes pagar, se eleva y se iluminan sus fuentes de
+//    maná); el segundo toque la lanza. Para leerla en grande, la lupa que sale encima al seleccionarla;
+//  · con ratón: un clic abre sus acciones (tras esperar un instante por si llega el segundo); doble clic, «Lanzar»;
+//  · sus acciones, con una pulsación larga o clic derecho (core.js, data-lp);
 //  · arrastrarla hacia el campo de batalla (hacia arriba, o mantenerla pulsada y moverla): al soltarla en el campo,
 //    «Lanzar» igual que con el doble toque. La mano se sigue desplazando de lado con el dedo.
-import { S, A } from './core.js';
+import { S, A, lastPointer } from './core.js';
 import { isLand, creatureNow } from '../cardinfo.js';
 
 const DOUBLE_MS = 280; // tiempo para el segundo toque
@@ -38,6 +39,15 @@ window.addEventListener(
     // Pulsación larga: ya ha abierto el menú el manejador general (data-lp)
     if (press?.long) return;
     const iid = el.dataset.i;
+    // Con el dedo: primer toque, seleccionar; segundo toque en la misma, lanzarla
+    if (lastPointer() !== 'mouse') {
+      if (S.handSel === iid) {
+        A.handSelect?.(null);
+        navigator.vibrate?.(10);
+        play(iid);
+      } else A.handSelect?.(iid);
+      return;
+    }
     if (tap && tap.iid === iid) {
       clearTimeout(tap.t);
       tap = null;
@@ -55,7 +65,7 @@ window.addEventListener(
 function board() {
   // Tu campo de batalla: la zona de la mesa por encima de tu mano (sin la barra de abajo). En el ordenador se ven
   // dos campos (el del rival arriba): vale tu mitad entera
-  return document.querySelector('#app .game .half.mine') || document.querySelector('#app .game .board') || document.querySelector('#app .board');
+  return document.querySelector('#app .game .half.mine') || document.querySelector('#app .game .board.me') || document.querySelector('#app .board');
 }
 function overBoard(x, y) {
   const b = board();
@@ -73,7 +83,7 @@ window.addEventListener(
     const el = handCard(e.target);
     if (!el || e.button !== 0) return;
     press = { iid: el.dataset.i, el, x: e.clientX, y: e.clientY, t0: Date.now(), id: e.pointerId, mouse: e.pointerType === 'mouse', drag: false, long: false };
-    press.lt = setTimeout(() => press && !press.drag && (press.long = true), 450);
+    if (!press.mouse) press.lt = setTimeout(() => press && !press.drag && (press.long = true), 450);
   },
   true
 );
@@ -117,6 +127,7 @@ function startDrag(e) {
   else g.textContent = press.el.textContent;
   document.body.appendChild(g);
   press.ghost = g;
+  S.handSel = press.iid;
   A.payHint?.(press.iid, { drag: true }); // se iluminan las fuentes que pagarían la carta (o se avisa si no llega)
   press.el.classList.add('dragging');
   document.body.classList.add('hand-drag');
@@ -143,6 +154,7 @@ function endPress(e, cancelled) {
     return;
   }
   swallow = Date.now() + 400;
+  S.handSel = null;
   A.payHint?.(null);
   p.el.classList.remove('dragging');
   document.body.classList.remove('hand-drag');

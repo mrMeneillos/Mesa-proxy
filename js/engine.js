@@ -110,8 +110,14 @@ export function createGame({ settings, seats, getDef, rng, first: drawn = null }
 // a la del mazo. Así casi no salen manos sin tierras o solo con tierras.
 // Solo se ejecuta en el anfitrión y no cambia qué cartas hay en la biblioteca, solo su orden.
 export const SMOOTH_TRIES = 3;
+// Barajar avisa a la interfaz (para la animación) con un contador por jugador: nunca con el orden de las cartas
+function shuffled(st, pid) {
+  st.shuf ||= {};
+  st.shuf[pid] = (st.shuf[pid] || 0) + 1;
+}
 function shuffleForHand(st, pid, getDef, rng) {
   const lib = st.zones[pid].library;
+  shuffled(st, pid);
   shuf(lib, rng);
   if (!st.settings.smooth || lib.length <= 7) return;
   const land = (iid) => isLand(getDef(st.cards[iid].def));
@@ -149,6 +155,7 @@ export function log(st, m, extra = {}) {
     return;
   }
   const e = { i: st.nid++, t: Date.now(), m, k: extra.k || '', by: extra.by || null };
+  if (extra.to) e.to = extra.to; // solo lo ven estos jugadores
   if (extra.trig) {
     // Disparo de una carta: los móviles lo notifican; a los rivales, con su texto para que lo comprueben
     e.trig = extra.trig;
@@ -213,6 +220,8 @@ function resetPerm(c) {
 // Mueve una carta a una zona. Devuelve la carta o null si era una ficha y deja de existir.
 function moveTo(st, c, to, ctx, { pos = 'top', ctrl, down = false, x = 0 } = {}) {
   const from = c.z;
+  // Si sale de la mano, deja de estar revelada (aunque vaya al campo, al cementerio o a la biblioteca)
+  if (from === 'hand' && to !== 'hand' && st.shown?.length) st.shown = st.shown.filter((r) => r.iid !== c.iid);
   // Sale del campo: puede activar disparos («when ~ dies», «whenever another creature dies»...)
   if (from === 'battlefield' && to !== 'battlefield' && ctx) {
     const d = ctx.getDef(c.def);
@@ -259,6 +268,9 @@ function moveTo(st, c, to, ctx, { pos = 'top', ctrl, down = false, x = 0 } = {})
   }
   c.z = to;
   c.zp = zp;
+  // Entra el comandante de alguien en el campo (al resolverse, no al lanzarlo; y cada vez que vuelva a entrar):
+  // aviso para que cada móvil haga sonar su efecto
+  if (to === 'battlefield' && from !== 'battlefield' && c.cmd && !c.down) st.cmdIn = { n: (st.cmdIn?.n || 0) + 1, pid: c.owner, iid: c.iid };
   if (to === 'stack') return c;
   const arr = st.zones[zp][to];
   if (to === 'library' && pos !== 'bottom') arr.unshift(c.iid);
@@ -1508,6 +1520,13 @@ export function viewFor(st, pid) {
       }
   }
   for (const it of st.stack) if (it.iid) add(it.iid);
+  // Cartas reveladas: a quien deba verlas le llega SOLO esa carta (qué carta es y su sitio en la mano), con un
+  // identificador del revelado (no el de la carta); el dueño sabe cuáles tiene reveladas y a quién
+  for (const r of liveShown(st)) {
+    const c = st.cards[r.iid];
+    if (r.owner === pid) (zones[pid].myShown ||= []).push({ iid: r.iid, to: r.to, until: r.until });
+    else if (r.to === 'all' || r.to.includes(pid)) (zones[r.owner].shown ||= []).push({ rid: r.rid, pos: st.zones[r.owner].hand.indexOf(r.iid), def: c.def, face: c.face || 0 });
+  }
   return {
     v: st.v,
     me: pid,
@@ -1521,12 +1540,14 @@ export function viewFor(st, pid) {
     stats: st.stats || null,
     fog: st.fog ?? null, // niebla de este turno (para la vista previa de los bloqueos)
     combatFx: st.combatFx || null, // golpes del último combate (animación)
+    shuf: { ...(st.shuf || {}) }, // cuántas veces ha barajado cada jugador (animación; sin el orden)
+    cmdIn: st.cmdIn || null, // el último comandante que ha entrado en el campo (sonido)
     died: st.died || [], // últimas criaturas muertas por daño (animación)
     pendingTrig: st.pendingTrig || [],
     gid: st.gid,
     // Elecciones pendientes (regla de leyendas, descartarse): del descarte no se envía qué cartas hay
     pendingChoice: (st.pendingChoice || []).map((x) => (x.kind === 'discard' ? { id: x.id, kind: x.kind, pid: x.pid, n: x.n, max: x.max } : x)),
-    log: st.log.slice(-120),
+    log: st.log.filter((e) => !e.to || e.to.includes(pid)).slice(-120),
     reveal: st.reveal,
     over: st.over,
   };
@@ -1536,6 +1557,7 @@ export function defIdsInView(view) {
   const s = new Set();
   for (const c of Object.values(view.cards)) if (c.def) s.add(c.def);
   if (view.reveal) for (const r of view.reveal.list) s.add(r.def);
+  for (const z of Object.values(view.zones || {})) for (const r of z.shown || []) s.add(r.def);
   return s;
 }
 
@@ -1581,6 +1603,7 @@ const ACTIONS = {
 
   shuffle(st, P, a, ctx) {
     shuf(st.zones[P.id].library, ctx.rng);
+    shuffled(st, P.id);
     log(st, `${P.name} baraja su biblioteca.`, { by: P.id });
   },
 
@@ -1630,7 +1653,10 @@ const ACTIONS = {
     const ctrl = a.to === 'battlefield' && from !== 'battlefield' ? P.id : undefined;
     const r = moveTo(st, c, a.to, ctx, { pos: a.pos, ctrl, down: !!a.down });
     log(st, describeMove(st, P, c, nm, from, a.to, a.pos) + (r ? '' : ' La ficha deja de existir.'), { by: P.id });
-    if (a.to === 'library' && a.shuffle) shuf(st.zones[c.owner].library, ctx.rng);
+    if (a.to === 'library' && a.shuffle) {
+      shuf(st.zones[c.owner].library, ctx.rng);
+      shuffled(st, c.owner);
+    }
   },
 
   // Jugar una tierra desde la mano
@@ -2382,6 +2408,33 @@ const ACTIONS = {
     log(st, `${P.name} revela ${a.what === 'hand' ? 'su mano' : ''}: ${names.join(', ')}.`, { k: 'reveal', by: P.id });
   },
 
+  // Revelar cartas de tu mano a todos o a un jugador, hasta que las ocultes, hasta el final del turno o mientras
+  // sigan en tu mano. Solo esas cartas viajan (y solo a quien deben verlas); el resto de la mano, como dorsos.
+  show(st, P, a, ctx) {
+    const hand = st.zones[P.id].hand;
+    const iids = a.all ? [...hand] : hand.includes(a.iid) ? [a.iid] : [];
+    if (!iids.length) return err(a.all ? 'No tienes cartas en la mano' : 'Esa carta no está en tu mano');
+    let to = 'all';
+    if (a.to && a.to !== 'all') {
+      const T = st.players.find((p) => p.id === a.to && p.id !== P.id);
+      if (!T) return err('Ese jugador no está en la partida');
+      to = [T.id];
+    }
+    const until = ['hide', 'eot', 'hand'].includes(a.until) ? a.until : 'hide';
+    st.shown = (st.shown || []).filter((r) => !iids.includes(r.iid));
+    for (const iid of iids) st.shown.push({ rid: st.nid++, iid, owner: P.id, to, until, turn: st.turn.n });
+    const names = iids.map((i) => nameFor(st, st.cards[i], ctx));
+    const who = to === 'all' ? null : [P.id, ...to];
+    const whom = to === 'all' ? '' : ` a ${st.players.find((p) => p.id === to[0]).name}`;
+    // El registro, solo para quienes la han visto
+    log(st, a.all ? `${P.name} revela su mano${whom}: ${names.join(', ')}.` : `${P.name} revela ${names[0]}${whom}.`, { k: 'show', by: P.id, to: who });
+  },
+  unshow(st, P, a) {
+    const before = (st.shown || []).length;
+    st.shown = (st.shown || []).filter((r) => r.owner !== P.id || (!a.all && r.iid !== a.iid));
+    if (st.shown.length === before) return err('No había nada revelado');
+  },
+
   roll(st, P, a, ctx) {
     const sides = [2, 6, 20].includes(a.sides) ? a.sides : 6;
     const r = 1 + Math.floor(ctx.rng() * sides);
@@ -2511,6 +2564,7 @@ export function apply(st, pid, a, ctx) {
     return { ok: false, err: res.err, priv: ctx.priv };
   }
   checkState(st, ctx);
+  pruneShown(st);
   if (a.type === 'cast') statCount(st, P.id, 'spells');
   if (a.type === 'play') statCount(st, P.id, 'lands');
   // En solitario no hay a quién pasar la prioridad: lo que haya en la pila se resuelve solo
@@ -2526,6 +2580,17 @@ export function apply(st, pid, a, ctx) {
   statLife(st, lifeB);
   st.v++;
   return { ok: true, priv: [...(res.priv || []), ...ctx.priv] };
+}
+
+// Revelados que ya no valen: la carta salió de la mano de su dueño, o era «hasta el final del turno» y el turno acabó
+function liveShown(st) {
+  return (st.shown || []).filter((r) => {
+    const c = st.cards[r.iid];
+    return c && c.z === 'hand' && st.zones[r.owner]?.hand.includes(r.iid) && (r.until !== 'eot' || r.turn === st.turn?.n);
+  });
+}
+function pruneShown(st) {
+  if (st.shown?.length) st.shown = liveShown(st);
 }
 
 // Tras cada acción: acciones basadas en estado (criaturas, auras, leyendas, quién ha perdido) y disparos

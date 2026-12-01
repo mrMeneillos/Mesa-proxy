@@ -170,7 +170,8 @@ const MAX_STEPS = 20000;
 // Plan para pagar un coste: qué fuentes girar y con qué maná. { ok, taps, life, missing }
 // La parte de color se busca probando combinaciones (empezando por los colores con menos fuentes);
 // el genérico se cubre después con lo que sobre.
-export function planPayment(pool, sources, cost) {
+// opts.maxLife: vidas que tiene el jugador (el pirexiano solo se paga con vidas si le llegan); sin él, sin límite.
+export function planPayment(pool, sources, cost, { maxLife = Infinity } = {}) {
   const first = allocate(pool, cost);
   if (first.done) return { ok: true, taps: [], life: 0 };
   const L = first.left;
@@ -240,7 +241,7 @@ export function planPayment(pool, sources, cost) {
       }
     }
     // 3) pirexiano: 2 vidas en vez de maná
-    if (u.phy) dfs(k + 1, used, floating, taps, life + 2);
+    if (u.phy && life + 2 <= maxLife) dfs(k + 1, used, floating, taps, life + 2);
   }
   dfs(0, new Set(), {}, [], 0);
   if (best) return best;
@@ -268,3 +269,46 @@ function missingOf(L, sources) {
 
 // Cuánto maná más podría generar un jugador girando sus fuentes
 export const potential = (sources) => sources.reduce((n, s) => n + Math.max(...s.opts.map((o) => o.bundle.length)), 0);
+
+// ---------- estimación para la mano (elevar la carta e iluminar sus fuentes) ----------
+// Caras que se pueden lanzar desde la mano: las dos en las cartas modales de doble cara, las partidas y las
+// aventuras; en las que se transforman (y las demás), solo la de delante.
+const BOTH_FACES = new Set(['modal_dfc', 'split', 'adventure']);
+export function castFaces(d) {
+  if (!d?.faces || d.faces.length < 2 || !BOTH_FACES.has(d.layout)) return [0];
+  return d.faces.map((_, i) => i);
+}
+
+// ¿Se puede pagar esta carta con lo que hay ahora? Es una estimación: X vale 0 y no cuenta reducciones ni costes
+// adicionales. pool: maná flotante; sources: fuentes sin girar (manaSources); life: vidas (para el pirexiano).
+// Devuelve { ok, face, cost, taps: [{ iid, bundle }], life } con una combinación válida: primero el maná flotante,
+// luego las fuentes de un solo color y, si hace falta, las que dan varios colores.
+// {2/W}: se prueba a pagar el color o dos genéricos (lo que salga).
+export function payEstimate(d, { pool = {}, sources = [], life = Infinity, extra = 0 } = {}) {
+  let first = null;
+  for (const face of castFaces(d)) {
+    const base = parseCost(manaCostOf(d, face), 0, extra);
+    for (const cost of twobChoices(base)) {
+      const plan = planPayment(pool, sources, cost, { maxLife: life });
+      if (plan.ok) return { ok: true, face, cost: base, taps: plan.taps, life: plan.life };
+      first ||= { ok: false, face, cost: base, taps: [], life: 0, missing: plan.missing };
+    }
+  }
+  return first;
+}
+
+// Las formas de pagar los {2/C}: cada uno, con su color o con dos genéricos (como mucho 8 combinaciones)
+function twobChoices(cost) {
+  const n = Math.min(cost.twob.length, 3);
+  if (!n) return [cost];
+  const out = [];
+  for (let m = 0; m < 1 << n; m++) {
+    const c = { ...cost, need: { ...cost.need }, hyb: [...cost.hyb], phy: [...cost.phy], twob: [] };
+    cost.twob.forEach((col, i) => {
+      if (i < n && m & (1 << i)) c.generic += 2;
+      else c.need[col]++;
+    });
+    out.push(withTotal(c));
+  }
+  return out;
+}

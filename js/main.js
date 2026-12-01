@@ -10,6 +10,9 @@ import './ui/priotimer.js';
 import './ui/stats.js';
 import './ui/anim.js';
 import './ui/handgest.js';
+import './ui/sfx.js';
+import './ui/universe.js';
+import './ui/mats.js';
 
 initEvents();
 

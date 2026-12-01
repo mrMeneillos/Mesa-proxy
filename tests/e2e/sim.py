@@ -37,6 +37,25 @@ DECK_PAIN = """Deck
 """
 
 
+
+def hand_point(p, alt, timeout=4):
+    """Centro de una carta de la mano cuando ya está quieta y es ella la que queda bajo el puntero."""
+    sel = f'.hand .hcard:has(img[alt="{alt}"])'
+    loc = p.locator(sel).first
+    loc.scroll_into_view_if_needed()
+    end = time.time() + timeout
+    last = None
+    while time.time() < end:
+        hb = loc.bounding_box()
+        if hb:
+            x, y = hb['x'] + hb['width'] / 2, hb['y'] + hb['height'] / 2
+            hit = p.evaluate("([x, y, alt]) => { const el = document.elementFromPoint(x, y)?.closest('.hand .hcard'); return !!el && el.querySelector('img')?.alt === alt && !document.getAnimations().some((a) => a.playState === 'running' && a.effect?.target?.closest?.('.hand, .fly')); }", [x, y, alt])
+            if hit and last and abs(last[0] - x) < 1 and abs(last[1] - y) < 1:
+                return x, y
+            last = (x, y)
+        time.sleep(0.15)
+    raise AssertionError(f'la carta {alt} no queda quieta bajo el puntero')
+
 def undo_btn(p):
     return p.locator('.g-top [data-a=gUndo]')
 
@@ -88,11 +107,15 @@ with sync_playwright() as pw:
     assert player(a, 'Luis')['life'] == 20
     assert 'Ana deshace' in logs(a), logs(a)[-300:]
     check_views(a, both)
-    # En el móvil, un toque en la carta de la mano la enseña en grande, sola; el botón de debajo la traduce
+    # En el móvil, el primer toque en la carta de la mano solo la selecciona (se eleva: se puede pagar); la lupa la
+    # enseña en grande, sola; el botón de debajo la traduce
     close_sheets(a)
     a.locator('.hand .hcard:has(img[alt="Lightning Bolt"])').first.tap()
-    a.wait_for_selector('.zoomv .zv-card', timeout=3000)
+    a.wait_for_selector('.hand .hslot.sel .hcard.lift', timeout=3000)
     assert not sheet_open(a), 'un toque no abre las acciones'
+    a.locator('.hand .hslot.sel .hzoom').tap()
+    a.wait_for_selector('.zoomv .zv-card', timeout=3000)
+    assert not sheet_open(a), 'la lupa no abre las acciones'
     # Se puede pagar: se ilumina la montaña que se giraría y se dice debajo de la carta
     assert a.locator('#app .board .cd.pay-hi').count() == 1, a.locator('#app .board .cd.pay-hi').count()
     assert 'Se pagaría con Mountain' in a.inner_text('.zoomv .zv-pay'), a.inner_text('.zoomv')
@@ -125,13 +148,15 @@ with sync_playwright() as pw:
     close_sheets(a)
     until(lambda: a.locator('.pay-hi').count() == 0, 3, 'al cerrar el menú se apaga')
     # Arrastrar con el ratón desde la mano hasta tu campo (abajo, con el del rival encima) lanza la carta
-    hb = a.locator('.hand .hcard:has(img[alt="Lightning Bolt"])').first.bounding_box()
+    x0, y0 = hand_point(a, 'Lightning Bolt')
     mb = a.locator('#app .half.mine .board').first.bounding_box()
-    x0, y0 = hb['x'] + hb['width'] / 2, hb['y'] + hb['height'] / 2
     a.mouse.move(x0, y0)
     a.mouse.down()
     a.mouse.move(x0 + 20, y0 - 20, steps=4)
     a.mouse.move(mb['x'] + mb['width'] / 2, mb['y'] + mb['height'] / 2, steps=10)
+    if not (a.locator('.drag-ghost.ok').count() == 1 and a.locator('#app .drop-hot').count() == 1):
+        print('DIAG3', a.evaluate("() => { const r = (s) => { const e = document.querySelector(s); if (!e) return null; const b = e.getBoundingClientRect(); return [Math.round(b.left), Math.round(b.top), Math.round(b.right), Math.round(b.bottom)]; }; return { body: document.body.className, ghost: document.querySelector('.drag-ghost')?.className, half: r('#app .game .half.mine'), board: r('#app .half.mine .board'), hand: r('#app .hand'), hot: [...document.querySelectorAll('.drop-hot')].map((e) => e.className), sheet: !!document.querySelector('#sheet.open'), zoom: !!document.querySelector('.zoomv') }; }"), (x0, y0), mb)
+        shot(a, 'diag-arrastre')
     assert a.locator('.drag-ghost.ok').count() == 1 and a.locator('#app .drop-hot').count() == 1, 'tu campo se marca al pasar la carta'
     assert a.locator('#app .board .cd.pay-hi').count() == 1, 'al arrastrar también se ilumina lo que pagaría'
     shot(a, 'sim-00-pc-arrastrar')
@@ -270,7 +295,7 @@ with sync_playwright() as pw:
     assert '«Atacar»' not in guide(a), guide(a)
     # Todo cabe a 360 px con la guía, el deshacer y el botón del aprendiz
     assert a.evaluate('document.documentElement.scrollWidth') <= 360
-    assert a.locator('.g-top .phase').bounding_box()['width'] >= 60, a.locator('.g-top .phase').bounding_box()
+    assert a.locator('.pbar .phase').bounding_box()['width'] >= 60, a.locator('.pbar .phase').bounding_box()  # la fase va en la barra entre los rivales y tu mesa
     trig0 = sum('Goblin Guide' in t and 'hazlo a mano' in t for t in toasts(a))
     a.locator('.board .cd:has(img[alt="Goblin Guide"])').first.click()
     until(lambda: 'Atacan una criatura' in guide(a), 5, 'la guía cuenta el atacante')
@@ -678,14 +703,13 @@ with sync_playwright() as pw:
     # Arrastrar la otra hacia arriba hasta el campo
     close_sheets(b)
     b.locator('.hand .hcard:has(img[alt="Grizzly Bears"])').first.scroll_into_view_if_needed()
-    hb = b.locator('.hand .hcard:has(img[alt="Grizzly Bears"])').first.bounding_box()
+    x0, y0 = hand_point(b, 'Grizzly Bears')
     bb = b.locator('#app .board').first.bounding_box()
-    x0, y0 = hb['x'] + hb['width'] / 2, hb['y'] + hb['height'] / 2
     b.mouse.move(x0, y0)
     b.mouse.down()
     b.mouse.move(x0, y0 - 30, steps=4)
     b.mouse.move(bb['x'] + bb['width'] / 2, bb['y'] + bb['height'] / 2, steps=10)
-    assert b.locator('.drag-ghost.ok').count() == 1 and b.locator('#app .board.drop-hot').count() == 1, 'se ve la carta arrastrada sobre el campo'
+    assert b.locator('.drag-ghost.ok').count() == 1 and b.locator('#app :is(.board, .half.mine).drop-hot').count() == 1, 'se ve la carta arrastrada sobre el campo (se resalta tu lado del tapete)'
     shot(b, 'sim-11d-arrastrar')
     b.mouse.up()
     finish_cast(n0 + 2, 'arrastrar: el oso se lanza')
@@ -697,13 +721,17 @@ with sync_playwright() as pw:
     bal = b.locator('.hand .hcard:has(img[alt="Leatherback Baloth"])').first
     bal.scroll_into_view_if_needed()
     if 'cant' in (bal.get_attribute('class') or ''):
-        hb = bal.bounding_box()
-        x0, y0 = hb['x'] + hb['width'] / 2, hb['y'] + hb['height'] / 2
+        x0, y0 = hand_point(b, 'Leatherback Baloth')
         b.mouse.move(x0, y0)
         b.mouse.down()
         b.mouse.move(x0, y0 - 30, steps=4)
         b.mouse.move(x0, y0 - 120, steps=6)
-        assert b.locator('body.pay-short').count() == 1 and 'No tienes suficiente maná' in b.inner_text('#payMsg'), 'aviso de maná insuficiente'
+        try:
+            until(lambda: b.locator('body.pay-short').count() == 1 and b.locator('#payMsg').count() == 1, 3, 'aviso de maná insuficiente')
+        except AssertionError:
+            print('DIAG', b.evaluate("() => [document.body.className, !!document.querySelector('.drag-ghost'), document.querySelector('.hand .hcard:has(img[alt=\"Leatherback Baloth\"])')?.className, window.__mesa.S.handSel]"))
+            raise
+        assert 'Puede que no tengas maná suficiente' in b.inner_text('#payMsg'), 'texto del aviso de maná'
         assert b.locator('.board .cd.pay-hi').count() == 0
         shot(b, 'sim-11d2-sin-mana')
         b.mouse.move(x0, y0, steps=6)
@@ -713,10 +741,14 @@ with sync_playwright() as pw:
     else:
         print('    (el Baloth se puede pagar: no se prueba el aviso)')
     # Arrastrar una que sí se puede pagar ilumina lo que la pagaría (lo comprueba la partida en el ordenador)
-    # En el móvil un toque solo enseña la carta; el menú sale con clic derecho (o pulsación larga)
+    # En el móvil un toque solo selecciona la carta (una tierra no se eleva: no se paga) y la lupa la enseña; el menú
+    # sale con clic derecho (o pulsación larga)
     fetch(b, [('Forest', 'A la mano')])
     close_sheets(b)
     b.locator('.hand .hcard:has(img[alt="Forest"])').first.tap()
+    b.wait_for_selector('.hand .hslot.sel', timeout=3000)
+    assert b.locator('.hand .hcard.lift').count() == 0, 'una tierra no se eleva'
+    b.locator('.hand .hslot.sel .hzoom').tap()
     b.wait_for_selector('.zoomv .zv-card', timeout=3000)
     assert not sheet_open(b), 'un toque no abre las acciones'
     assert b.locator('.pay-hi').count() == 0 and b.locator('.zoomv .zv-pay').count() == 0, 'una tierra no se paga'

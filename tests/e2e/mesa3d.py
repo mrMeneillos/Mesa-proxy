@@ -1,0 +1,507 @@
+"""Mesa en 3D y multijugador: partidas de 2, 4 y 6 jugadores en vertical (360 px), en el móvil girado y en el PC.
+
+Comprueba:
+· que barajar no envía el orden de la biblioteca a nadie (se espían los mensajes que llegan a cada invitado) y que
+  los demás ven la animación de barajar;
+· que en una partida de 4 jugadores nadie recibe cartas ocultas de otro (manos y bibliotecas);
+· que los contadores de las pilas (biblioteca, cementerio, exilio) son correctos en todos los móviles tras mover cartas;
+· que al pasar el ratón por una carta pagable se elevan la carta y sus fuentes de maná, y con una no pagable no pasa
+  nada; en el móvil, el primer toque la selecciona y el segundo la lanza (con el aviso si puede que no llegue el maná);
+· las fichas de los rivales, el rival ampliado (cerrar y deslizar) y que nada desborde a 360 px ni en horizontal;
+  botones de 44 px como mínimo.
+Se lanza como run.py (servidor PeerJS local y python3 -m http.server 8080). MESA3D_ONLY=2,4,6 elige las partidas.
+"""
+import json, os, sys, time
+from playwright.sync_api import sync_playwright
+sys.path.insert(0, os.path.dirname(__file__))
+from mock_scryfall import handle
+from mock_youtube import mock_youtube
+
+BASE = 'http://localhost:8080/'
+SHOTS = '/tmp/shots-mesa3d'
+os.makedirs(SHOTS, exist_ok=True)
+NET = {'peerHost': '127.0.0.1', 'peerPort': '9000', 'peerPath': '/myapp', 'peerSecure': False, 'cardLang': 'en', 'prioTimer': False, 'anim': False, 'music': {'on': False}}
+ONLY = os.environ.get('MESA3D_ONLY', '2,4,6')
+NAMES = ['Ana', 'Luis', 'Marta', 'Pablo', 'Iker', 'Sara']
+
+DECK = """Deck
+16 Mountain
+16 Forest
+4 Lightning Bolt
+4 Grizzly Bears
+4 Llanowar Elves
+4 Goblin Guide
+4 Serra Angel
+4 Island
+4 Counterspell
+"""
+
+# Espía: guarda en window.__rx todo lo que llega por el canal de datos (texto JSON de PeerJS)
+SPY = """(() => {
+  window.__rx = [];
+  const dec = new TextDecoder();
+  const rec = (e) => { try { const d = e.data; if (typeof d === 'string') window.__rx.push(d); else if (d instanceof ArrayBuffer || ArrayBuffer.isView(d)) window.__rx.push(dec.decode(d)); } catch {} };
+  const d = Object.getOwnPropertyDescriptor(RTCDataChannel.prototype, 'onmessage');
+  Object.defineProperty(RTCDataChannel.prototype, 'onmessage', { configurable: true, get() { return d.get.call(this); },
+    set(fn) { d.set.call(this, fn ? function (e) { rec(e); return fn.call(this, e); } : fn); } });
+  const add = RTCDataChannel.prototype.addEventListener;
+  RTCDataChannel.prototype.addEventListener = function (t, fn, o) {
+    if (t === 'message' && typeof fn === 'function') { const f = fn; fn = function (e) { rec(e); return f.call(this, e); }; }
+    return add.call(this, t, fn, o);
+  };
+})();"""
+# Junta los trozos (wire.js) y devuelve todo lo recibido como un solo texto
+RX_JS = """() => { const parts = {}; const out = [];
+  for (const raw of window.__rx) { let m; try { m = JSON.parse(raw); } catch { out.push(raw); continue; }
+    if (m && m.t === 'part') { (parts[m.id] ||= [])[m.i] = m.d; if (parts[m.id].filter((x) => x != null).length === m.n) out.push(parts[m.id].join('')); }
+    else out.push(raw); }
+  return out.join('\\n'); }"""
+
+errors = []
+pages = {}
+
+
+def ctx_page(browser, name, anim=False):
+    ctx = browser.new_context(viewport={'width': 360, 'height': 780}, device_scale_factor=2, is_mobile=True, has_touch=True, locale='es-ES')
+    # Los ajustes de prueba se ponen la primera vez; después se respetan los cambios (p. ej. el tapete elegido)
+    ctx.add_init_script(f"if (!localStorage.getItem('mtgprox.settings')) localStorage.setItem('mtgprox.settings', JSON.stringify({json.dumps(dict(NET, name=name, anim=anim))}))")
+    ctx.add_init_script(SPY)
+    ctx.route(lambda u: '.scryfall.' in u or 'mymemory' in u or 'fonts.g' in u or 'images.unsplash.com' in u, handle)
+    mock_youtube(ctx)
+    p = ctx.new_page()
+    p.on('console', lambda m: m.type == 'error' and 'Failed to load resource' not in m.text and errors.append(f'[{name}] {m.text}'))
+    p.on('pageerror', lambda e: errors.append(f'[{name}] PAGEERROR {e}'))
+    p.on('dialog', lambda d: d.accept())
+    p.goto(BASE)
+    p.name = name
+    pages[name] = p
+    return p
+
+
+def step(msg):
+    print(f'· {msg}', flush=True)
+
+
+def shot(p, n):
+    p.wait_for_timeout(350)
+    p.screenshot(path=f'{SHOTS}/{n}.png')
+
+
+def until(fn, timeout=10, msg=''):
+    t0 = time.time()
+    last = None
+    while time.time() - t0 < timeout:
+        try:
+            v = fn()
+            if v:
+                return v
+        except Exception as e:  # noqa: BLE001
+            last = e
+        time.sleep(0.15)
+    raise AssertionError(f'Tiempo agotado: {msg} {last or ""}')
+
+
+def btn(p, text, exact=True):
+    p.get_by_role('button', name=text, exact=exact).first.click()
+
+
+def sheet_btn(p, text, exact=True):
+    p.locator('#sheet').get_by_role('button', name=text, exact=exact).first.click()
+
+
+def close_sheets(p):
+    for _ in range(6):
+        if p.locator('#dialog.open').count():
+            p.locator('#dialog [data-x="0"]').click()
+            time.sleep(0.15)
+        if not p.locator('#sheet.open').count():
+            return
+        p.locator('#sheet .sheet-h [data-a=sheetClose]').first.click()
+        time.sleep(0.15)
+
+
+def import_deck(p):
+    p.goto(BASE)
+    btn(p, 'Mis mazos', exact=False)
+    btn(p, 'Nuevo mazo', exact=False)
+    p.fill('#importText', DECK)
+    btn(p, 'Importar (sustituir)')
+    p.wait_for_selector('.check', timeout=15000)
+    p.wait_for_function("!document.querySelector('[data-a=doImport]')?.disabled", timeout=20000)
+    time.sleep(0.4)
+    p.goto(BASE)
+
+
+def G(host):
+    return host.evaluate("() => JSON.parse(JSON.stringify(window.__mesa.S.room.game))")
+
+
+def pid_of(host, name):
+    return next(p['id'] for p in G(host)['players'] if p['name'] == name)
+
+
+def do(p, action):
+    """Acción de la partida desde ese móvil (la misma vía que usan los botones)."""
+    p.evaluate("(a) => window.__mesa.S.room.do(a)", action)
+    time.sleep(0.25)
+
+
+def find(host, pid, zone, name):
+    g = G(host)
+    for iid in g['zones'][pid][zone]:
+        d = host.evaluate("(id) => window.__mesa.S.room.getDef(id)?.name", g['cards'][iid]['def'])
+        if d == name:
+            return iid
+    return None
+
+
+def no_overflow(p, tag):
+    w = p.evaluate('document.documentElement.scrollWidth')
+    vw = p.evaluate('innerWidth')
+    assert w <= vw, f'{tag}: desborda ({w} > {vw})'
+    # Nada se sale por la derecha de la pantalla (las filas con scroll propio no cuentan)
+    bad = p.evaluate("""(vw) => [...document.querySelectorAll('#app .game > *, #app .g-main > *, #app .myarea, #app .mebar, #app .pbar, #app .g-bar')]
+        .filter((el) => { const r = el.getBoundingClientRect(); return r.width && (r.right > vw + 1 || r.left < -1); }).map((el) => el.className)""", vw)
+    assert not bad, f'{tag}: se sale de la pantalla: {bad}'
+
+
+def min_44(p, tag):
+    """Botones de la mesa de 44 px como mínimo (los de la mano y las cartas del campo son cartas: no cuentan)."""
+    small = p.evaluate("""() => [...document.querySelectorAll('#app .game button, #app .game [role=button]')]
+        .filter((el) => !el.closest('.hand, .board, .stackp li') && el.offsetParent)
+        .map((el) => { const r = el.getBoundingClientRect(); return { c: el.className, t: (el.getAttribute('aria-label') || el.textContent).trim().slice(0, 30), w: Math.round(r.width), h: Math.round(r.height) }; })
+        .filter((x) => x.w && (x.w < 43.5 || x.h < 43.5))""")
+    assert not small, f'{tag}: botones de menos de 44 px: {small[:6]}'
+
+
+def create_room(a):
+    a.goto(BASE)
+    a.wait_for_selector('.home')
+    btn(a, 'Crear sala', exact=False)
+    a.select_option('select[name=deck]', index=0)
+    a.locator('input[name=rules]').set_checked(False)
+    btn(a, 'Crear sala', exact=False)
+    a.wait_for_selector('.code-big')
+    return a.inner_text('.code-big').strip()
+
+
+def join(p, code):
+    p.goto(BASE)
+    p.wait_for_selector('.home')
+    btn(p, 'Unirse', exact=False)
+    p.fill('input[name=code]', code)
+    p.select_option('select[name=deck]', index=0)
+    btn(p, 'Unirse', exact=False)
+    p.wait_for_selector('.seats', timeout=20000)
+
+
+def start(a, ps):
+    a.wait_for_selector(f'.seats li:nth-child({len(ps)})', timeout=30000)
+    a.wait_for_function("!document.querySelector('[data-a=startGame]')?.disabled", timeout=30000)
+    btn(a, 'Empezar partida')
+    for p in ps:
+        p.wait_for_selector('.game', timeout=20000)
+    time.sleep(0.5)
+    for p in ps:
+        if p.locator('.mull [data-a=keep]').count():
+            p.locator('.mull [data-a=keep]').click()
+    time.sleep(0.6)
+    for p in ps:
+        p.evaluate('window.__rx.length = 0')  # lo de antes (sala de espera) no cuenta
+
+
+def leave(a, guests):
+    close_sheets(a)
+    a.set_viewport_size({'width': 360, 'height': 780})
+    btn(a, 'Menú')
+    sheet_btn(a, 'Salir')
+    if a.locator('#dialog.open').count():
+        a.locator('#dialog [data-x="1"]').click()
+    a.wait_for_selector('.home', timeout=10000)
+    for p in guests:
+        p.goto(BASE)
+
+
+def check_hidden(host, ps, tag):
+    """Nadie recibe cartas ocultas de otro: ni de su mano ni de su biblioteca (en ningún mensaje desde que empezó)."""
+    g = G(host)
+    for p in ps[1:]:
+        pid = pid_of(host, p.name)
+        rx = p.evaluate(RX_JS)
+        assert len(rx) > 1000, f'{tag}: el espía no ha recogido mensajes de {p.name}'
+        for other in g['players']:
+            if other['id'] == pid:
+                continue
+            hidden = g['zones'][other['id']]['hand'] + g['zones'][other['id']]['library']
+            leaked = [i for i in hidden if f'"{i}"' in rx]
+            assert not leaked, f'{tag}: {p.name} ha recibido cartas ocultas de {other["name"]}: {leaked[:5]}'
+        # Y en lo que ve ahora: de los demás, solo cuántas cartas tienen
+        v = p.evaluate('window.__mesa.S.room.view')
+        for opid, z in v['zones'].items():
+            if opid != pid:
+                assert z['hand'] is None and 'library' not in z
+
+
+def swipe(p, x1, x2, y):
+    """Desliza el dedo de verdad (eventos táctiles), como en el móvil."""
+    cdp = p.context.new_cdp_session(p)
+    cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': x1, 'y': y}]})
+    for k in range(1, 4):
+        cdp.send('Input.dispatchTouchEvent', {'type': 'touchMove', 'touchPoints': [{'x': x1 + (x2 - x1) * k / 3, 'y': y}]})
+    cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
+    cdp.detach()
+
+
+def pile_counts(p, pid):
+    def n(z):
+        loc = p.locator(f'#app .zone[data-z="{z}"][data-id="{pid}"] .pcap b')
+        return int(loc.first.inner_text()) if loc.count() else None
+    return {z: n(z) for z in ('library', 'graveyard', 'exile')}
+
+
+# ===================================================================================
+def table_game(n, browser_pages):
+    ps = browser_pages[:n]
+    a = ps[0]
+    tag = f'p{n}'
+    step(f'Partida de {n} jugadores')
+    for p in ps:
+        p.set_viewport_size({'width': 360, 'height': 780})
+    code = create_room(a)
+    for p in ps[1:]:
+        join(p, code)
+    start(a, ps)
+    aid = pid_of(a, 'Ana')
+    b = ps[1]
+
+    # ---------- fichas de los rivales en vertical ----------
+    for p in ps:
+        assert p.locator('.players.opps .otok').count() == n - 1, f'{p.name}: fichas {p.locator(".players.opps .otok").count()}'
+        assert p.locator('.pbar .phase em').count() == 1 and p.locator('.pbar .stk').count() == 1
+        assert p.locator('.mesa3d .plane .side.mine .board.me').count() == 1
+        assert p.locator('.side.mine .piles .zone').count() == 4, 'pila, exilio, cementerio y biblioteca'
+        assert p.locator('.side.mine .strip .pchip.me .life').count() == 1, 'tu vida, junto a tu zona de mando'
+        no_overflow(p, f'{tag} vertical {p.name}')
+        min_44(p, f'{tag} vertical {p.name}')
+    if n >= 5:
+        assert a.locator('.players.opps.many').count() == 1, 'con 4 rivales o más, la fila se desplaza'
+        assert a.evaluate("getComputedStyle(document.querySelector('.players.opps')).scrollSnapType").startswith('x')
+    # El tablero se inclina y la mano no
+    tr = a.evaluate("getComputedStyle(document.querySelector('.mesa3d .plane')).transform")
+    assert tr.startswith('matrix3d'), f'el tablero va inclinado en 3D: {tr}'
+    assert a.evaluate("getComputedStyle(document.querySelector('.hand')).transform") == 'none'
+    # Orden de turno: la primera ficha es el siguiente jugador
+    order = [p['id'] for p in G(a)['players']]
+    i = order.index(aid)
+    assert a.locator('.players.opps .otok').first.get_attribute('data-id') == order[(i + 1) % n]
+    # El jugador activo lleva el borde resaltado
+    act = G(a)['turn']['active']
+    for p in ps:
+        assert p.locator(f'.pchip.active[data-id="{act}"]').count() == 1
+    shot(a, f'{tag}-01-vertical')
+
+    # ---------- rival ampliado: se abre, se desliza al siguiente y se cierra ----------
+    a.locator('.players.opps .otok').first.click()
+    a.wait_for_selector('.rival .rclose')
+    first = a.locator('.rival').get_attribute('data-id')
+    assert a.locator('.players.opps.mini .otok.mini').count() == n - 1
+    assert a.locator('.rival .ohand').count() == 1 and a.locator('.mesa3d.both .side.opp .zone[data-z=graveyard]').count() == 1
+    # Los dos lados en el mismo tapete inclinado, con una línea en medio
+    assert a.locator('.mesa3d.both .plane > .side.opp + .midline + .side.mine').count() == 1
+    assert a.evaluate("getComputedStyle(document.querySelector('.mesa3d.both .plane')).transform").startswith('matrix3d')
+    no_overflow(a, f'{tag} rival ampliado')
+    min_44(a, f'{tag} rival ampliado')
+    shot(a, f'{tag}-02-rival')
+    if n > 2:
+        box = a.locator('.mesa3d.both .side.opp').bounding_box()
+        y = box['y'] + box['height'] / 2
+        swipe(a, box['x'] + box['width'] * 0.8, box['x'] + box['width'] * 0.2, y)
+        until(lambda: a.locator('.rival').get_attribute('data-id') != first, 3, 'deslizar pasa al siguiente rival')
+    a.locator('.rival .rclose').click()
+    a.wait_for_selector('.rival', state='detached')
+
+    # ---------- barajar: los demás lo ven, pero no reciben el orden ----------
+    a.locator('.zone.lib').first.click()
+    sheet_btn(a, 'Barajar')
+    time.sleep(0.6)
+    # Luis tiene las animaciones activadas: ve la mini animación sobre la ficha de Ana
+    until(lambda: b.evaluate('window.__mesa.S.room.view.shuf')[aid] >= 2, 5, 'el aviso de barajar llega')
+    if n == 4:
+        check_hidden(a, ps, f'{tag} tras barajar')
+
+    # ---------- contadores de las pilas tras mover cartas ----------
+    g = G(a)
+    lib = g['zones'][aid]['library']
+    hand = g['zones'][aid]['hand']
+    do(a, {'type': 'mill', 'n': 2})
+    do(a, {'type': 'move', 'iid': hand[0], 'to': 'graveyard'})
+    do(a, {'type': 'move', 'iid': hand[1], 'to': 'exile'})
+    do(a, {'type': 'move', 'iid': lib[-1], 'to': 'exile'})
+    time.sleep(0.6)
+    g = G(a)
+    want = {'library': len(g['zones'][aid]['library']), 'graveyard': len(g['zones'][aid]['graveyard']), 'exile': len(g['zones'][aid]['exile'])}
+    assert want['graveyard'] == 3 and want['exile'] == 2, want
+    assert pile_counts(a, aid) == want, (pile_counts(a, aid), want)
+    for p in ps[1:]:
+        # En su ficha: la biblioteca y el cementerio
+        chip = p.locator(f'.players.opps .otok[data-id="{aid}"]')
+        until(lambda: chip.locator('.gyt b').inner_text() == str(want['graveyard']), 4, f'cementerio de Ana en la ficha de {p.name}')
+        assert chip.locator('.mini').first.inner_text().split()[1] == str(want['library']), chip.inner_text()
+        # Y en su campo ampliado, las pilas
+        chip.click()
+        p.wait_for_selector(f'.rival[data-id="{aid}"]')
+        until(lambda: pile_counts(p, aid) == want, 4, f'pilas de Ana en el móvil de {p.name}: {pile_counts(p, aid)} != {want}')
+        if p is b:
+            shot(p, f'{tag}-03-pilas-ana')
+        p.locator('.rival .rclose').click()
+    # El cementerio se abre al tocarlo, con la lista completa
+    a.locator(f'.zone[data-z=graveyard][data-id="{aid}"]').click()
+    a.wait_for_selector('#sheet.open')
+    assert a.locator('#sheet .gcard, #sheet [data-i]').count() >= 3, a.inner_text('#sheet')[:200]
+    close_sheets(a)
+    shot(a, f'{tag}-04-pilas')
+
+    # ---------- horizontal (móvil girado) y PC ----------
+    for (w, h, lay) in ((844, 390, 'wide'), (1280, 800, 'split')):
+        for p in (a, ps[-1]):
+            p.set_viewport_size({'width': w, 'height': h})
+            p.wait_for_selector(f'.game.{lay}', timeout=5000)
+            no_overflow(p, f'{tag} {lay} {p.name}')
+            if lay == 'split':
+                if n == 2:
+                    assert p.locator('.mesa3d.both .side.opp').count() == 1, 'con un rival, los dos en el mismo tapete'
+                else:
+                    assert p.locator('.seat-b .side.opp').count() == n - 1
+                assert p.locator('.half.mine .board.me').count() == 1
+            else:
+                assert p.locator('.table .seat .otok').count() == n - 1
+            if not p.locator('.seat.sm').count():
+                shot(p, f'{tag}-05-{lay}-{p.name}')
+                continue
+            mine = p.locator('.seat.sm').bounding_box()
+            if n == 3 or n == 4:
+                # dos rivales: a izquierda y derecha; tres: izquierda, enfrente y derecha
+                assert p.locator('.seat.sl').bounding_box()['x'] < mine['x'] and p.locator('.seat.sr').bounding_box()['x'] > mine['x']
+            if n == 2 or n == 4:
+                assert p.locator('.seat.st').bounding_box()['y'] < mine['y']
+            shot(p, f'{tag}-05-{lay}-{p.name}')
+        # En el móvil girado, tocar una ficha amplía ese rival
+        if lay == 'wide':
+            a.locator('.table .seat .otok').first.click()
+            a.wait_for_selector('.game.wide.focus .rival')
+            no_overflow(a, f'{tag} wide rival')
+            shot(a, f'{tag}-06-wide-rival')
+            a.locator('.rival .rclose').click()
+            a.wait_for_selector('.rival', state='detached')
+    for p in (a, ps[-1]):
+        p.set_viewport_size({'width': 360, 'height': 780})
+    if n == 4:
+        check_hidden(a, ps, f'{tag} al final')
+    return ps
+
+
+def hover_and_tap(a, b):
+    """Elevar la carta pagable y sus fuentes (PC y móvil). Ana tiene una Montaña en el campo."""
+    step('Elevar la carta que se puede pagar y sus fuentes de maná')
+    aid = pid_of(a, 'Ana')
+    # Prepara la mesa con las acciones de siempre: una Montaña al campo, un Rayo y un Ángel a la mano
+    for name, to in (('Mountain', 'battlefield'), ('Lightning Bolt', 'hand'), ('Serra Angel', 'hand')):
+        iid = find(a, aid, 'library', name)
+        assert iid, name
+        do(a, {'type': 'move', 'iid': iid, 'to': to})
+    time.sleep(0.5)
+    a.set_viewport_size({'width': 1280, 'height': 800})
+    a.wait_for_selector('.game.split')
+    bolt = a.locator('.hand .hcard:has(img[alt="Lightning Bolt"])').first
+    angel = a.locator('.hand .hcard:has(img[alt="Serra Angel"])').first
+    bolt.hover()
+    until(lambda: a.locator('.hand .hcard.lift').count() == 1, 3, 'el Rayo se eleva')
+    assert 'Lightning Bolt' in a.locator('.hand .hcard.lift img').get_attribute('alt')
+    assert a.locator('#app .board .cd.pay-hi').count() == 1, 'se ilumina la Montaña'
+    assert a.locator('#app .board .cd.pay-hi img[alt="Mountain"]').count() == 1
+    assert a.evaluate("document.querySelector('#app .board .cd.pay-hi').style.getPropertyValue('--pc')") == '#ff6a4a', 'con el color rojo'
+    lift = a.evaluate("getComputedStyle(document.querySelector('.hand .hcard.lift > img')).translate")
+    assert lift and lift != 'none', lift
+    shot(a, 'hover-01-pagable')
+    angel.hover()
+    until(lambda: a.locator('.hand .hcard.lift').count() == 0, 3, 'el Ángel no se eleva')
+    assert a.locator('#app .board .cd.pay-hi').count() == 0
+    shot(a, 'hover-02-no-pagable')
+    a.mouse.move(640, 300)
+    assert a.locator('.hand .hcard.lift').count() == 0
+    # Con las animaciones quitadas, la iluminación del maná sigue
+    assert a.evaluate("document.body.classList.contains('no-anim')")
+    bolt.hover()
+    until(lambda: a.locator('#app .board .cd.pay-hi').count() == 1, 3, 'la iluminación sigue sin animaciones')
+    a.mouse.move(640, 300)
+    # Nadie más se entera de qué carta miras
+    b.evaluate('window.__rx.length = 0')
+    bolt.hover()
+    time.sleep(0.5)
+    assert 'pay' not in b.evaluate(RX_JS) or b.evaluate('window.__rx.length') == 0, 'no se envía nada al pasar el ratón'
+    assert b.evaluate('window.__rx.length') == 0, 'pasar el ratón no envía nada'
+    a.mouse.move(640, 300)
+
+    # ---------- móvil: primer toque selecciona, segundo lanza ----------
+    a.set_viewport_size({'width': 360, 'height': 780})
+    a.wait_for_selector('.game.tall')
+    bolt = a.locator('.hand .hcard:has(img[alt="Lightning Bolt"])').first
+    bolt.scroll_into_view_if_needed()
+    bolt.tap()
+    until(lambda: a.locator('.hand .hslot.sel .hcard.lift').count() == 1, 3, 'primer toque: se selecciona y se eleva')
+    assert a.locator('#app .board.me .cd.pay-hi').count() == 1
+    assert not a.locator('#sheet.open').count(), 'el primer toque no lanza'
+    assert a.locator('.hand .hslot.sel .hzoom').is_visible()
+    shot(a, 'tap-01-seleccionada')
+    # La lupa la enseña en grande
+    a.locator('.hand .hslot.sel .hzoom').tap()
+    a.wait_for_selector('.zoomv')
+    a.locator('.zoomv').click(position={'x': 5, 'y': 5})
+    a.wait_for_selector('.zoomv', state='detached')
+    # Tocar fuera la suelta
+    a.locator('.g-top .g-title').tap()
+    until(lambda: a.locator('.hand .hslot.sel').count() == 0 and a.locator('.hand .hcard.lift').count() == 0, 3, 'tocar fuera la suelta')
+    # Segundo toque: la lanza (se abre la hoja para elegir el objetivo)
+    bolt.tap()
+    time.sleep(0.3)
+    bolt.tap()
+    a.wait_for_selector('#sheet.open', timeout=5000)
+    assert 'Lanzar Lightning Bolt' in a.inner_text('#sheet .sheet-h'), a.inner_text('#sheet .sheet-h')
+    # Objetivos válidos: las fichas de los rivales se resaltan
+    assert a.locator('.pchip.tgt-ok').count() >= 1, 'las fichas de los objetivos válidos se resaltan'
+    shot(a, 'tap-02-lanzar')
+    close_sheets(a)
+    # Una que no se puede pagar: se selecciona sin elevarse; el segundo toque avisa
+    angel = a.locator('.hand .hcard:has(img[alt="Serra Angel"])').first
+    angel.scroll_into_view_if_needed()
+    angel.tap()
+    until(lambda: a.locator('.hand .hslot.sel').count() == 1, 3, 'el Ángel se selecciona')
+    assert a.locator('.hand .hcard.lift').count() == 0 and a.locator('#app .board .cd.pay-hi').count() == 0
+    time.sleep(0.3)
+    angel.tap()
+    a.wait_for_selector('#sheet.open', timeout=5000)
+    assert 'Puede que no tengas maná suficiente' in a.inner_text('#sheet'), a.inner_text('#sheet')[:200]
+    shot(a, 'tap-03-sin-mana')
+    close_sheets(a)
+
+
+if __name__ == '__main__':
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--disable-features=WebRtcHideLocalIpsWithMdns', '--no-sandbox'])
+        ps = [ctx_page(browser, nm, anim=(nm == 'Luis')) for nm in NAMES]
+        for p in ps:
+            import_deck(p)
+        for n in (2, 4, 6):
+            if str(n) not in ONLY.split(','):
+                continue
+            table_game(n, ps)
+            if n == 2:
+                hover_and_tap(ps[0], ps[1])
+            leave(ps[0], ps[1:n])
+        browser.close()
+
+    if errors:
+        print('ERRORES DE CONSOLA:', *errors, sep='\n')
+        sys.exit(1)
+    print('Sin errores de consola')
+    print('OK')

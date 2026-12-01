@@ -8,6 +8,8 @@ import { validateDeck, FORMATS } from './formats.js';
 import { rng, uid } from './util.js';
 import { pack, Joiner } from './wire.js';
 import { pickBackground } from './backgrounds.js';
+import { freeColor } from './colors.js';
+import { resolveMat } from './mats.js';
 import * as store from './store.js';
 
 // Deshacer: cuántas acciones se recuerdan y qué acciones no se guardan.
@@ -17,6 +19,15 @@ const UNDO_MAX = 20;
 const UNDO = { chat: 'skip', look: 'skip', search: 'skip', roll: 'barrier', concede: 'barrier', revive: 'barrier' };
 
 const PREFIX = 'mesaproxy-';
+
+// Cartas que en una vista solo aparecen porque alguien las ha revelado (no hay ninguna otra suya a la vista)
+function shownOnly(view) {
+  const other = new Set(Object.values(view.cards || {}).map((c) => c.def).filter(Boolean));
+  for (const r of view.reveal?.list || []) other.add(r.def);
+  const out = new Set();
+  for (const z of Object.values(view.zones || {})) for (const r of z.shown || []) if (!other.has(r.def)) out.add(r.def);
+  return out;
+}
 const MAX_DEFS = 4000;
 
 export function peerOptions() {
@@ -92,7 +103,7 @@ export class HostRoom extends Emitter {
       this.lobby = {
         code,
         settings: { format: 'casual', life: 20, max: 8, ...settings },
-        seats: [{ id: this.pid, name: me.name, token: null, host: true, connected: true, deckName: me.deckName, deck: me.deck }],
+        seats: [{ id: this.pid, name: me.name, token: null, host: true, connected: true, deckName: me.deckName, deck: me.deck, color: 0 }],
       };
       this.game = null;
       this.addDefs(me.defs, true);
@@ -217,6 +228,9 @@ export class HostRoom extends Emitter {
       case 'act':
         this.act(pid, m.a, conn);
         break;
+      case 'pref':
+        seat.mat = String(m.mat || '').slice(0, 40);
+        break;
       case 'ping':
         this.send(conn, { t: 'pong' });
         break;
@@ -232,11 +246,13 @@ export class HostRoom extends Emitter {
     } else {
       if (this.game) return this.reject(conn, 'La partida ya ha empezado.');
       if (this.lobby.seats.length >= this.lobby.settings.max) return this.reject(conn, 'La sala está llena.');
-      seat = { id: 'p' + uid(8), name: String(m.name || 'Jugador').slice(0, 24), token, host: false, connected: true, deckName: '', deck: null };
+      seat = { id: 'p' + uid(8), name: String(m.name || 'Jugador').slice(0, 24), token, host: false, connected: true, deckName: '', deck: null, color: freeColor(this.lobby.seats.map((s) => s.color)) };
       this.lobby.seats.push(seat);
     }
     seat.connected = true;
     if (m.name) seat.name = String(m.name).slice(0, 24);
+    // Tapete que quiere (uno de los incluidos o «al azar»; una imagen subida no viaja: se le pone uno al azar)
+    if (m.mat !== undefined) seat.mat = String(m.mat || '').slice(0, 40);
     conn.pid = seat.id;
     this.conns.set(seat.id, conn);
     this.sent.set(seat.id, new Set());
@@ -401,6 +417,12 @@ export class HostRoom extends Emitter {
       rng,
       first: this.validDraw()?.pick,
     });
+    // Color de cada jugador (el de su asiento) y su tapete: el que eligió o uno al azar entre los incluidos
+    for (const p of this.game.players) {
+      const s = this.lobby.seats.find((x) => x.id === p.id);
+      p.color = s?.color ?? 0;
+      p.mat = resolveMat(s?.host ? store.settings().mat : s?.mat, rng);
+    }
     this.hist = [];
     this.lobby.draw = null; // el sorteo vale para una partida (la revancha se sortea otra vez o al azar)
     this.priv.clear();
@@ -431,7 +453,8 @@ export class HostRoom extends Emitter {
           Object.defineProperty(s, '_ck', { value: { deck: s.deck, fmt, n: v.counts.total, errors: v.errors.slice(0, 4), nErr: v.errors.length }, writable: true, configurable: true, enumerable: false });
         }
         const check = s.deck && s._ck ? { n: s._ck.n, errors: s._ck.errors, nErr: s._ck.nErr } : null;
-        return { id: s.id, name: s.name, host: s.host, connected: s.connected, deckName: s.deckName, check };
+        if (!Number.isInteger(s.color)) s.color = freeColor(this.lobby.seats.filter((x) => x !== s).map((x) => x.color));
+        return { id: s.id, name: s.name, host: s.host, connected: s.connected, deckName: s.deckName, check, color: s.color };
       }),
     };
   }
@@ -498,7 +521,14 @@ export class HostRoom extends Emitter {
         view = viewFor(this.game, s.id);
         view.undo = this.undoFor(s.id);
         const sent = this.sent.get(s.id) || new Set();
-        for (const id of defIdsInView(view)) {
+        const need = defIdsInView(view);
+        // Datos de cartas que solo le llegaron por un revelado: cuando deja de estar revelada, el invitado los olvida
+        // (shownOnly, la misma cuenta en los dos lados) y, si se revela otra vez, se le vuelven a enviar
+        const viaShown = (this.viaShown ||= new Map()).get(s.id) || new Set();
+        for (const id of [...viaShown]) if (!need.has(id)) (viaShown.delete(id), sent.delete(id));
+        for (const id of shownOnly(view)) viaShown.add(id); // la misma regla que el invitado
+        this.viaShown.set(s.id, viaShown);
+        for (const id of need) {
           if (!sent.has(id) && this.defs.has(id)) {
             sent.add(id);
             defs.push(this.defs.get(id));
@@ -608,7 +638,7 @@ export class ClientRoom extends Emitter {
       clearTimeout(timer);
       this.retries = 0;
       const { name, deckName, deck, defs } = this.meInfo;
-      this.tx({ t: 'hello', name, token: this.token }, conn);
+      this.tx({ t: 'hello', name, token: this.token, mat: store.settings().mat || 'random' }, conn);
       this.sendDefs(defs || [], conn);
       if (deck) this.tx({ t: 'deck', deckName, deck }, conn);
     });
@@ -674,6 +704,13 @@ export class ClientRoom extends Emitter {
       case 'state':
         this.lobbyView = m.lobby;
         this.view = m.view;
+        if (m.view) {
+          // Lo que solo se veía por un revelado que ya acabó se borra de la memoria (como en el anfitrión)
+          const need = defIdsInView(m.view);
+          this.viaShown ||= new Set();
+          for (const id of [...this.viaShown]) if (!need.has(id)) (this.viaShown.delete(id), this.defs.delete(id));
+          for (const id of shownOnly(m.view)) this.viaShown.add(id);
+        }
         this.status = 'ready';
         this.emit('update');
         break;

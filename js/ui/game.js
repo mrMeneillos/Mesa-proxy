@@ -5,14 +5,17 @@ import { PHASES, ZONE_NAMES, phaseIndex, manaBack } from '../engine.js';
 import { cardById, searchTokens, tokenFor, spanishFor } from '../scryfall.js';
 import { imgOf, nameOf, face, boardRow, ptOf, isLand, isCreature, hasKw, abilityLines, typeOf, creatureNow, typeNow, crewOf, PT_COUNTER } from '../cardinfo.js';
 import { S, SCREENS, SHEETS, A, go, render, renderSheet, toast, openSheet, closeSheet, topSheet, ask, confirmDlg, icon, symText, faceHtml, afterRender, lastPointer } from './core.js';
-import { shownOpponent } from '../layout.js';
+import { opponentsInOrder, seatPlan, teamGroups, cardTilt, pileLayers, cmdLevel } from '../layout.js';
+import { PALETTE, colorIndex } from '../colors.js';
+import { matHtml, matFor } from './mats.js';
+import { BACKGROUNDS } from '../backgrounds.js';
 import { leaveRoom } from './room.js';
 import { castEffects, activatedAbilities, triggeredAbilities, describe, matchTarget, xHint, kwName, castOptions, selfKeywords } from '../effects.js';
-import { bgById, bgUrl, bgAuthor } from '../backgrounds.js';
+import { bgAuthor } from '../backgrounds.js';
 import { setArrowSource } from './arrows.js';
 import { musicSettings } from './music.js';
 import { trigNote } from './trigfeed.js';
-import { MANA, parseCost, manaCostOf, manaSources, planPayment, costText, manaOptions, potential, poolSize, convokeApply, commanderIdentity } from '../mana.js';
+import { MANA, parseCost, manaCostOf, manaSources, planPayment, costText, manaOptions, potential, poolSize, convokeApply, commanderIdentity, payEstimate } from '../mana.js';
 import { combatPreview, rulesOn, fieldStatics, charsOf, sourceOf, canTarget, blockIssue, spellCost, colorsOf, landIssues, castTiming, abilityTiming, attackIssues, tapIssues, maxHand } from '../rules.js';
 import { guideTips, cardHelp, PHASE_HELP, KW_HELP, TYPE_HELP } from '../guide.js';
 
@@ -65,10 +68,13 @@ async function timingGate(issues, verb) {
 }
 
 // ---------- piezas ----------
+// Color de un jugador (el de su asiento, que asigna el anfitrión) y el reverso de sus cartas con ese color
+export const colorOf = (pid) => colorIndex(V()?.players.find((p) => p.id === pid)?.color ?? seatOf(pid)?.color ?? 0);
+export const backHtml = (pid, cls = '', extra = '') => `<span class="back p${colorOf(pid)} ${cls}" ${extra}></span>`;
 function cardFace(c, size = 'small') {
   const d = c.def ? def(c.def) : null;
   const hidden = !d || (c.down && c.ctrl !== V().me && c.owner !== V().me);
-  if (hidden) return `<span class="back" aria-label="Carta boca abajo"></span>`;
+  if (hidden) return backHtml(c.owner, '', 'aria-label="Carta boca abajo"');
   const src = imgOf(d, c.face || 0, size);
   const nm = nameOf(d, c.face || 0);
   const pt = ptN(c);
@@ -142,7 +148,7 @@ function landGroups(cards) {
 }
 
 // compact (en horizontal): dos filas, criaturas delante y el resto (tierras incluidas) detrás
-function boardHtml(pid, compact = false) {
+function boardHtml(pid) {
   const v = V();
   const z = v.zones[pid];
   const cs = z.battlefield.map((i) => v.cards[i]).filter(Boolean);
@@ -168,34 +174,256 @@ function boardHtml(pid, compact = false) {
     })
     .join('');
   const inc = mine ? incomingHtml() : '';
-  const empty = !cs.length && !inc ? `<p class="board-empty">${mine ? 'Tu campo de batalla está vacío. Juega una tierra desde tu mano.' : 'Campo vacío'}</p>` : '';
-  const front = rows.creature.length ? `<div class="brow">${rows.creature.map((c) => cardBtn(c)).join('')}</div>` : '';
+  // Filas con borde discontinuo, como en la mesa de verdad: criaturas hacia el centro y tierras hacia fuera
+  // (en el campo del rival, al revés). Se ven aunque estén vacías.
+  const empty = !cs.length && !inc ? `<p class="board-empty">${mine ? 'Juega una tierra desde tu mano' : 'Campo vacío'}</p>` : '';
+  const row = (cls, label, html) => `<div class="brow zrow ${cls}" data-l="${label}">${html}</div>`;
   const others = rows.other.map((c) => cardBtn(c)).join('');
-  if (compact) return inc + empty + front + (others || lands ? `<div class="brow lands">${others}${lands}</div>` : '');
-  return `${inc}${empty}${front}${others ? `<div class="brow">${others}</div>` : ''}${rows.land.length ? `<div class="brow lands">${lands}</div>` : ''}`;
+  return `${inc}${row('cre', 'Criaturas', rows.creature.map((c) => cardBtn(c)).join(''))}${others ? row('oth', 'Otros permanentes', others) : ''}${row('lands', 'Tierras', lands || empty)}`;
 }
 
-function playersHtml(viewed = S.viewPid) {
-  const v = V();
-  const order = [...v.players];
-  const i = order.findIndex((p) => p.id === v.me);
-  const rot = i > 0 ? [...order.slice(i), ...order.slice(0, i)] : order;
+// ---------- jugadores ----------
+// Clases comunes de una ficha: turno activo, prioridad, el que estás mirando, eliminado, sin conexión
+function seatOf(pid) {
   const seats = R().isHost ? R().lobby.seats : R().lobbyView?.seats || [];
-  return rot
-    .map((p) => {
-      const z = v.zones[p.id];
-      const conn = seats.find((s) => s.id === p.id)?.connected !== false;
-      const cls = [p.id === v.turn.active ? 'active' : '', p.id === v.turn.prio ? 'prio' : '', p.id === viewed ? 'viewed' : '', p.out ? 'out' : '', conn ? '' : 'off'].join(' ');
-      const extras = [p.poison ? `<i class="poi">Veneno ${p.poison}</i>` : '', p.energy ? `<i>Energía ${p.energy}</i>` : '', p.exp ? `<i>Exp ${p.exp}</i>` : ''].join('');
-      const cmdMax = Math.max(0, ...Object.values(p.cmdDmg || {}));
-      return `<div class="pchip ${cls}" data-a="viewP" data-id="${esc(p.id)}" role="button" tabindex="0">
-      <span class="nm">${p.id === v.me ? 'Tú' : esc(p.name)}${p.out ? (p.lost ? ' · ha perdido' : ' · se ha rendido') : conn ? '' : ' · sin conexión'}</span>
-      <button class="life ${p.life <= 0 ? 'dead' : ''}" data-a="pStats" data-id="${esc(p.id)}" aria-label="Vidas de ${esc(p.name)}">${p.life}</button>
-      <span class="mini">${icon('hand')}${z.handN} ${icon('lib')}${z.lib}${cmdMax ? ` <i class="${cmdMax >= 21 ? 'poi' : ''}">Cmd ${cmdMax}</i>` : ''}</span>
-      ${extras ? `<span class="mini">${extras}</span>` : ''}
-    </div>`;
+  return seats.find((s) => s.id === pid);
+}
+function chipCls(p, viewed) {
+  const v = V();
+  const conn = seatOf(p.id)?.connected !== false;
+  return [p.id === v.turn.active ? 'active' : '', p.id === v.turn.prio ? 'prio' : '', p.id === viewed ? 'viewed' : '', p.out ? 'out' : '', conn ? '' : 'off'].join(' ');
+}
+const chipState = (p) => (p.out ? (p.lost ? ' · ha perdido' : ' · se ha rendido') : seatOf(p.id)?.connected === false ? ' · sin conexión' : '');
+const lifeBtn = (p) => `<button class="life ${p.life <= 0 ? 'dead' : ''}" data-a="pStats" data-id="${esc(p.id)}" aria-label="Vidas de ${esc(p.id === V().me ? 'ti' : p.name)}: ${p.life}">${p.life}</button>`;
+
+// Daño de comandante que el rival pid te ha hecho (el mayor de sus comandantes)
+function cmdToMe(pid) {
+  const v = V();
+  return Math.max(0, ...Object.entries(me()?.cmdDmg || {}).filter(([iid]) => v.cards[iid]?.owner === pid).map(([, n]) => n));
+}
+// Veneno, monarca, iniciativa y demás marcadores de un jugador
+function marksHtml(p) {
+  return [
+    p.poison ? `<i class="poi" title="Veneno">☠${p.poison}</i>` : '',
+    p.monarch ? '<i class="mk" title="Monarca">♛</i>' : '',
+    p.initiative ? '<i class="mk" title="Iniciativa">⚑</i>' : '',
+    p.energy ? `<i title="Energía">⚡${p.energy}</i>` : '',
+    p.exp ? `<i title="Experiencia">Exp ${p.exp}</i>` : '',
+  ].join('');
+}
+// Tira mínima con los permanentes del rival: miniaturas de lo que no es tierra y cuántas tierras tiene
+function stripHtml(pid, max = 7) {
+  const v = V();
+  const cs = v.zones[pid].battlefield.map((i) => v.cards[i]).filter(Boolean);
+  const lands = cs.filter((c) => c.def && !c.down && isLand(def(c.def), c.face) && !creatureNow(def(c.def), c));
+  const rest = cs.filter((c) => !lands.includes(c));
+  const pics = rest
+    .slice(0, max)
+    .map((c) => {
+      const d = c.def && !(c.down && c.ctrl !== v.me) ? def(c.def) : null;
+      const src = d && imgOf(d, c.face || 0, 'small');
+      return `<i class="pm ${c.tapped ? 't' : ''}" ${src ? `style="background-image:url('${esc(src)}')"` : ''} title="${esc(d ? nameOf(d, c.face) : 'Boca abajo')}"></i>`;
     })
     .join('');
+  const more = rest.length > max ? `<small>+${rest.length - max}</small>` : '';
+  const ln = lands.length ? `<small class="pl" title="Tierras">⛰${lands.length}</small>` : '';
+  return pics || ln ? `<span class="strip">${pics}${more}${ln}</span>` : '<span class="strip empty"><small>Sin permanentes</small></span>';
+}
+function gyThumb(pid) {
+  const v = V();
+  const gy = v.zones[pid].graveyard;
+  const c = gy.length ? v.cards[gy[gy.length - 1]] : null;
+  const d = c && def(c.def);
+  const src = d && imgOf(d, c.face || 0, 'small');
+  return gy.length ? `<i class="gyt" title="Cementerio: ${gy.length}">${src ? `<img src="${esc(src)}" alt="" style="rotate:${cardTilt(c.iid).toFixed(1)}deg">` : ''}<b>${gy.length}</b></i>` : '';
+}
+
+// Ficha de un rival: nombre, vida, cartas en mano y biblioteca, la última del cementerio, el daño de comandante que te
+// ha hecho, sus marcadores y sus permanentes. mini: solo nombre y vida (cuando miras el campo de otro rival).
+function oppToken(p, viewed, mini = false) {
+  const z = V().zones[p.id];
+  const cls = chipCls(p, viewed);
+  const lbl = `Ver el campo de ${esc(p.name)}`;
+  const mt = matFor(p.id, V());
+  const pc = `style="--pcol:${PALETTE[colorOf(p.id)].c}${mt ? `;--omat:url('${esc(mt.url)}');--omat-pos:${esc(mt.pos)}` : ''}"`;
+  if (mini) return `<div class="pchip otok mini ${cls}" ${pc} data-a="viewP" data-id="${esc(p.id)}" role="button" tabindex="0" aria-label="${lbl}"><span class="nm">${esc(p.name)}</span>${lifeBtn(p)}</div>`;
+  const cmd = cmdToMe(p.id);
+  const lv = cmdLevel(cmd);
+  return `<div class="pchip otok ${cls}" ${pc} data-a="viewP" data-id="${esc(p.id)}" role="button" tabindex="0" aria-label="${lbl}">
+      <span class="nm">${esc(p.name)}${chipState(p)}</span>
+      ${lifeBtn(p)}
+      <span class="mini">${icon('hand')}${z.handN} ${revMinis(p.id)}${icon('lib')}${z.lib}${gyThumb(p.id)}</span>
+      <span class="mini marks">${cmd ? `<i class="cmdd ${lv}" title="Daño de comandante que te ha hecho${lv === 'lethal' ? ': 21 o más' : lv ? ': cerca de 21' : ''}">${icon('crown')}${cmd}</i>` : ''}${marksHtml(p)}</span>
+      ${stripHtml(p.id)}
+    </div>`;
+}
+// Tu ficha: vida, veneno y el mayor daño de comandante que has recibido
+function meChip(viewed = S.viewPid) {
+  const v = V();
+  const p = me();
+  if (!p) return '';
+  const cmdMax = Math.max(0, ...Object.values(p.cmdDmg || {}));
+  const lv = cmdLevel(cmdMax);
+  return `<div class="pchip me ${chipCls(p, viewed)}" data-a="viewP" data-id="${esc(p.id)}" role="button" tabindex="0" aria-label="Tu campo">
+      <span class="nm">Tú${chipState(p)}</span>
+      ${lifeBtn(p)}
+      <span class="mini">${icon('hand')}${v.zones[p.id].handN} ${icon('lib')}${v.zones[p.id].lib}${cmdMax ? ` <i class="cmdd ${lv}" title="Daño de comandante recibido">${icon('crown')}${cmdMax}</i>` : ''}${marksHtml(p)}</span>
+    </div>`;
+}
+// Fichas de los rivales en el orden de turno; los del mismo equipo, juntos y con la vida compartida
+function oppTokens(viewed = S.viewPid, mini = false) {
+  const v = V();
+  const opps = opponentsInOrder(v.players, v.me);
+  return teamGroups(opps)
+    .map((g) => {
+      const html = g.ids.map((id) => oppToken(pl(id), viewed, mini)).join('');
+      if (g.ids.length < 2) return html;
+      const life = pl(g.ids[0])?.teamLife ?? pl(g.ids[0])?.life;
+      return `<div class="team" role="group" aria-label="Equipo"><span class="team-life" title="Vida del equipo">${life}</span>${html}</div>`;
+    })
+    .join('');
+}
+// Para el resto de la app (sim y pruebas): todas las fichas, la tuya la primera
+function playersHtml(viewed = S.viewPid) {
+  return meChip(viewed) + oppTokens(viewed);
+}
+
+// ---------- pilas de cartas: biblioteca, cementerio, exilio y zona de mando ----------
+// Un montón con grosor (una capa por carta, hasta 40). La biblioteca, boca abajo con el dorso de Mesa Proxy; el
+// cementerio y el exilio, boca arriba con la de arriba a la vista y cada carta con su pequeño giro.
+const ZLABEL = { library: 'Biblioteca', graveyard: 'Cementerio', exile: 'Exilio', command: 'Mando', stack: 'Pila' };
+// Cada capa se desplaza un poco hacia arriba y hacia ti (Y/Z) según su sitio en la pila
+const layerTr = (k, rot = 0) => `translate3d(0, ${(-k * 0.5).toFixed(1)}px, ${(k * 0.8).toFixed(1)}px) rotateZ(${rot.toFixed(1)}deg)`;
+function pileHtml(pid, z, extra = '') {
+  const v = V();
+  const mine = pid === v.me;
+  const zz = v.zones[pid];
+  const ids = z === 'library' ? null : zz[z];
+  const n = z === 'library' ? zz.lib : ids.length;
+  const L = pileLayers(n);
+  let layers = '';
+  for (let k = 0; k < L; k++) {
+    const top = k === L - 1;
+    if (z === 'library') {
+      layers += `<span class="pl" style="transform:${layerTr(k)}">${top ? backHtml(pid) : '<span class="bk"></span>'}</span>`;
+      continue;
+    }
+    // Boca arriba: se ven las tres de arriba; las de debajo, solo su canto. Cada una con su pequeño giro.
+    const iid = ids[ids.length - L + k];
+    const c = v.cards[iid];
+    const d = c && def(c.def);
+    const src = k >= L - 3 && d && !c.down ? imgOf(d, c.face || 0, 'small') : null;
+    const inner = src ? `<img src="${esc(src)}" alt="" draggable="false">` : c?.down || !d ? backHtml(c?.owner || pid) : '<span class="fc"></span>';
+    layers += `<span class="pl" ${top ? `data-top="${esc(iid)}"` : ''} style="transform:${layerTr(k, z === 'command' ? 0 : cardTilt(iid))}">${inner}</span>`;
+  }
+  const a = z === 'library' ? (mine ? 'libMenu' : 'noop') : 'zone';
+  const who = mine ? '' : ` de ${pl(pid)?.name || ''}`;
+  const cls = `zone zpile z-${z} ${z === 'library' && mine ? 'lib' : ''} ${n ? '' : 'empty'} ${extra}`;
+  return `<button class="${cls}" data-a="${a}" data-id="${esc(pid)}" data-z="${z}" aria-label="${ZLABEL[z]}${esc(who)}: ${n} carta${n === 1 ? '' : 's'}"><span class="pstack" style="--th:${L};--bk:${PALETTE[colorOf(pid)].c}">${layers}</span><span class="pcap"><small>${ZLABEL[z]}</small> <b>${n}</b></span></button>`;
+}
+// La pila de hechizos, junto a tus pilas: cuántos hay y el de arriba (tocarla la abre)
+function stackPile() {
+  const v = V();
+  const n = v.stack.length;
+  const it = n ? v.stack[n - 1] : null;
+  const c = it?.iid ? v.cards[it.iid] : null;
+  const d = c && def(c.def);
+  const src = d && imgOf(d, c.face || 0, 'small');
+  const face = it ? `<span class="pl" style="transform:${layerTr(0)}">${src ? `<img src="${esc(src)}" alt="">` : '<span class="fc ab"></span>'}</span>` : '';
+  return `<button class="zone zpile z-stack ${n ? '' : 'empty'} ${n && v.turn.prio === v.me ? 'prio' : ''}" data-a="stackSheet" data-z="stack" data-id="${esc(v.me)}" aria-label="Pila: ${n} objeto${n === 1 ? '' : 's'}"><span class="pstack">${face}</span><span class="pcap"><small>Pila</small> <b>${n}</b></span></button>`;
+}
+
+// Un lado de la mesa en 3D: tus filas con tus pilas a la derecha y, abajo, tu zona de mando y tu vida; el rival, al
+// revés (arriba su mando y su vida, sus pilas a la izquierda). chip: tu vida es tu ficha (en vertical).
+function sideHtml(pid, { chip = false } = {}) {
+  const v = V();
+  const p = pl(pid);
+  if (!p) return '';
+  const mine = pid === v.me;
+  const piles = mine ? `${stackPile()}${pileHtml(pid, 'exile')}${pileHtml(pid, 'graveyard')}${pileHtml(pid, 'library')}` : `${pileHtml(pid, 'library')}${pileHtml(pid, 'graveyard')}${pileHtml(pid, 'exile')}`;
+  const cmd = mine ? 0 : cmdToMe(pid);
+  const marks = `${cmd ? `<i class="cmdd ${cmdLevel(cmd)}" title="Daño de comandante que te ha hecho">${icon('crown')}${cmd}</i>` : ''}${marksHtml(p)}`;
+  const avatar = `<div class="${mine && chip ? 'pchip me ' : ''}avatar ${mine ? 'mine' : 'op'} ${chipCls(p, S.viewPid)}" ${mine && chip ? `data-a="viewP" data-id="${esc(pid)}" role="button" tabindex="0" aria-label="Tu campo"` : ''}>${lifeBtn(p)}<span class="avl"><b class="nm">${mine ? 'Tu vida' : esc(p.name)}${chipState(p)}</b>${marks ? `<span class="mini">${marks}</span>` : ''}</span></div>`;
+  const strip = `<div class="bhead strip">${cmdPile(pid)}${avatar}</div>`;
+  const board = `<div class="board ${mine ? 'me' : 'opp'}" data-id="${esc(pid)}">${boardHtml(pid)}</div>`;
+  const zones = `<div class="zones piles">${piles}</div>`;
+  const grid = `<div class="sgrid">${mine ? board + zones : zones + board}</div>`;
+  return `<section class="half side ${mine ? 'mine' : 'opp'}" data-id="${esc(pid)}">${matHtml(pid, v)}${mine ? grid + strip : strip + grid}</section>`;
+}
+// La mesa: un solo tapete inclinado con perspectiva; arriba el rival (si lo hay), una línea en medio y tu lado
+function mesaHtml(pids, { chip = false, key = 'mesa' } = {}) {
+  const v = V();
+  const parts = pids.map((pid) => sideHtml(pid, { chip: chip && pid === v.me }));
+  const both = pids.length > 1;
+  return `<div class="mesa3d ${both ? 'both' : pids[0] === v.me ? 'only-me' : 'only-opp'}" data-keep="${esc(key)}"><div class="plane">${parts.join(both ? '<div class="midline" aria-hidden="true"></div>' : '')}</div></div>`;
+}
+
+// La mano de un rival: dorsos de su color y cuántas tiene; las que te ha revelado, boca arriba en su sitio (con la
+// marca «Revelada»). Al revelarse se voltean (rotateY, 400 ms) y al dejar de estarlo vuelven a dorso con el volteo
+// inverso; después el móvil olvida esa carta.
+const revSeen = new Map(); // pid → Map(rid → { pos, def, face }) de lo que se vio la última vez
+function revealedOf(pid) {
+  return [...(V()?.zones[pid]?.shown || [])].sort((a, b) => a.pos - b.pos);
+}
+function revCardHtml(pid, r, cls = '') {
+  const d = def(r.def);
+  const src = (d && imgOf(d, r.face, 'small')) || r.src;
+  const nm = d ? nameOf(d, r.face) : r.nm || 'Carta';
+  return `<button class="rvc ${cls}" data-a="revZoom" data-id="${esc(pid)}" data-rid="${r.rid}" aria-label="${esc(nm)}, revelada: ver en grande"><span class="rvf">${src ? `<img src="${esc(src)}" alt="${esc(nm)}">` : `<i>${esc(nm)}</i>`}</span><span class="rvb">${backHtml(pid)}</span><b class="rvtag">Revelada</b></button>`;
+}
+function oppHandHtml(pid) {
+  const n = V().zones[pid].handN;
+  const shown = revealedOf(pid);
+  const before = revSeen.get(pid) || new Map();
+  // Se apunta su imagen para poder voltearla a dorso cuando acabe (para entonces el móvil ya ha olvidado la carta)
+  const now = new Map(shown.map((r) => [r.rid, { ...r, src: imgOf(def(r.def), r.face, 'small'), nm: def(r.def) ? nameOf(def(r.def), r.face) : '' }]));
+  const byPos = new Map(shown.map((r) => [r.pos, r]));
+  // Las que dejaron de estar reveladas y siguen en la mano: se voltean a dorso una vez
+  const gone = new Map([...before].filter(([rid, r]) => !now.has(rid) && r.pos < n).map(([, r]) => [r.pos, r]));
+  revSeen.set(pid, now);
+  const max = Math.max(9, ...shown.map((r) => r.pos + 1));
+  let html = '';
+  for (let k = 0; k < Math.min(n, max); k++) {
+    const r = byPos.get(k);
+    if (r) html += revCardHtml(pid, r, before.has(r.rid) ? '' : 'flip-in');
+    else if (gone.has(k)) html += revCardHtml(pid, gone.get(k), 'flip-out');
+    else html += backHtml(pid);
+  }
+  const lbl = `Mano de ${esc(pl(pid)?.name || '')}: ${n} carta${n === 1 ? '' : 's'}${shown.length ? `, ${shown.length} revelada${shown.length === 1 ? '' : 's'}` : ''}`;
+  return `<span class="ohand ${shown.length ? 'has-rev' : ''}" aria-label="${lbl}">${html}<b>${n}</b></span>`;
+}
+// En la ficha de rival (móvil en vertical): miniaturas de las cartas reveladas junto al número de la mano
+function revMinis(pid) {
+  return revealedOf(pid)
+    .map((r) => {
+      const d = def(r.def);
+      const src = d && imgOf(d, r.face, 'small');
+      return `<i class="rvmini" data-a="revZoom" data-id="${esc(pid)}" data-rid="${r.rid}" role="button" tabindex="0" aria-label="${esc(d ? nameOf(d, r.face) : 'Carta')}, revelada">${src ? `<img src="${esc(src)}" alt="">` : ''}</i>`;
+    })
+    .join('');
+}
+
+// Barra fina entre los rivales y tu mesa: quién juega, la fase y lo que hay en la pila (tocarla la abre)
+function pbarHtml() {
+  const v = V();
+  const ph = PHASES[v.turn.phase];
+  const a = pl(v.turn.active);
+  const n = v.stack.length;
+  return `<div class="pbar ${v.turn.active === v.me ? 'mine' : ''}">
+      <button class="phase" data-a="phaseSheet"><b>T${v.turn.n}</b><span>${esc(a?.id === v.me ? 'Tu turno' : a?.name || '')}</span><em>${esc(ph.n)}</em></button>
+      <button class="stk ${n ? 'on' : ''} ${v.turn.prio === v.me && n ? 'prio' : ''}" data-a="stackSheet" aria-label="Pila: ${n} objeto${n === 1 ? '' : 's'}">${icon('stack')}<b>${n}</b><small>Pila</small></button>
+    </div>`;
+}
+
+// Rival ampliado (en vertical y en el móvil girado): encima de la mesa, plano, su nombre, su mano (dorsos) y un botón
+// para cerrar; su lado de la mesa se pone frente al tuyo en el mismo tapete. Deslizar el dedo de lado sobre su
+// lado pasa al siguiente rival.
+function rivalHtml(pid) {
+  const p = pl(pid);
+  if (!p) return '';
+  return `<section class="rival" data-id="${esc(pid)}">
+      <b>Campo de ${esc(p.name)}</b>${oppHandHtml(pid)}<button class="icon-btn rclose" data-a="viewP" data-id="${esc(V().me)}" aria-label="Cerrar el campo de ${esc(p.name)}">${icon('x')}</button>
+    </section>`;
 }
 
 function stackHtml() {
@@ -259,12 +487,16 @@ function barHtml() {
   return `<button class="btn" data-a="gDraw">Robar</button><span class="bar-msg">Turno de ${esc(pl(v.turn.active)?.name || '—')} · ${esc(ph.n)}</span>`;
 }
 
+// Tu mano, plana y en abanico: cada carta un poco girada y más baja cuanto más lejos del centro.
+// Al pasar el ratón (o con el primer toque en el móvil) la que puedes pagar se eleva (ver «el maná que se gastaría»).
 function handHtml() {
   const v = V();
   const z = v.zones[v.me];
   if (!z.hand.length) return '<p class="hand-empty">Mano vacía</p>';
+  const n = z.hand.length;
+  const step = Math.min(5, 28 / n);
   return z.hand
-    .map((i) => {
+    .map((i, k) => {
       const c = v.cards[i];
       if (!c) return '';
       const d = def(c.def);
@@ -278,7 +510,17 @@ function handHtml() {
         ? strict() && landIssues(v, v.me, def, ph, statics()).some((x) => x.code !== 'phase')
         : (manaOn() && d && !castable(c)) || (strict() && d && notNow(castTiming(v, v.me, c, def, ph)));
       const can = !cant && learnOn() && learn().can.has(i);
-      return `<button class="hcard ${cant ? 'cant' : ''} ${can ? 'can' : ''}" data-a="cardZoom" data-lp="cardMenu" data-i="${esc(i)}">${cardFace(c)}</button>`;
+      const off = k - (n - 1) / 2;
+      const nm = d ? nameOf(d, c.face) : 'Carta';
+      return `<div class="hslot ${S.handSel === i ? 'sel' : ''}" style="--fa:${(off * step).toFixed(2)}deg;--fy:${(off * off * Math.min(1.4, 9 / n)).toFixed(1)}px">
+        <button class="hcard ${cant ? 'cant' : ''} ${can ? 'can' : ''}" data-a="cardZoom" data-lp="cardMenu" data-i="${esc(i)}">${cardFace(c)}${(() => {
+          const r = myShownOf(i);
+          if (!r) return '';
+          const who = r.to === 'all' ? 'todos' : r.to.map((id) => pl(id)?.name || '').join(', ');
+          return `<b class="eye" title="Revelada a ${esc(who)}" aria-label="Revelada a ${esc(who)}">${icon('eye')}<small>${esc(r.to === 'all' ? 'Todos' : who)}</small></b>`;
+        })()}</button>
+        <button class="hzoom" data-a="handZoom" data-i="${esc(i)}" aria-label="Ver ${esc(nm)} en grande">${icon('search')}</button>
+      </div>`;
     })
     .join('');
 }
@@ -415,15 +657,6 @@ SHEETS.guide = {
 
 // ---------- fondo de la mesa ----------
 // Va en un elemento fijo detrás de todo (body::before), así no parpadea al redibujar la partida
-function setTableBackground(v) {
-  const b = bgById(v.settings.bg);
-  if (S.bgKey === b.id) return;
-  S.bgKey = b.id;
-  const st = document.body.style;
-  st.setProperty('--table-bg', `url("${bgUrl(b)}")`);
-  st.setProperty('--table-pos', b.pos);
-  st.setProperty('--table-dim', String(b.dim));
-}
 
 // ---------- maná ----------
 const manaOn = () => V()?.settings.mana !== false;
@@ -489,24 +722,11 @@ function cmdReady() {
   });
 }
 
-function zonesHtml(pid) {
+// Zona de mando de un jugador (brilla si puedes lanzar tu comandante)
+function cmdPile(pid) {
   const v = V();
-  const z = v.zones[pid];
-  const mine = pid === v.me;
-  const top = (arr) => {
-    const c = arr.length ? v.cards[arr[arr.length - 1]] : null;
-    const d = c && def(c.def);
-    const src = d && !c.down ? imgOf(d, c.face, 'small') : null;
-    return src ? `<img src="${esc(src)}" alt="">` : '';
-  };
-  const ready = mine && cmdReady();
-  const cmd = z.command.length || v.settings.commander ? `<button class="zone ${ready ? 'cmd-ready' : ''}" data-a="zone" data-id="${esc(pid)}" data-z="command">${top(z.command)}<b>${z.command.length}</b><small>Mando</small></button>` : '';
-  // Si puedes lanzar tu comandante, su zona va la primera (en el móvil la fila no cabe entera)
-  return `${ready ? cmd : ''}
-    <button class="zone ${mine ? 'lib' : ''}" data-a="${mine ? 'libMenu' : 'noop'}" data-id="${esc(pid)}"><span class="back mini"></span><b>${z.lib}</b><small>Biblioteca</small></button>
-    <button class="zone" data-a="zone" data-id="${esc(pid)}" data-z="graveyard">${top(z.graveyard)}<b>${z.graveyard.length}</b><small>Cementerio</small></button>
-    <button class="zone" data-a="zone" data-id="${esc(pid)}" data-z="exile">${top(z.exile)}<b>${z.exile.length}</b><small>Exilio</small></button>
-    ${ready ? '' : cmd}`;
+  if (!v.zones[pid].command.length && !v.settings.commander) return '';
+  return pileHtml(pid, 'command', pid === v.me && cmdReady() ? 'cmd-ready' : '');
 }
 
 // ---------- pantalla completa ----------
@@ -565,7 +785,7 @@ function inspectHtml() {
   if (!c) return `<p class="hint">${touchDevice() ? 'Toca' : 'Pasa el ratón por'} una carta para verla aquí en grande.</p>`;
   const d = def(c.def);
   const hidden = !d || (c.down && c.ctrl !== v.me && c.owner !== v.me);
-  if (hidden) return '<span class="back big"></span>';
+  if (hidden) return backHtml(c.owner, 'big');
   const src = imgOf(d, c.face || 0, 'normal');
   const pt = c.z === 'battlefield' && creatureNow(d, c) ? ptN(c) : null;
   const left = pt && c.dmg && Number.isFinite(parseInt(pt.t, 10)) ? Math.max(0, parseInt(pt.t, 10) - c.dmg) : null;
@@ -606,7 +826,6 @@ SCREENS.game = {
     if (!S.viewPid || !v.players.some((p) => p.id === S.viewPid)) S.viewPid = v.me;
     const P = me();
     const ph = PHASES[v.turn.phase];
-    const viewing = pl(S.viewPid);
     const need = P && !P.kept ? Math.max(0, P.mull - (v.settings.freeMull === 'always' || v.players.length > 2 ? 1 : 0)) : 0;
     const status = r.isHost ? '' : r.status === 'ready' ? '' : '<div class="netwarn">Reconectando con el anfitrión…</div>';
     const over = v.over
@@ -620,42 +839,49 @@ SCREENS.game = {
     // Deshacer: solo aparece si tu última acción es la última de la partida
     const undoBtn = v.undo ? `<button class="icon-btn undo-btn" data-a="gUndo" aria-label="Deshacer: ${esc(v.undo)}" title="Deshacer: ${esc(v.undo)}">${icon('undo')}</button>` : '';
     const phase = `<button class="phase" data-a="phaseSheet"><b>T${v.turn.n}</b><span>${esc(pl(v.turn.active)?.id === v.me ? 'Tu turno' : pl(v.turn.active)?.name || '')}</span><em>${esc(ph.n)}</em></button>`;
-    const viewingBar = S.viewPid !== v.me ? `<div class="viewing"><span>Campo de <b>${esc(viewing?.name || '')}</b></span><button class="btn small" data-a="viewP" data-id="${esc(v.me)}">Ver el mío</button></div>` : '';
+    // El rival que estás mirando en grande (en vertical y en el móvil girado); en el PC se ven todos a la vez
+    const focus = S.viewPid !== v.me && S.layout !== 'split' ? S.viewPid : null;
+    const n = v.players.length - 1;
 
-    // Móvil en vertical: una columna, como siempre
+    // Móvil en vertical: los rivales arriba en fichas, la barra de fase y la mesa en 3D: tu lado (y, si tocas una
+    // ficha, el de ese rival enfrente, en el mismo tapete); debajo, tu maná, la mano en abanico y los botones
     if (S.layout === 'tall')
-      return `<div class="game">
-      <header class="g-top">${menuBtn}${phase}${learnBtn()}${undoBtn}${musicSlot()}${fsBtn()}${logBtn}</header>
+      return `<div class="game tall ${focus ? 'focus' : ''}">
+      <header class="g-top">${menuBtn}<span class="g-title">Mesa Proxy</span>${learnBtn()}${undoBtn}${musicSlot()}${fsBtn()}${logBtn}</header>
       ${status}
       ${over}
-      <div class="players" data-keep="players">${playersHtml()}</div>
+      ${n ? `<div class="players opps ${focus ? 'mini' : ''} ${n >= 4 && !focus ? 'many' : `n${n}`}" data-keep="players">${oppTokens(S.viewPid, !!focus)}</div>` : ''}
+      ${pbarHtml()}
       ${stackHtml()}
       ${mull}
       ${guideHtml()}
-      <section class="board" data-keep="board">
-        ${viewingBar}
-        ${boardHtml(S.viewPid)}
-      </section>
-      <div class="zones">${zonesHtml(S.viewPid)}</div>
-      ${manaBarHtml()}
-      <div class="hand" data-keep="hand">${handHtml()}</div>
+      ${focus ? rivalHtml(focus) : ''}
+      ${mesaHtml(focus ? [focus, v.me] : [v.me], { chip: true })}
+      <div class="mebar">${manaBarHtml(true)}</div>
+      <div class="hand fan" data-keep="hand">${handHtml()}</div>
       <footer class="g-bar">${barHtml()}</footer>
     </div>`;
 
-    // En horizontal: jugadores a la izquierda, mesa y mano en el centro, maná y botones a la derecha.
-    // En PC (split) se ven a la vez tu campo y el de un rival.
+    // En horizontal: fase y tu ficha a la izquierda, la mesa en el centro con los rivales sentados alrededor
+    // (izquierda, enfrente y derecha) y maná y botones a la derecha. Con un solo rival en el PC, los dos lados en
+    // el mismo tapete, como en la mesa de verdad. Con más, cada rival en su asiento con su lado de la mesa (PC) o
+    // con su ficha (móvil girado; al tocarla, su lado frente al tuyo).
     const split = S.layout === 'split';
-    const opp = split ? shownOpponent(v.players, v.me, S.viewPid) : null;
-    const half = (pid, isOpp) => `<section class="half ${isOpp ? 'opp' : 'mine'}">
-        <header class="bhead"><b>${pid === v.me ? 'Tu campo' : `Campo de ${esc(pl(pid)?.name || '')}`}</b><div class="zones">${zonesHtml(pid)}</div></header>
-        <div class="board" data-keep="board-${isOpp ? 'opp' : 'me'}">${boardHtml(pid, true)}</div>
-      </section>`;
-    return `<div class="game ${S.layout}">
+    const opps = opponentsInOrder(v.players, v.me).map((p) => p.id);
+    const plan = seatPlan(opps);
+    const oppSeat = (pid) =>
+      split ? `<div class="seat-b" data-id="${esc(pid)}"><div class="ohand-row">${oppHandHtml(pid)}</div>${mesaHtml([pid], { key: `mesa-${pid}` })}</div>` : oppToken(pl(pid), S.viewPid);
+    const side = (list, k) => (list.length ? `<div class="seat s${k} n${list.length}">${list.map(oppSeat).join('')}</div>` : '');
+    let table;
+    if (focus) table = `<div class="players opps mini">${oppTokens(S.viewPid, true)}</div>${rivalHtml(focus)}${mesaHtml([focus, v.me])}`;
+    else if (split && n === 1) table = `<div class="ohand-row">${oppHandHtml(opps[0])}</div>${mesaHtml([opps[0], v.me])}`;
+    else table = `<div class="table seats-${n} ${plan.left.length ? 'has-l' : ''} ${plan.top.length ? 'has-t' : ''} ${plan.right.length ? 'has-r' : ''}">${side(plan.left, 'l')}${side(plan.top, 't')}${side(plan.right, 'r')}<div class="seat sm">${mesaHtml([v.me])}</div></div>`;
+    return `<div class="game ${S.layout} ${focus ? 'focus' : ''}">
       <aside class="g-side" data-keep="side">
         <header class="g-top">${menuBtn}${undoBtn}${musicSlot()}${fsBtn()}${logBtn}</header>
         ${phase}
-        <div class="players">${playersHtml(split ? opp : S.viewPid)}</div>
-        ${split ? `<div class="inspect" id="inspect">${inspectHtml()}</div>` : `<div class="zones">${zonesHtml(S.viewPid)}</div>`}
+        <div class="players">${meChip()}</div>
+        ${split ? `<div class="inspect" id="inspect">${inspectHtml()}</div>` : ''}
       </aside>
       <div class="g-main">
         ${status}
@@ -663,9 +889,9 @@ SCREENS.game = {
         ${split ? '' : stackHtml()}
         ${mull}
         ${guideHtml()}
-        ${split ? `${opp ? half(opp, true) : ''}${half(v.me, false)}` : `<section class="board" data-keep="board">${viewingBar}${boardHtml(S.viewPid, true)}</section>`}
+        ${table}
       </div>
-      <div class="hand" data-keep="hand">${handHtml()}</div>
+      <div class="hand fan" data-keep="hand">${handHtml()}</div>
       <div class="g-act" data-keep="act">
         ${learnOn() ? '' : `<button class="btn small learn-on" data-a="learnToggle">${icon('cap')} Aprendiz</button>`}
         ${manaBarHtml(true)}
@@ -673,10 +899,6 @@ SCREENS.game = {
         <footer class="g-bar">${barHtml()}</footer>
       </div>
     </div>`;
-  },
-  resized() {
-    const v = V();
-    if (v) setTableBackground(v);
   },
   after() {
     const v = V();
@@ -686,7 +908,6 @@ SCREENS.game = {
     }
     S.lastPrioState = `${v.stack.length}:${v.turn.prio}:${v.stack.at(-1)?.sid}`;
     S.lastPrio = v.v;
-    setTableBackground(v);
     notifyTriggers(v);
     const myTrig = (v.pendingTrig || []).find((t) => t.pid === v.me);
     if (myTrig && S.trigAsked !== myTrig.id && !S.sheets.length) {
@@ -760,9 +981,49 @@ document.addEventListener('visibilitychange', () => {
 // ---------- acciones generales ----------
 A.noop = () => {};
 A.viewP = (ds) => {
-  S.viewPid = ds.id;
+  // Tocar otra vez el rival que ya miras lo cierra
+  S.viewPid = S.viewPid === ds.id && ds.id !== V()?.me && S.layout !== 'split' ? V()?.me : ds.id;
   render();
 };
+// La pila en una hoja (desde la barra de fase)
+A.stackSheet = () => openSheet('stackList');
+SHEETS.stackList = {
+  title: () => 'Pila',
+  html() {
+    const v = V();
+    if (!v?.stack.length) return '<p class="hint">La pila está vacía. Aquí se ven los hechizos y las habilidades que esperan a resolverse (el de arriba, primero).</p>';
+    return stackHtml();
+  },
+};
+// Deslizar el dedo de lado sobre el campo ampliado de un rival pasa al siguiente (o al anterior). Con el dedo se usan
+// los eventos táctiles (el navegador podría quedarse el gesto de puntero para desplazar); con ratón, los de puntero.
+let swipe = null;
+const swipeStart = (x, y, target) => {
+  // Sobre la cabecera del rival ampliado o dentro de su lado del tapete (por posición: los huecos del tapete no
+  // reciben toques y el toque llega al contenedor que desplaza la mesa)
+  const side = (S.screen === 'game' && target?.closest?.('#app .mesa3d.both') && document.querySelector('#app .mesa3d.both .side.opp')) || null;
+  const r = side?.getBoundingClientRect();
+  const inSide = r && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+  swipe = S.screen === 'game' && (target?.closest?.('#app .rival') || inSide) ? { x, y, t: Date.now() } : null;
+};
+function swipeEnd(x, y) {
+  const w = swipe;
+  swipe = null;
+  if (!w || Date.now() - w.t > 2500) return;
+  const dx = x - w.x;
+  const dy = y - w.y;
+  if (Math.abs(dx) < 60 || Math.abs(dy) > Math.abs(dx) * 0.6) return;
+  const v = V();
+  const opps = opponentsInOrder(v.players, v.me).map((p) => p.id);
+  const i = opps.indexOf(S.viewPid);
+  if (i < 0 || opps.length < 2) return;
+  S.viewPid = opps[(i + (dx < 0 ? 1 : -1) + opps.length) % opps.length];
+  render();
+}
+document.addEventListener('touchstart', (e) => e.touches.length === 1 && swipeStart(e.touches[0].clientX, e.touches[0].clientY, e.target), { passive: true });
+document.addEventListener('touchend', (e) => e.changedTouches[0] && swipeEnd(e.changedTouches[0].clientX, e.changedTouches[0].clientY), { passive: true });
+document.addEventListener('pointerdown', (e) => e.pointerType !== 'touch' && swipeStart(e.clientX, e.clientY, e.target));
+document.addEventListener('pointerup', (e) => e.pointerType !== 'touch' && swipeEnd(e.clientX, e.clientY));
 // Robar a mano: en tu paso de robar (la app ya roba sola al llegar). Fuera de él se pregunta, porque
 // una carta puede hacerte robar.
 A.gDraw = async () => {
@@ -838,6 +1099,7 @@ async function untapGo(c, close = false) {
 // ---------- hoja de carta ----------
 A.cardMenu = (ds) => {
   payHi = payGlow(ds.i);
+  if (S.handSel && S.handSel !== ds.i) S.handSel = null;
   openSheet('gcard', { iid: ds.i });
 };
 
@@ -855,46 +1117,89 @@ A.cardZoom = (ds) => {
 };
 
 // ---------- el maná que se gastaría ----------
-// Al tocar una carta tuya que puedes pagar ahora con lo que hay en la mesa, se iluminan las fuentes que el pago
-// automático giraría (y la reserva, si se usa). Dura mientras está abierta (zoom, menú) o se arrastra.
-let payHi = null; // { iid, taps: Set, pool, names }
+// Al pasar el ratón por una carta de tu mano (o con el primer toque en el móvil, o al tocarla para verla) que puedes
+// pagar ahora con lo que hay en tu campo y en tu reserva, la carta se eleva y se iluminan, con su color, las fuentes
+// que se girarían (y la reserva, si se usa). Si no se puede pagar, no se eleva ni se ilumina nada.
+// Se calcula solo en tu móvil (la mano es tuya y el campo es público) y no se envía a nadie.
+const MANA_HUE = { W: '#f5ecc2', U: '#4fb0ff', B: '#b48cff', R: '#ff6a4a', G: '#4fd27a', C: '#d6dbe6' };
+let payHi = null; // { iid, ok, taps: Set, color: { iid: '#hex' }, pool, names }
 function payGlow(iid) {
   const v = V();
   const c = v?.cards[iid];
-  if (!c || !manaOn() || c.owner !== v.me || !['hand', 'command'].includes(c.z) || !c.def) return null;
+  if (!c || c.owner !== v.me || !['hand', 'command'].includes(c.z) || !c.def) return null;
   const d = def(c.def);
   if (!d || isLand(d, c.face)) return null;
-  let cp;
+  let taps = null;
+  let usesPool = false;
   try {
-    cp = castPlan(c);
+    // Lo que haría el pago automático (con impuestos y rebajas que la app entiende)...
+    const cp = castPlan(c);
+    if (cp.plan.ok) {
+      taps = cp.plan.taps;
+      usesPool = taps.reduce((n, t) => n + t.bundle.length, 0) + (cp.plan.life ? cp.plan.life / 2 : 0) < cp.cost.total;
+    } else {
+      // ...o la estimación de js/mana.js (la otra cara de una carta modal, {2/W}, X = 0...)
+      const tax = c.z === 'command' && c.cmd ? (pl(c.owner)?.cmdTax?.[c.iid] || 0) * 2 : 0;
+      const e = payEstimate(d, { pool: me()?.pool || {}, sources: mySources(), life: me()?.life ?? 0, extra: tax });
+      if (e?.ok) {
+        taps = e.taps;
+        usesPool = taps.reduce((n, t) => n + t.bundle.length, 0) + e.life / 2 < e.cost.total;
+      }
+    }
   } catch {
     return null;
   }
-  if (!cp.plan.ok || !cp.cost.total) return null;
-  const made = cp.plan.taps.reduce((n, t) => n + t.bundle.length, 0);
+  if (!taps) return { iid, ok: false };
   const names = {};
-  for (const t of cp.plan.taps) {
+  const color = {};
+  for (const t of taps) {
     const x = v.cards[t.iid];
     const nm = nameOf(def(x?.def), x?.face || 0);
     (names[nm] ||= { n: 0, c: x }).n++;
+    color[t.iid] = MANA_HUE[t.bundle[0]] || MANA_HUE.C;
   }
-  return { iid, taps: new Set(cp.plan.taps.map((t) => t.iid)), pool: made + (cp.plan.life ? cp.plan.life / 2 : 0) < cp.cost.total, names };
+  return { iid, ok: true, taps: new Set(taps.map((t) => t.iid)), color, pool: usesPool, names };
 }
 function paintPayHi() {
-  document.querySelectorAll('.pay-hi').forEach((el) => el.classList.remove('pay-hi'));
-  if (!payHi) return;
-  document.querySelectorAll('#app .board .cd[data-i]').forEach((el) => {
-    const ids = (el.dataset.ids || el.dataset.i).split(',');
-    if (ids.some((i) => payHi.taps.has(i))) el.classList.add('pay-hi');
+  document.querySelectorAll('.pay-hi').forEach((el) => {
+    el.classList.remove('pay-hi');
+    el.style.removeProperty('--pc');
   });
-  if (payHi.pool) document.querySelector('#app .manabar')?.classList.add('pay-hi');
+  document.querySelectorAll('#app .hcard.lift').forEach((el) => el.classList.remove('lift'));
+  document.querySelectorAll('#app .hslot.sel').forEach((el) => el.classList.remove('sel'));
+  if (S.handSel) document.querySelector(`#app .hand .hcard[data-i="${CSS.escape(S.handSel)}"]`)?.parentElement?.classList.add('sel');
+  if (!payHi?.ok) return;
+  document.querySelector(`#app .hand .hcard[data-i="${CSS.escape(payHi.iid)}"]`)?.classList.add('lift');
+  document.querySelectorAll('#app .board.me .cd[data-i], #app .half.mine .cd[data-i]').forEach((el) => {
+    const ids = (el.dataset.ids || el.dataset.i).split(',');
+    const hit = ids.find((i) => payHi.taps.has(i));
+    if (!hit) return;
+    el.classList.add('pay-hi');
+    el.style.setProperty('--pc', payHi.color[hit]);
+  });
+  if (payHi.pool) document.querySelectorAll('#app .manabar').forEach((el) => el.classList.add('pay-hi'));
 }
 A.payHint = (iid, { drag = false } = {}) => {
   payHi = iid ? payGlow(iid) : null;
   paintPayHi();
-  dragShort(drag && !payHi ? iid : null);
+  dragShort(drag && !payHi?.ok ? iid : null);
   return payHi;
 };
+// Móvil: el primer toque en una carta de la mano solo la selecciona (se eleva si la puedes pagar); el segundo, la
+// lanza (handgest.js). Tocar fuera la suelta.
+A.handSelect = (iid) => {
+  S.handSel = iid || null;
+  A.payHint(S.handSel);
+};
+A.handZoom = (ds) => showZoom(ds.i);
+document.addEventListener(
+  'pointerdown',
+  (e) => {
+    if (!S.handSel || e.target.closest?.('#app .hand .hslot.sel, .zoomv')) return;
+    A.handSelect(null);
+  },
+  true
+);
 // Arrastrando una carta que no puedes pagar: tus tierras se oscurecen y se dice qué falta
 function dragShort(iid) {
   document.body.classList.remove('pay-short');
@@ -909,12 +1214,12 @@ function dragShort(iid) {
   } catch {
     return;
   }
-  if (cp.plan.ok || castable(c)) return;
+  if (cp.plan.ok || castable(c) || payGlow(iid)?.ok) return;
   document.body.classList.add('pay-short');
   const m = document.createElement('div');
   m.id = 'payMsg';
   m.setAttribute('role', 'status');
-  m.innerHTML = `No tienes suficiente maná${cp.plan.missing ? ` · te falta ${symText(costText(cp.plan.missing))}` : ''}`;
+  m.innerHTML = `Puede que no tengas maná suficiente${cp.plan.missing ? ` · te falta ${symText(costText(cp.plan.missing))}` : ''}`;
   document.body.appendChild(m);
 }
 // En el ordenador, también al pasar el ratón por una carta de la mano
@@ -923,7 +1228,17 @@ const hoverCard = (t) => t?.closest?.('#app .hand .hcard[data-i]');
 document.addEventListener('pointerover', (e) => {
   if (e.pointerType !== 'mouse') return;
   const el = hoverCard(e.target);
-  if (!el || el.dataset.i === hoverIid) return;
+  if (!el) {
+    // Si la mesa se redibujó con el ratón encima, la carta vieja ya no existe y no llega su «pointerout»: se apaga
+    // al entrar en cualquier otra cosa
+    if (hoverIid) {
+      const was = hoverIid;
+      hoverIid = null;
+      if (payHi?.iid === was && !lookingAt(was)) A.payHint(null);
+    }
+    return;
+  }
+  if (el.dataset.i === hoverIid) return;
   hoverIid = el.dataset.i;
   if (!payHi || payHi.iid !== hoverIid) A.payHint(hoverIid);
 });
@@ -938,10 +1253,49 @@ document.addEventListener('pointerout', (e) => {
 // Se apaga cuando ya no se está mirando esa carta
 const lookingAt = (iid) => zoomEl?.dataset.i === iid || topSheet()?.iid === iid || document.body.classList.contains('hand-drag');
 afterRender.push(() => {
-  if (payHi) payHi = lookingAt(payHi.iid) || payHi.iid === hoverIid ? payGlow(payHi.iid) : null;
+  if (S.handSel && V()?.cards[S.handSel]?.z !== 'hand') S.handSel = null;
+  if (payHi) payHi = lookingAt(payHi.iid) || payHi.iid === hoverIid || payHi.iid === S.handSel ? payGlow(payHi.iid) : null;
   else if (hoverIid && V()?.cards[hoverIid]?.z === 'hand') payHi = payGlow(hoverIid);
+  else if (S.handSel) payHi = payGlow(S.handSel);
   paintPayHi();
+  paintTargets();
 });
+
+// Al inclinar el tapete, su borde de arriba se aleja y deja un hueco vacío encima (y lo de abajo se sale). Como los
+// márgenes negativos de la plantilla, pero medido: se sube el tapete lo que mide ese hueco.
+function fitPlanes() {
+  document.querySelectorAll('#app .mesa3d > .plane').forEach((pl) => {
+    pl.style.setProperty('--pull', '0px');
+    const box = pl.parentElement;
+    const gap = pl.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - 6;
+    if (gap > 2) pl.style.setProperty('--pull', `${-Math.round(gap)}px`);
+  });
+}
+addEventListener('resize', () => requestAnimationFrame(fitPlanes));
+afterRender.push(fitPlanes);
+
+// Al elegir objetivos (hoja de lanzar o activar), las fichas y los campos de los rivales que son objetivo válido
+// se resaltan, y también las cartas del campo que se pueden elegir
+function paintTargets() {
+  document.querySelectorAll('#app .tgt-ok').forEach((el) => el.classList.remove('tgt-ok'));
+  const sh = topSheet();
+  const v = V();
+  if (!v || S.screen !== 'game' || sh?.type !== 'fx' || !sh.fx) return;
+  const ok = [];
+  sh.fx.forEach((e, i) => {
+    if (e.tg && sh.on?.[i]) ok.push(...candidates(e.tg, sh.src).filter((x) => x.ok));
+  });
+  const pids = new Set();
+  for (const x of ok) {
+    if (x.ref.p) pids.add(x.ref.p);
+    if (x.ref.c) {
+      const c = v.cards[x.ref.c];
+      if (c) pids.add(c.ctrl);
+      document.querySelectorAll(`#app .board .cd[data-i="${CSS.escape(x.ref.c)}"]`).forEach((el) => el.classList.add('tgt-ok'));
+    }
+  }
+  for (const pid of pids) document.querySelectorAll(`#app .pchip[data-id="${CSS.escape(pid)}"], #app .board.opp[data-id="${CSS.escape(pid)}"]`).forEach((el) => el.classList.add('tgt-ok'));
+}
 
 async function landBack(ds) {
   const v = V();
@@ -983,7 +1337,7 @@ function showZoom(iid) {
   el.dataset.i = iid;
   payHi = payGlow(iid);
   // En el móvil la mesa queda detrás: lo que se giraría se enseña aquí también, iluminado
-  const pay = payHi
+  const pay = payHi?.ok && (payHi.taps.size || payHi.pool)
     ? `<div class="zv-pay"><p>Se pagaría con ${[...Object.entries(payHi.names).map(([n, g]) => `<b>${esc(n)}${g.n > 1 ? ` ×${g.n}` : ''}</b>`), ...(payHi.pool ? ['tu reserva'] : [])].join(', ').replace(/, ([^,]*)$/, ' y $1')}</p><div class="zv-src">${Object.entries(payHi.names)
         .map(([n, g]) => {
           const src = imgOf(def(g.c?.def), g.c?.face || 0, 'small');
@@ -995,7 +1349,7 @@ function showZoom(iid) {
   el.setAttribute('aria-label', hidden ? 'Carta boca abajo' : nameOf(d, z.face));
   const draw = () => {
     const src = !hidden && imgOf(d, z.face, 'normal');
-    const big = hidden ? '<div class="zv-card back"></div>' : src ? `<img class="zv-card" src="${esc(src)}" alt="${esc(nameOf(d, z.face))}">` : `<div class="zv-card txt">${cardFace({ ...c, face: z.face }, 'normal')}</div>`;
+    const big = hidden ? `<div class="zv-card back p${colorOf(c.owner)}"></div>` : src ? `<img class="zv-card" src="${esc(src)}" alt="${esc(nameOf(d, z.face))}">` : `<div class="zv-card txt">${cardFace({ ...c, face: z.face }, 'normal')}</div>`;
     let tr = '';
     if (!hidden && !d.lang) {
       const f = z.tr?.faces?.[Math.min(z.face, z.tr.faces.length - 1)];
@@ -1076,7 +1430,9 @@ SHEETS.gcard = {
       if (isLand(d, c.face)) acts.push(B('Jugar tierra', 'gPlay', {}, 'primary'));
       else acts.push(B('Lanzar', 'gCast', {}, 'primary'));
       if (d?.dfc) acts.push(B('Ver la otra cara', 'gFlip'));
-      acts.push(B('Revelar', 'gReveal'));
+      const shownMine = myShownOf(c.iid);
+      acts.push(B(shownMine ? 'Cambiar a quién la revelas' : 'Revelar', 'gReveal'));
+      if (shownMine) acts.push(B('Ocultar', 'gUnshow'));
       acts.push(B('Habilidad desde la mano', 'gAbil'));
       mv('battlefield', 'Al campo sin lanzar');
       mv('battlefield', 'Al campo boca abajo', { down: 1 });
@@ -1147,7 +1503,7 @@ SHEETS.gcard = {
     const onIt = z === 'battlefield' ? Object.values(v.cards).filter((x) => x.attach === c.iid && x.z === 'battlefield') : [];
     const where = `${ZONE_NAMES[z] || z}${owner && owner.id !== v.me ? ` de ${owner.name}` : ''}${c.ctrl !== c.owner && z === 'battlefield' ? ` · controlada por ${pl(c.ctrl)?.name}` : ''}`;
     return `<div class="card-detail ingame">
-      <div class="imgs">${hidden ? '<span class="back big"></span>' : imgOf(d, c.face, 'normal') ? `<img class="card-img" src="${esc(imgOf(d, c.face, 'normal'))}" alt="${esc(nameOf(d, c.face))}">` : `<span class="txtcard big"><b>${esc(nameOf(d, c.face))}</b><i>${esc(f.ptype || f.type_line)}</i></span>`}</div>
+      <div class="imgs">${hidden ? backHtml(c.owner, 'big') : imgOf(d, c.face, 'normal') ? `<img class="card-img" src="${esc(imgOf(d, c.face, 'normal'))}" alt="${esc(nameOf(d, c.face))}">` : `<span class="txtcard big"><b>${esc(nameOf(d, c.face))}</b><i>${esc(f.ptype || f.type_line)}</i></span>`}</div>
       <div class="txt">
         <p class="where">${esc(where)}${c.tok ? ' · ficha' : ''}${c.cmd ? ' · comandante' : ''}</p>
         ${f ? faceHtml(f) : '<p class="ot">No puedes ver esta carta.</p>'}
@@ -1353,7 +1709,7 @@ A.payGo = () => {
 
 // No llega el maná: se explica qué falta y se deja lanzar igualmente (avisando a todos)
 SHEETS.nomana = {
-  title: () => 'No tienes maná suficiente',
+  title: () => 'Puede que no tengas maná suficiente',
   html: (sh) => `<div class="nomana"><p>${esc(sh.kind === 'cast' ? 'Lanzar' : 'Activar')} <b>${esc(sh.name)}</b> cuesta ${symText(sh.cost)}.</p>
     <p>Te falta: ${symText(sh.missing)}</p>
     <p class="hint">Cuenta tu reserva y las tierras y fuentes de maná sin girar. Las criaturas con mareo de invocación no pueden girarse para dar maná.</p>
@@ -1428,7 +1784,55 @@ A.gFlip = (ds) => {
 };
 A.gDown = (ds) => doClose({ type: 'facedown', iid: curIid(ds) });
 A.gCopy = (ds) => doClose({ type: 'copy', iid: curIid(ds) });
-A.gReveal = (ds) => doClose({ type: 'reveal', iid: curIid(ds) });
+// Revelar una carta de la mano (o toda): a quién y hasta cuándo
+A.gReveal = (ds) => {
+  const iid = curIid(ds);
+  closeSheet(true);
+  openSheet('revealOpts', { iid });
+};
+A.gUnshow = (ds) => doClose({ type: 'unshow', iid: curIid(ds) });
+SHEETS.revealOpts = {
+  title: (sh) => (sh.iid ? `Revelar ${(() => {
+    const c = V()?.cards[sh.iid];
+    return c ? nameOf(def(c.def), c.face) : '';
+  })()}` : 'Revelar mi mano'),
+  html(sh) {
+    const v = V();
+    const opps = opponentsInOrder(v.players, v.me).filter((p) => !p.out);
+    const r = (name, val, label, on) => `<label class="check-l"><input type="radio" name="${name}" value="${esc(val)}" ${on ? 'checked' : ''}> ${esc(label)}</label>`;
+    return `<form class="stack-f reveal-opts" data-submit="doReveal">
+      <fieldset><legend>A quién</legend>${r('to', 'all', 'A todos', true)}${opps.map((p) => r('to', p.id, `Solo a ${p.name}`, false)).join('')}</fieldset>
+      <fieldset><legend>Hasta cuándo</legend>${r('until', 'hide', 'Hasta que la oculte', true)}${r('until', 'eot', 'Hasta el final del turno', false)}${r('until', 'hand', 'Mientras esté en mi mano', false)}</fieldset>
+      <p class="hint">Solo esa carta llega a quien la tenga que ver; el resto de tu mano sigue boca abajo. Deja de verse si sale de tu mano.</p>
+      ${sh.iid ? '<button class="btn primary block" name="what" value="one">Revelar esta carta</button>' : ''}
+      <button class="btn block ${sh.iid ? '' : 'primary'}" name="what" value="all">Revelar toda la mano</button>
+    </form>`;
+  },
+};
+A.doReveal = (f, e) => {
+  const sh = topSheet();
+  const all = e?.submitter?.value === 'all' || !sh?.iid;
+  const to = f.elements.to.value || 'all';
+  const until = f.elements.until.value || 'hide';
+  doClose(all ? { type: 'show', all: true, to, until } : { type: 'show', iid: sh.iid, to, until });
+};
+// ¿Tengo revelada esta carta? ({ to, until } o nada)
+function myShownOf(iid) {
+  const v = V();
+  return (v?.zones[v.me]?.myShown || []).find((r) => r.iid === iid) || null;
+}
+// Una carta que un rival te ha revelado: se ve en grande, con la imagen completa de Scryfall
+A.revZoom = (ds) => openSheet('revCard', { pid: ds.id, rid: +ds.rid });
+SHEETS.revCard = {
+  title: (sh) => `Revelada por ${pl(sh.pid)?.name || ''}`,
+  html(sh) {
+    const r = (V()?.zones[sh.pid]?.shown || []).find((x) => x.rid === sh.rid);
+    const d = r && def(r.def);
+    if (!d) return '<p class="empty">Ya no está revelada.</p>';
+    const src = imgOf(d, r.face, 'normal');
+    return `<div class="card-detail"><div class="imgs">${src ? `<img class="card-img" src="${esc(src)}" alt="${esc(nameOf(d, r.face))}">` : `<div class="txt">${esc(nameOf(d, r.face))}</div>`}</div><p class="hint">Está en su mano (es la ${r.pos + 1}.ª carta).</p></div>`;
+  },
+};
 A.gMove = (ds) => doClose({ type: 'move', iid: curIid(ds), to: ds.to, pos: ds.pos, down: !!ds.down });
 A.gNote = async () => {
   const c = sheetCard();
@@ -2578,9 +2982,10 @@ SHEETS.gmenu = {
     ${!r.offline ? `<p class="hint">Sala ${esc(r.code)}${r.isHost ? ' · eres el anfitrión: no cierres la app' : ''}</p>` : ''}
     <div class="actions grid2">${B('Rendirse', 'concede', {}, 'danger')}${B('Salir', 'gLeave')}</div>
     ${(() => {
-      const b = bgById(V()?.settings.bg);
-      const who = b.link ? `<a href="${esc(b.link)}" target="_blank" rel="noopener">${esc(b.author)}</a>` : esc(bgAuthor(b));
-      return `<p class="hint bg-credit">Fondo: ${esc(b.name)}, de ${who} · <a href="#" data-a="help" data-open="credits" data-close="1">Créditos</a></p>`;
+      // Créditos de los tapetes que hay en la mesa
+      const ids = [...new Set((V()?.players || []).map((p) => p.mat).filter(Boolean))];
+      const list = ids.map((id) => BACKGROUNDS.find((b) => b.id === id)).filter(Boolean).map((b) => `${esc(b.name)}, de ${b.link ? `<a href="${esc(b.link)}" target="_blank" rel="noopener">${esc(b.author)}</a>` : esc(bgAuthor(b))}`);
+      return `<p class="hint bg-credit">${list.length ? `Tapetes: ${list.join(' · ')}` : 'Tapetes de la mesa'} · <a href="#" data-a="help" data-open="credits" data-close="1">Créditos</a></p>`;
     })()}
     <div class="actions">${B(`${icon('help')} Ayuda`, 'help', { close: 1, open: 'turn' })}</div>`;
   },
@@ -2595,7 +3000,10 @@ A.gAbilFree = () => {
 };
 A.roll = (ds) => doClose({ type: 'roll', sides: parseInt(ds.s, 10) });
 A.untapAll = () => doClose({ type: 'untapAll' });
-A.revealHand = () => doClose({ type: 'reveal', what: 'hand' });
+A.revealHand = () => {
+  closeSheet(true);
+  openSheet('revealOpts', {});
+};
 A.concede = async () => {
   if (await confirmDlg('¿Rendirte?', 'Dejarás de jugar esta partida.', 'Rendirme', true)) doClose({ type: 'concede' });
 };
@@ -2653,7 +3061,8 @@ function fxCard(c) {
 function incomingHtml() {
   const v = V();
   if (!fxOn()) return '';
-  const opp = S.layout === 'split' ? shownOpponent(v.players, v.me, S.viewPid) : null;
+  // En el PC con un solo rival, sus atacantes ya se ven en su campo, enfrente
+  const opp = S.layout === 'split' && v.players.length === 2 ? v.players.find((p) => p.id !== v.me)?.id : null;
   const atts = attackersOn(v.me).filter((c) => c.ctrl !== opp);
   if (!atts.length) return '';
   // Bloqueos elegidos (aún sin confirmar): vista previa del daño de cada combate
