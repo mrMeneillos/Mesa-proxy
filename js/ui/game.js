@@ -453,40 +453,111 @@ function stackHtml() {
   </section>`;
 }
 
-function barHtml() {
+// ---------- botones de acción según el momento de la partida ----------
+// Lo comparten la barra de abajo (móvil en vertical) y el panel derecho (horizontal y PC). Todos son iconos salvo
+// «Pasar turno» y las elecciones que no tienen un icono claro (descartarse, contrarrestar, elegir leyenda): esas
+// van con texto. El botón principal de avanzar muestra el icono de la SIGUIENTE fase con «›».
+// Cada botón: { a, label, ic, badge, chev, text, primary, data }. msg: lo que se está esperando (va en la pastilla).
+function barParts() {
   const v = V();
   const myTurn = v.turn.active === v.me;
   const ph = PHASES[v.turn.phase];
   const next = PHASES[v.turn.phase + 1];
-  // Partida terminada o has perdido: solo se mira (arriba están Revancha y Salir)
+  const out = { msg: '', btns: [], main: null, draw: false, pass: false };
   const P = me();
-  if (v.over) return '<span class="bar-msg">Partida terminada</span><button class="btn primary" data-a="statsOpen">Estadísticas</button>';
-  if (P?.out) return `<span class="bar-msg">${P.lost ? 'Has perdido: puedes seguir mirando' : 'Te has rendido: puedes seguir mirando'}</span><button class="btn" data-a="statsOpen">Estadísticas</button>`;
+  const seguir = (a) => ({ a, label: 'Seguir sin esperar', ic: 'skip' });
+  if (v.over) {
+    out.msg = 'Partida terminada';
+    out.main = { a: 'statsOpen', label: 'Estadísticas', ic: 'chart', primary: true };
+    return out;
+  }
+  if (P?.out) {
+    out.msg = P.lost ? 'Has perdido: puedes seguir mirando' : 'Te has rendido: puedes seguir mirando';
+    out.btns.push({ a: 'statsOpen', label: 'Estadísticas', ic: 'chart' });
+    return out;
+  }
   // Elecciones de las reglas (leyendas, descartarse en la limpieza): van antes que nada
   const choices = v.pendingChoice || [];
   const myCh = choices.find((x) => x.pid === v.me);
-  if (myCh) return `<button class="btn primary grow" data-a="openChoice">${myCh.kind === 'discard' ? `Descartarte ${myCh.n === 1 ? 'una carta' : `${myCh.n} cartas`}` : myCh.kind === 'counter' ? `¿Contrarrestar ${esc(myCh.name)}?` : `Elegir con qué ${esc(myCh.name)} te quedas`}</button>`;
+  if (myCh) {
+    out.main = { a: 'openChoice', text: true, primary: true, label: myCh.kind === 'discard' ? `Descartarte ${myCh.n === 1 ? 'una carta' : `${myCh.n} cartas`}` : myCh.kind === 'counter' ? `¿Contrarrestar ${myCh.name}?` : `Elegir con qué ${myCh.name} te quedas` };
+    return out;
+  }
   const otherCounter = choices.find((x) => x.kind === 'counter');
-  if (otherCounter) return `<span class="bar-msg">Esperando a que ${esc(pl(otherCounter.pid)?.name || '')} decida si contrarresta ${esc(otherCounter.name)}…</span>${myTurn || R().isHost ? '<button class="btn" data-a="forceChoice">Seguir</button>' : ''}`;
-  if (v.stack.length && v.turn.prio === v.me)
-    return `<button class="btn" data-a="respond">Responder</button><button class="btn primary grow" data-a="passPrio">Pasar prioridad</button>`;
-  if (v.stack.length) return `<button class="btn" data-a="gDraw">Robar</button><span class="bar-msg">Esperando a ${esc(pl(v.turn.prio)?.name || '—')}…</span>`;
+  if (otherCounter) {
+    out.msg = `Esperando a que ${pl(otherCounter.pid)?.name || ''} decida si contrarresta ${otherCounter.name}…`;
+    if (myTurn || R().isHost) out.btns.push(seguir('forceChoice'));
+    return out;
+  }
+  if (v.stack.length && v.turn.prio === v.me) {
+    out.btns.push({ a: 'respond', label: 'Responder', ic: 'bolt' });
+    out.main = { a: 'passPrio', label: 'Pasar prioridad', ic: 'pass', primary: true };
+    return out;
+  }
+  if (v.stack.length) {
+    out.draw = true;
+    out.msg = `Esperando a ${pl(v.turn.prio)?.name || '—'}…`;
+    return out;
+  }
   // Disparos pendientes: su dueño decide; los demás esperan
   const trigs = v.pendingTrig || [];
-  if (trigs.some((t) => t.pid === v.me)) return `<button class="btn primary grow" data-a="openTrig">Decidir disparo${trigs.filter((t) => t.pid === v.me).length > 1 ? 's' : ''}</button>`;
-  if (trigs.length && !v.stack.length) return `<span class="bar-msg">Esperando a que ${esc([...new Set(trigs.map((t) => pl(t.pid)?.name))].join(', '))} decida su disparo…</span>`;
-  if (choices.length) return `<span class="bar-msg">Esperando a que ${esc(pl(choices[0].pid)?.name || '')} ${choices[0].kind === 'discard' ? 'se descarte' : 'elija qué leyenda se queda'}…</span>${myTurn || R().isHost ? '<button class="btn" data-a="forceChoice">Seguir</button>' : ''}`;
+  const mine = trigs.filter((t) => t.pid === v.me).length;
+  if (mine) {
+    out.main = { a: 'openTrig', label: mine > 1 ? 'Decidir disparos' : 'Decidir disparo', ic: 'sparkles', primary: true, badge: mine > 1 ? mine : '' };
+    return out;
+  }
+  if (trigs.length && !v.stack.length) {
+    out.msg = `Esperando a que ${[...new Set(trigs.map((t) => pl(t.pid)?.name))].join(', ')} decida su disparo…`;
+    return out;
+  }
+  if (choices.length) {
+    out.msg = `Esperando a que ${pl(choices[0].pid)?.name || ''} ${choices[0].kind === 'discard' ? 'se descarte' : 'elija qué leyenda se queda'}…`;
+    if (myTurn || R().isHost) out.btns.push(seguir('forceChoice'));
+    return out;
+  }
   // Bloqueos: el defensor decide; los demás esperan (el activo puede seguir sin esperar)
   if (blocksPendingFor(v, v.me)) {
-    if (!fxOn()) return `<button class="btn primary grow" data-a="openBlocks">Decidir bloqueos</button>`;
+    if (!fxOn()) {
+      out.main = { a: 'openBlocks', label: 'Decidir bloqueos', ic: 'shield', primary: true };
+      return out;
+    }
     const n = Object.keys(blkPlan(v).assign).length;
-    return `<button class="btn" data-a="openBlocks">Lista</button><button class="btn primary grow" data-a="fxBlkGo">${n ? `Confirmar bloqueos (${n})` : 'No bloquear'}</button>`;
+    out.btns.push({ a: 'openBlocks', label: 'Lista de bloqueos', ic: 'list' });
+    out.main = n ? { a: 'fxBlkGo', label: `Confirmar bloqueos (${n})`, ic: 'shieldCheck', badge: n, primary: true } : { a: 'fxBlkGo', label: 'No bloquear', ic: 'shieldOff', primary: true };
+    return out;
   }
-  const waiting = v.combat && PHASES[v.turn.phase]?.k === 'block' ? v.combat.asked.filter((pid) => !v.combat.done.includes(pid)) : [];
-  if (waiting.length) return `<span class="bar-msg">Esperando los bloqueos de ${esc(waiting.map((pid) => pl(pid)?.name).join(', '))}…</span>${myTurn || R().isHost ? '<button class="btn" data-a="forceNext">Seguir</button>' : ''}`;
-  if (myTurn)
-    return `<button class="btn" data-a="gDraw">Robar</button><button class="btn primary grow" data-a="nextPhase">${next ? `Ir a ${esc(next.s)} ›` : 'Fin de turno ›'}</button><button class="btn" data-a="endTurn">Pasar turno</button>`;
-  return `<button class="btn" data-a="gDraw">Robar</button><span class="bar-msg">Turno de ${esc(pl(v.turn.active)?.name || '—')} · ${esc(ph.n)}</span>`;
+  const waiting = v.combat && ph?.k === 'block' ? v.combat.asked.filter((pid) => !v.combat.done.includes(pid)) : [];
+  if (waiting.length) {
+    out.msg = `Esperando los bloqueos de ${waiting.map((pid) => pl(pid)?.name).join(', ')}…`;
+    if (myTurn || R().isHost) out.btns.push(seguir('forceNext'));
+    return out;
+  }
+  out.draw = true;
+  if (myTurn) {
+    const u = next ? PHASE_UI[next.k] : null;
+    out.main = next ? { a: 'nextPhase', label: u.go, ic: u.ic, bdPhase: u.bd || '', chev: true, primary: true } : { a: 'nextPhase', label: 'Fin de turno', ic: 'untap', chev: true, primary: true };
+    out.pass = true;
+    return out;
+  }
+  out.msg = `Turno de ${pl(v.turn.active)?.name || '—'} · ${ph.n}`;
+  return out;
+}
+
+// Un botón de acción: de icono (con su nombre en aria-label y tooltip) o, si no tiene un icono claro, de texto
+function actBtn(b, extraCls = '') {
+  if (!b) return '';
+  const data = `data-a="${b.a}"`;
+  if (b.text) return `<button class="btn ${b.primary ? 'primary grow main' : ''} ${extraCls}" ${data}>${esc(b.label)}</button>`;
+  const html = b.bdPhase ? `${ico(b.ic)}<span class="bd">${b.bdPhase}</span>` : '';
+  return iconBtn(b.ic, b.label, data, { cls: `btn ${b.primary ? 'primary main' : ''} ${extraCls}`, badge: b.bdPhase ? '' : b.badge || '', chev: b.chev, html: html ? html : '' });
+}
+const drawBtn = () => iconBtn('hand', 'Robar carta', 'data-a="gDraw"', { cls: 'btn draw', badge: '+1' });
+const passBtn = () => '<button class="btn pass" data-a="endTurn">Pasar turno</button>';
+
+// Móvil en vertical: la barra de abajo
+function barHtml() {
+  const b = barParts();
+  return `${b.msg ? `<span class="bar-msg">${esc(b.msg)}</span>` : ''}${b.btns.map((x) => actBtn(x)).join('')}${b.draw ? drawBtn() : ''}${actBtn(b.main)}${b.pass ? passBtn() : ''}`;
 }
 
 // Tu mano, plana y en abanico: cada carta un poco girada y más baja cuanto más lejos del centro.
@@ -806,6 +877,10 @@ function hudHtml() {
 }
 
 // Las preguntas y avisos de la partida (mulligan, partida terminada, esperando a otro…): una pastilla compacta arriba
+function barMsgPill() {
+  const m = V().over || me()?.out ? '' : barParts().msg;
+  return m ? `<div class="bar-pill"><span>${esc(m)}</span></div>` : '';
+}
 function askHtml(...parts) {
   const html = parts.filter(Boolean).join('');
   return html ? `<div class="ask" role="status">${html}</div>` : '';
@@ -856,14 +931,44 @@ A.gSettings = () => {
   else openSheet('gmenu');
 };
 
-// Panel derecho (bloque 2: minimizable y con iconos)
+// Panel derecho: minimizado (por defecto), una columna estrecha abajo con «Robar carta» y la acción principal;
+// ampliado, además el Modo Aprendiz, el maná disponible y «Pasar turno». El botón redondo de arriba lo pliega o amplía.
 function rpHtml() {
-  return `<div class="g-act" data-keep="act">
-        ${learnOn() ? '' : `<button class="btn small learn-on" data-a="learnToggle">${icon('cap')} Aprendiz</button>`}
-        ${manaBarHtml(true)}
-        <footer class="g-bar">${barHtml()}</footer>
-      </div>`;
+  const b = barParts();
+  const max = rpMax();
+  const srcs = manaOn() ? mySources().length : 0;
+  return `<div class="hud-r">
+      <button class="rbtn rp-tog" data-a="rpToggle" aria-label="${max ? 'Minimizar panel' : 'Ampliar panel'}" data-tip="${max ? 'Minimizar panel' : 'Ampliar panel'}" aria-expanded="${max}">${ico(max ? 'panelClose' : 'panelOpen')}</button>
+    </div>
+    <div class="g-act rp" data-keep="act">
+      <div class="rp-ex" ${max ? '' : 'inert'}>
+        ${iconBtn('school', 'Modo Aprendiz', 'data-a="learnToggle"', { cls: `learn-btn ${learnOn() ? 'on' : ''}` })}
+        ${manaOn() ? iconBtn('droplet', 'Maná disponible', 'data-a="manaSheet"', { cls: 'manabar rp-mana', badge: srcs }) : ''}
+        ${b.pass ? passBtn() : ''}
+      </div>
+      <div class="rp-sp"></div>
+      <footer class="g-bar">${b.btns.map((x) => actBtn(x)).join('')}${b.draw ? drawBtn() : ''}${actBtn(b.main)}</footer>
+    </div>`;
 }
+// Sin repintar: la mesa y la mano se ensanchan o estrechan con una transición de 250 ms
+A.rpToggle = () => {
+  S.rpMax = !rpMax();
+  if (ui().rememberPanel !== false) store.saveSettings({ ...store.settings(), rpMax: S.rpMax });
+  const g = document.querySelector('#app .game.arena');
+  if (!g) return render();
+  const max = S.rpMax;
+  g.classList.toggle('rp-max', max);
+  const t = g.querySelector('.rp-tog');
+  const label = max ? 'Minimizar panel' : 'Ampliar panel';
+  if (t) {
+    t.innerHTML = ico(max ? 'panelClose' : 'panelOpen');
+    t.setAttribute('aria-label', label);
+    t.dataset.tip = label;
+    t.setAttribute('aria-expanded', String(max));
+  }
+  g.querySelector('.rp-ex')?.toggleAttribute('inert', !max);
+  setTimeout(() => requestAnimationFrame(fitPlanes), 270);
+};
 
 // ---------- vista ampliada (PC y tableta en horizontal) ----------
 // Al pasar el ratón (o tocar) una carta se ve en grande en la columna de la izquierda
@@ -923,7 +1028,7 @@ SCREENS.game = {
         : '';
     const mull = P && !P.kept && !P.out ? `<div class="mull"><span>${P.mull ? `Mulligan ${P.mull}: ${need ? `al quedarte pondrás ${need} carta${need > 1 ? 's' : ''} en el fondo` : 'gratis'}` : '¿Te quedas esta mano?'}</span><button class="btn small" data-a="mulligan">Mulligan</button><button class="btn small primary" data-a="keep">Quedarme</button></div>` : '';
     const menuBtn = `<button class="icon-btn" data-a="gMenu" aria-label="Menú" title="Menú">${icon('menu')}</button>`;
-    const logBtn = `<button class="icon-btn" data-a="logSheet" aria-label="Registro" title="Registro">${icon('stack')}</button>`;
+    const logBtn = `<button class="icon-btn" data-a="logSheet" aria-label="Historial" title="Historial">${icon('history')}</button>`;
     // Deshacer: solo aparece si tu última acción es la última de la partida
     const undoBtn = v.undo ? `<button class="icon-btn undo-btn" data-a="gUndo" aria-label="Deshacer: ${esc(v.undo)}" title="Deshacer: ${esc(v.undo)}">${icon('undo')}</button>` : '';
     const phase = `<button class="phase" data-a="phaseSheet"><b>T${v.turn.n}</b><span>${esc(pl(v.turn.active)?.id === v.me ? 'Tu turno' : pl(v.turn.active)?.name || '')}</span><em>${esc(ph.n)}</em></button>`;
@@ -977,7 +1082,7 @@ SCREENS.game = {
       <div class="hand fan" data-keep="hand">${handHtml()}</div>
       ${rpHtml()}
       ${hudHtml()}
-      ${askHtml(over, mull)}
+      ${askHtml(over, mull, barMsgPill())}
       ${drawerHtml()}
     </div>`;
   },
@@ -3053,7 +3158,7 @@ SHEETS.gmenu = {
   html() {
     const r = R();
     return `<div class="actions grid2">
-      ${B('Registro', 'logSheet')}${B('Estadísticas', 'statsOpen')}
+      ${B('Historial', 'logSheet')}${B('Estadísticas', 'statsOpen')}
       ${B('Mensaje', 'chat')}
       ${B('Moneda', 'roll', { s: 2 })}${B('Dado de 6', 'roll', { s: 6 })}
       ${B('Dado de 20', 'roll', { s: 20 })}${B('Enderezar lo mío', 'untapAll')}
@@ -3099,7 +3204,7 @@ A.chat = async () => {
 };
 A.logSheet = () => openSheet('log');
 SHEETS.log = {
-  title: () => 'Registro',
+  title: () => 'Historial',
   html: () =>
     `<ol class="log">${[...(V()?.log || [])]
       .reverse()
