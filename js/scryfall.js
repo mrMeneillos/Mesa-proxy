@@ -5,6 +5,7 @@
 
 import { sleep } from './util.js';
 import { LEGAL_KEYS } from './formats.js';
+import { trType, glossaryCard } from './glosario.js';
 
 const API = 'https://api.scryfall.com';
 let nextSlot = 0;
@@ -476,13 +477,14 @@ export async function setCards(code, onProgress = () => {}) {
 }
 
 // ---------- traducción al castellano para leer una carta en inglés ----------
+// Tres fuentes, por orden:
 // 1) Su impresión oficial en castellano (Scryfall: printed_name, printed_type_line, printed_text).
 // 2) Si no la hay (las ediciones nuevas a veces tardan), una traducción automática gratuita (MyMemory) del texto,
 //    con los tipos traducidos con un pequeño diccionario y el nombre en inglés.
-// Se guarda en el móvil para no repetirla. Devuelve { src: 'oficial' | 'auto', faces: [{ name, type, text }] }.
+// 3) Sin conexión (o si el traductor falla o llega a su límite), el glosario de js/glosario.js: aproximado, pero
+//    siempre funciona. Esta no se guarda, para volver a intentarlo con conexión.
+// Las dos primeras se guardan en el móvil para no repetirlas. Devuelve { src: 'oficial' | 'auto' | 'glosario', faces: [{ name, type, text }] }.
 const TR_KEY = 'mtgprox.tr.';
-const TYPES = { Legendary: 'legendaria', Basic: 'básica', Snow: 'nevada', Token: 'Ficha', Creature: 'Criatura', Instant: 'Instantáneo', Sorcery: 'Conjuro', Enchantment: 'Encantamiento', Artifact: 'Artefacto', Land: 'Tierra', Planeswalker: 'Planeswalker', Battle: 'Batalla', Tribal: 'Tribal', Kindred: 'Afín', Emblem: 'Emblema', Vehicle: 'Vehículo', Equipment: 'Equipo', Aura: 'Aura', Saga: 'Saga', Food: 'Comida', Treasure: 'Tesoro', Clue: 'Pista', Forest: 'Bosque', Island: 'Isla', Mountain: 'Montaña', Plains: 'Llanura', Swamp: 'Pantano' };
-const trType = (t) => String(t || '').replace(/\b[A-Z][a-z]+\b/g, (w) => TYPES[w] || w);
 
 async function autoTr(text) {
   if (!text) return '';
@@ -499,21 +501,32 @@ async function autoTr(text) {
     const r = await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(safe)}&langpair=en|es`);
     if (!r.ok) throw new Error('No se ha podido traducir');
     const j = await r.json();
+    // Al pasar su límite diario, MyMemory responde 200 con un aviso en lugar de la traducción
+    if (j?.quotaFinished || (j?.responseStatus && +j.responseStatus !== 200)) throw new Error('Traductor sin cupo');
     const t = String(j?.responseData?.translatedText || part).replace(/\[(\d+)\]/g, (m, k) => syms[+k] ?? m);
     out.push(t);
   }
   return out.join('\n');
 }
 
+// La traducción ya guardada en el móvil (o null), sin esperar a la red
+export function spanishCached(d) {
+  if (!d?.name) return null;
+  try {
+    return JSON.parse(localStorage.getItem(TR_KEY + (d.oracle_id || d.name)) || 'null');
+  } catch {
+    return null;
+  }
+}
+
 export async function spanishFor(d) {
   if (!d?.name) return null;
   const key = TR_KEY + (d.oracle_id || d.name);
-  try {
-    const hit = JSON.parse(localStorage.getItem(key) || 'null');
-    if (hit) return hit;
-  } catch {}
+  const hit = spanishCached(d);
+  if (hit) return hit;
   let res = null;
-  if (!d.custom && !/^Token\b/.test(d.type_line || '')) {
+  let offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+  if (!offline && !d.custom && !/^Token\b/.test(d.type_line || '')) {
     try {
       const r = await api(`/cards/search?q=${encodeURIComponent(`lang:es !"${d.name.replace(/"/g, '')}"`)}&unique=prints&include_multilingual=true`);
       const c = (r.data || []).find((x) => x.lang === 'es' && (x.printed_text || x.printed_name || x.card_faces?.some((f) => f.printed_text)));
@@ -522,15 +535,21 @@ export async function spanishFor(d) {
         res = { src: 'oficial', faces: fs.map((f) => ({ name: f.printed_name || f.name, type: f.printed_type_line || trType(f.type_line), text: f.printed_text ?? '' })) };
       }
     } catch (e) {
-      if (e.status !== 404) throw e;
+      // 404: no hay impresión en castellano. Cualquier otro fallo (sin conexión, CORS…): se sigue con lo demás
+      if (e.status !== 404) offline = !e.status;
     }
   }
-  if (!res) {
-    const fs = d.faces?.length ? d.faces : [d];
-    const faces = [];
-    for (const f of fs) faces.push({ name: f.name, type: trType(f.type_line), text: await autoTr(f.oracle_text) });
-    res = { src: 'auto', faces };
+  if (!res && !offline) {
+    try {
+      const fs = d.faces?.length ? d.faces : [d];
+      const faces = [];
+      for (const f of fs) faces.push({ name: f.name, type: trType(f.type_line), text: await autoTr(f.oracle_text) });
+      res = { src: 'auto', faces };
+    } catch {
+      res = null;
+    }
   }
+  if (!res) return glossaryCard(d);
   try {
     localStorage.setItem(key, JSON.stringify(res));
   } catch {}

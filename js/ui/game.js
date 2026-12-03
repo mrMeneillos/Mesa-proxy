@@ -2,9 +2,9 @@
 import { esc } from '../util.js';
 import * as store from '../store.js';
 import { PHASES, ZONE_NAMES, phaseIndex, manaBack } from '../engine.js';
-import { cardById, searchTokens, tokenFor, spanishFor } from '../scryfall.js';
+import { cardById, searchTokens, tokenFor } from '../scryfall.js';
 import { imgOf, nameOf, face, boardRow, ptOf, isLand, isCreature, hasKw, abilityLines, typeOf, creatureNow, typeNow, crewOf, PT_COUNTER } from '../cardinfo.js';
-import { S, SCREENS, SHEETS, A, go, render, renderSheet, toast, openSheet, closeSheet, topSheet, ask, confirmDlg, icon, symText, faceHtml, afterRender, lastPointer } from './core.js';
+import { S, SCREENS, SHEETS, A, go, render, renderSheet, toast, openSheet, closeSheet, topSheet, ask, confirmDlg, icon, symText, afterRender, lastPointer } from './core.js';
 import { opponentsInOrder, seatPlan, teamGroups, cardTilt, pileLayers, cmdLevel } from '../layout.js';
 import { PALETTE, colorIndex } from '../colors.js';
 import { matHtml, matFor } from './mats.js';
@@ -18,6 +18,7 @@ import { trigNote } from './trigfeed.js';
 import { MANA, parseCost, manaCostOf, manaSources, planPayment, costText, manaOptions, potential, poolSize, convokeApply, commanderIdentity, payEstimate } from '../mana.js';
 import { combatPreview, rulesOn, fieldStatics, charsOf, sourceOf, canTarget, blockIssue, spellCost, colorsOf, landIssues, castTiming, abilityTiming, attackIssues, tapIssues, maxHand } from '../rules.js';
 import { guideTips, cardHelp, PHASE_HELP, KW_HELP, TYPE_HELP } from '../guide.js';
+import { cardTextHtml, requestTr } from './cardview.js';
 
 const R = () => S.room;
 const V = () => S.room?.view;
@@ -1331,7 +1332,7 @@ function showZoom(iid) {
   const c = v.cards[iid];
   const d = def(c.def);
   const hidden = !d || (c.down && c.ctrl !== v.me && c.owner !== v.me);
-  const z = { face: c.face || 0, tr: undefined };
+  const z = { face: c.face || 0 };
   const el = document.createElement('div');
   el.className = 'zoomv';
   el.dataset.i = iid;
@@ -1350,18 +1351,8 @@ function showZoom(iid) {
   const draw = () => {
     const src = !hidden && imgOf(d, z.face, 'normal');
     const big = hidden ? `<div class="zv-card back p${colorOf(c.owner)}"></div>` : src ? `<img class="zv-card" src="${esc(src)}" alt="${esc(nameOf(d, z.face))}">` : `<div class="zv-card txt">${cardFace({ ...c, face: z.face }, 'normal')}</div>`;
-    let tr = '';
-    if (!hidden && !d.lang) {
-      const f = z.tr?.faces?.[Math.min(z.face, z.tr.faces.length - 1)];
-      tr =
-        z.tr === undefined
-          ? '<button class="btn zv-btn" data-z="tr">Traducir al castellano</button>'
-          : z.tr === null
-            ? '<p class="zv-tr hint">Traduciendo…</p>'
-            : f
-              ? `<div class="zv-tr"><p class="zt-h">En castellano <small>${z.tr.src === 'oficial' ? '· texto oficial' : '· traducción automática'}</small></p><p class="zt-n"><b>${esc(f.name)}</b> <small>${esc(f.type || '')}</small></p>${f.text ? `<p class="zt-t">${symText(f.text).replace(/\n/g, '<br>')}</p>` : ''}</div>`
-              : '<p class="zv-tr hint">No se ha podido traducir ahora (¿sin conexión?).</p><button class="btn zv-btn" data-z="tr">Reintentar</button>';
-    }
+    // El texto en castellano: el mismo componente que en el PC (cardview.js)
+    const tr = hidden ? '' : cardTextHtml(d, z.face, iid);
     const flip = !hidden && d.faces?.length > 1 ? '<p class="zv-hint">Toca la carta para ver la otra cara</p>' : '';
     el.innerHTML = `${big}${flip}${pay}${tr}`;
   };
@@ -1371,21 +1362,28 @@ function showZoom(iid) {
       z.face = (z.face + 1) % d.faces.length;
       return draw();
     }
-    if (e.target.closest('[data-z=tr]')) {
-      z.tr = null;
-      draw();
-      spanishFor(d)
-        .then((r) => (z.tr = r || false))
-        .catch(() => (z.tr = false))
-        .finally(() => zoomEl === el && draw());
-    }
   });
   el.addEventListener('contextmenu', (e) => e.preventDefault());
+  el._draw = draw;
   draw();
   document.body.appendChild(el);
   zoomEl = el;
   paintPayHi();
 }
+// Traducir (o reintentar) el texto de una carta; al llegar la traducción se repinta lo que la enseña
+A.cardTr = (ds) => {
+  const c = V()?.cards[ds.i];
+  const d = c && def(c.def);
+  if (d) requestTr(d, { retry: true });
+  refreshCardText();
+};
+function refreshCardText() {
+  zoomEl?._draw?.();
+  if (['gcard', 'stackItem'].includes(topSheet()?.type)) renderSheet();
+  const box = document.getElementById('inspect');
+  if (box && S.inspect) box.innerHTML = inspectHtml();
+}
+document.addEventListener('mesa:tr', () => S.screen === 'game' && refreshCardText());
 document.addEventListener('keydown', (e) => e.key === 'Escape' && closeZoom());
 afterRender.push(() => S.screen !== 'game' && closeZoom());
 
@@ -1506,7 +1504,7 @@ SHEETS.gcard = {
       <div class="imgs">${hidden ? backHtml(c.owner, 'big') : imgOf(d, c.face, 'normal') ? `<img class="card-img" src="${esc(imgOf(d, c.face, 'normal'))}" alt="${esc(nameOf(d, c.face))}">` : `<span class="txtcard big"><b>${esc(nameOf(d, c.face))}</b><i>${esc(f.ptype || f.type_line)}</i></span>`}</div>
       <div class="txt">
         <p class="where">${esc(where)}${c.tok ? ' · ficha' : ''}${c.cmd ? ' · comandante' : ''}</p>
-        ${f ? faceHtml(f) : '<p class="ot">No puedes ver esta carta.</p>'}
+        ${f ? cardTextHtml(d, c.face || 0, c.iid) : '<p class="ot">No puedes ver esta carta.</p>'}
         ${ptNow ? `<p class="ptx">${esc(ptNow.p)}/${esc(ptNow.t)}${ptNow.changed ? ` (con ${[Object.keys(c.ctr || {}).some((k) => PT_COUNTER.test(k)) ? 'contadores' : '', ch?.by.length || c.pump ? 'efectos' : ''].filter(Boolean).join(' y ') || 'cambios'})` : ''}</p>` : ''}
         ${gained.length ? `<p class="hint">Ahora tiene: ${esc(gained.map(kwName).join(', '))}</p>` : ''}
         ${ch?.by.length ? `<p class="hint">Mejorada por: ${esc([...new Set(ch.by)].join(', '))}</p>` : ''}
@@ -2723,7 +2721,7 @@ SHEETS.stackItem = {
       ${f ? `<div class="imgs">${imgOf(d, c.face, 'normal') ? `<img class="card-img" src="${esc(imgOf(d, c.face, 'normal'))}" alt="">` : ''}</div>` : ''}
       <div class="txt">
         <p class="where">${it.kind === 'spell' ? 'Hechizo' : it.kind === 'trigger' ? 'Habilidad disparada' : 'Habilidad'} de ${esc(pl(it.ctrl)?.name || '')}</p>
-        ${f ? faceHtml(f) : `<p class="tl"><b>${esc(it.srcName)}</b></p><p class="ot">${symText(it.text)}</p>`}
+        ${f ? cardTextHtml(d, c.face || 0, c.iid) : `<p class="tl"><b>${esc(it.srcName)}</b></p><p class="ot">${symText(it.text)}</p>`}
       </div>
       <div class="actions grid2">
         ${d?.tokens?.length ? B(`Crear sus fichas (${d.tokens.length})`, 'stackTokens', { i: it.iid }) : ''}

@@ -923,6 +923,12 @@ body.pay-short #app .half.mine .brow.lands .cd, body.pay-short #app .game:not(.s
 .zt-n { margin-top: 4px !important; }
 .zt-n small { color: var(--muted); }
 .zt-t { margin-top: 6px !important; line-height: 1.4; }
+.cinfo { display: grid; gap: 4px; text-align: left; }
+.cinfo p { margin: 0; }
+.cinfo .zv-btn { justify-self: start; margin-top: 4px; }
+.zoomv .cinfo:not(.zv-tr) { flex: none; width: min(92vw, 440px); padding: 10px 12px; border-radius: 12px; background: var(--panel2); border: 1px solid var(--line); }
+.cinfo .zv-tr.hint, .card-detail .cinfo.zv-tr { width: auto; padding: 0; border: 0; background: none; text-align: left; }
+.card-detail .cinfo.zv-tr { display: grid; gap: 4px; }
 
 
 /* ==========================================================================
