@@ -20,6 +20,7 @@ import { combatPreview, rulesOn, fieldStatics, charsOf, sourceOf, canTarget, blo
 import { guideTips, cardHelp, PHASE_HELP, KW_HELP, TYPE_HELP } from '../guide.js';
 import { cardTextHtml, requestTr } from './cardview.js';
 import { ico, iconBtn, phaseIco, PHASE_UI } from './iconos.js';
+import { backCls } from './backs.js';
 
 const R = () => S.room;
 const V = () => S.room?.view;
@@ -72,7 +73,8 @@ async function timingGate(issues, verb) {
 // ---------- piezas ----------
 // Color de un jugador (el de su asiento, que asigna el anfitrión) y el reverso de sus cartas con ese color
 export const colorOf = (pid) => colorIndex(V()?.players.find((p) => p.id === pid)?.color ?? seatOf(pid)?.color ?? 0);
-export const backHtml = (pid, cls = '', extra = '') => `<span class="back p${colorOf(pid)} ${cls}" ${extra}></span>`;
+// El reverso de un jugador: su color o, si lo ha elegido (Ajustes > Mesa), su diseño o su imagen (backs.js)
+export const backHtml = (pid, cls = '', extra = '') => `<span class="back p${colorOf(pid)} ${backCls(pid)} ${cls}" ${extra}></span>`;
 function cardFace(c, size = 'small') {
   const d = c.def ? def(c.def) : null;
   const hidden = !d || (c.down && c.ctrl !== V().me && c.owner !== V().me);

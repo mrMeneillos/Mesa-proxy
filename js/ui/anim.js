@@ -23,9 +23,10 @@ import { charsOf, fieldStatics } from '../rules.js';
 import { creatureNow, imgOf } from '../cardinfo.js';
 import { cardTilt } from '../layout.js';
 import { colorIndex } from '../colors.js';
+import { backCls } from './backs.js';
 
 // Color del reverso de un jugador (el de su asiento)
-const backOf = (pid) => `back p${colorIndex(S.room?.view?.players?.find((p) => p.id === pid)?.color ?? 0)}`;
+const backOf = (pid) => `back p${colorIndex(S.room?.view?.players?.find((p) => p.id === pid)?.color ?? 0)} ${backCls(pid)}`;
 
 const STAGGER = 60; // ms entre cartas que llegan a la vez (destruir todas las criaturas…)
 const FLY_MS = 650; // como en los planos de la interfaz (docs/planos)

@@ -11,6 +11,7 @@ import { pickBackground } from './backgrounds.js';
 import { freeColor } from './colors.js';
 import { resolveMat } from './mats.js';
 import * as store from './store.js';
+import { cleanBack } from './reversos.js';
 
 // Deshacer: cuántas acciones se recuerdan y qué acciones no se guardan.
 // 'skip': no cambian la mesa (charlar, mirar) y no cuentan. 'barrier': no se pueden deshacer y además
@@ -231,6 +232,9 @@ export class HostRoom extends Emitter {
       case 'pref':
         seat.mat = String(m.mat || '').slice(0, 40);
         break;
+      case 'back':
+        this.setBack(pid, m.back);
+        break;
       case 'ping':
         this.send(conn, { t: 'pong' });
         break;
@@ -257,6 +261,8 @@ export class HostRoom extends Emitter {
     this.conns.set(seat.id, conn);
     this.sent.set(seat.id, new Set());
     this.send(conn, { t: 'welcome', pid: seat.id, code: this.code });
+    // Los reversos personalizados de los demás, una vez al entrar (después, solo los que cambien)
+    if (this.backs?.size) this.send(conn, { t: 'backs', backs: Object.fromEntries([...this.backs].filter(([id]) => id !== seat.id)) });
     if (this.game) {
       log(this.game, `${seat.name} se ha conectado.`);
       this.game.v++;
@@ -269,6 +275,18 @@ export class HostRoom extends Emitter {
   reject(conn, msg) {
     this.send(conn, { t: 'reject', msg });
     setTimeout(() => conn.close(), 500);
+  }
+
+  // Reverso personalizado de un jugador (Ajustes > Mesa): se guarda y se reenvía a los demás. Es el mismo para todas
+  // sus cartas y no lleva datos de ninguna carta; los diseños incluidos viajan solo por su id.
+  setBack(pid, back) {
+    const b = cleanBack(back);
+    this.backs ||= new Map();
+    if (b) this.backs.set(pid, b);
+    else this.backs.delete(pid);
+    const m = { t: 'backs', backs: { [pid]: b } };
+    for (const [id, conn] of this.conns) if (id !== pid) this.send(conn, m);
+    this.emit('update');
   }
 
   // Acción de un jugador (incluido el propio anfitrión)
@@ -639,6 +657,7 @@ export class ClientRoom extends Emitter {
       this.retries = 0;
       const { name, deckName, deck, defs } = this.meInfo;
       this.tx({ t: 'hello', name, token: this.token, mat: store.settings().mat || 'random' }, conn);
+      if (this.myBack) this.tx({ t: 'back', back: this.myBack }, conn);
       this.sendDefs(defs || [], conn);
       if (deck) this.tx({ t: 'deck', deckName, deck }, conn);
     });
@@ -721,6 +740,16 @@ export class ClientRoom extends Emitter {
         }
         this.emit('priv', m.msg);
         break;
+      case 'backs':
+        // Reversos personalizados de los demás (los que no valgan se quedan en el color del jugador)
+        this.backs ||= new Map();
+        for (const [id, b] of Object.entries(m.backs || {}).slice(0, 12)) {
+          const c = cleanBack(b);
+          if (c) this.backs.set(String(id), c);
+          else this.backs.delete(String(id));
+        }
+        this.emit('update');
+        break;
       case 'needDefs': {
         // El anfitrión no ha recibido los datos de algunas cartas de nuestro mazo
         const ids = Array.isArray(m.ids) ? m.ids.slice(0, 300) : [];
@@ -738,6 +767,12 @@ export class ClientRoom extends Emitter {
         this.emit('update');
         break;
     }
+  }
+
+  // Mi reverso personalizado: al anfitrión (y otra vez al reconectar)
+  setBack(pid, back) {
+    this.myBack = cleanBack(back);
+    this.tx({ t: 'back', back: this.myBack });
   }
 
   act(a) {
