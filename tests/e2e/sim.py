@@ -212,7 +212,7 @@ with sync_playwright() as pw:
     until(lambda: a.locator('#fxArrows path.arr').count() == 0, 4, 'la flecha desaparece')
     a.locator('.board .cd:has(img[alt="Goblin Guide"])').first.click()
     until(lambda: any(c['att'] for c in cards(a, 'Goblin Guide', z='battlefield')), 5, 'Goblin Guide ataca otra vez')
-    btn(a, 'Ir a bloqueos ›')
+    btn(a, 'Ir a bloqueos')
     b.wait_for_selector('.incoming .cd.att', timeout=8000)
     bear = b.locator('.board .brow:not(.incoming .brow) .cd.can-blk:has(img[alt="Grizzly Bears"])')
     bear.first.click()
@@ -304,7 +304,7 @@ with sync_playwright() as pw:
     trig1 = sum('Goblin Guide' in t and 'hazlo a mano' in t for t in toasts(a))
     assert trig1 - trig0 == 1, (trig0, trig1, toasts(a)[-4:])
     shot(a, 'sim-04-aprendiz-ataque')
-    btn(a, 'Ir a bloqueos ›')
+    btn(a, 'Ir a bloqueos')
 
     step('A Luis le atacan: activa el aprendiz y la guía le explica cómo bloquear')
     b.wait_for_selector('.incoming .cd.att', timeout=8000)
@@ -648,7 +648,7 @@ with sync_playwright() as pw:
     close_sheets(b)
     b.locator('.board .cd:has(img[alt="Grizzly Bears"])').first.click()
     until(lambda: any(c['att'] for c in cards(a, 'Grizzly Bears', z='battlefield')), 5, 'el oso ataca')
-    btn(b, 'Ir a bloqueos ›')
+    btn(b, 'Ir a bloqueos')
     until(lambda: player(a, 'Ana')['life'] == life_a - 2, 8, 'Ana recibe 2')
     for q, k in zip(both, s0):
         until(lambda: q.evaluate('window.__anim.striker') > k, 4, f'{q.name} ve el golpe')

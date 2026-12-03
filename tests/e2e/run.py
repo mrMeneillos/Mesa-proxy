@@ -1,9 +1,11 @@
-"""Prueba de extremo a extremo: importar mazos, solitario y partida a dos móviles por WebRTC."""
+"""Prueba de extremo a extremo: importar mazos, solitario y partida a dos móviles por WebRTC; después, la traducción
+en partida (traduccion.py) y la pantalla de partida rediseñada con tres jugadores (interfaz.py)."""
 import json, os, re, sys, time
 from playwright.sync_api import sync_playwright, expect
 sys.path.insert(0, os.path.dirname(__file__))
 from mock_scryfall import handle
 from mock_youtube import mock_youtube
+from ui import VISIBLE_JS, visible_point, hand_loc, hand_click, hand_point, touch_hold, arena, open_drawer, close_drawer, game_menu, undo_btn, open_settings, no_overlap
 
 BASE = 'http://localhost:8080/'
 SHOTS = '/tmp/shots'
@@ -104,7 +106,9 @@ def cast_something(p, is_ana):
         to_main_if_asked(p)
         pay_or_skip(p)
         return
-    p.locator('.hcard img:not([alt="Mountain"]):not([alt="Island"]):not([alt="Flametongue Kavu"]):not([alt="Elvish Visionary"])').first.click(button="right")
+    loc = p.locator('.hand .hcard:has(img:not([alt="Mountain"]):not([alt="Island"]):not([alt="Flametongue Kavu"]):not([alt="Elvish Visionary"]))').first
+    pt = loc.evaluate(VISIBLE_JS)
+    p.mouse.click(pt['x'], pt['y'], button='right')
     sheet_btn(p, 'Lanzar')
     to_main_if_asked(p)
     pay_or_skip(p)
@@ -143,21 +147,43 @@ with sync_playwright() as pw:
     # ---------- 1. Mazos ----------
     a = ctx_page(browser, 'Ana')
     shot(a, '01-home')
+    # El botón de Ajustes de la portada es un engranaje (el mismo dibujo que el de la partida), con su nombre y 44 px
+    gear = a.locator('main.home .hero-gear')
+    assert gear.get_attribute('aria-label') == 'Ajustes'
+    assert gear.locator('svg.ic.gear').count() == 1
+    gb = gear.bounding_box()
+    assert gb['width'] >= 44 and gb['height'] >= 44, gb
+    gear_svg = gear.inner_html()
     # El engranaje de Ajustes se puede tocar (antes lo tapaban las cartas decorativas de la portada)
     a.locator('[data-to=settings]').click(timeout=5000)
     a.wait_for_selector('form[data-submit=saveSettings]')
-    # Ajustes trae la música («Aleatoria» por defecto, al 20 %), los efectos de sonido y el tapete
-    assert a.input_value('select[name=musicTrack]') == 'random' and a.input_value('input[name=musicVol]') == '20'
-    opts = a.locator('select[name=musicTrack] option').all_inner_texts()
-    assert opts[0] == 'Aleatoria' and opts[-1] == 'Sin música' and len(opts) == 9 and 'Nu metal de los 2000' in opts, opts
-    assert a.locator('input[name=sfxVol]').count() == 1 and a.locator('.mat-set .mat-opt').count() >= 6
+    # Música, efectos, tapete… se han ido a Ajustes por secciones (la ventana del engranaje): aquí no se repiten
+    assert a.locator('select[name=musicTrack]').count() == 0 and a.locator('input[name=musicVol]').count() == 0
+    a.locator('[data-a=openSettings]').click()
+    a.wait_for_selector('#sheet.open .set-tabs')
+    assert a.locator('#sheet .set-tab').all_inner_texts() == ['Sonido', 'Mesa', 'Juego', 'Interfaz', 'Partida']
+    # Sonido: «Aleatoria de la lista» por defecto, al 20 %, efectos y la lista (la de siempre y las 6 pistas)
+    assert a.input_value('#sheet select[data-ch=setMusic]') == 'random'
+    assert a.locator('#sheet select[data-ch=setMusic] option').all_inner_texts() == ['Aleatoria de la lista', 'Sin música']
+    assert a.inner_text('#sheet .v-music') == '20 %' and a.locator('#sheet .v-sfx').count() == 1
+    assert a.locator('#sheet .trk').count() == 7 and 'Nu metal de los 2000' in a.inner_text('#sheet .trk-list')
+    # El volumen sube y baja de 1 en 1 %
+    a.locator('#sheet [data-a=setMusicVol][data-d="1"]').click()
+    assert a.inner_text('#sheet .v-music') == '21 %'
+    a.locator('#sheet [data-a=setMusicVol][data-d="-1"]').click()
+    assert a.inner_text('#sheet .v-music') == '20 %'
+    a.locator('#sheet .set-tab[data-tab=mesa]').click()
+    a.wait_for_selector('#sheet .mat-set')
+    assert a.locator('#sheet .mat-set .mat-opt').count() >= 6
     assert a.evaluate('document.documentElement.scrollWidth') <= 390
+    shot(a, '01a-ajustes-secciones')
+    a.locator('#sheet .sheet-h [data-a=sheetClose]').first.click()
     # Guardar no borra los ajustes que no están en el formulario (antes se perdían el combate visual y el aprendiz)
     a.evaluate("""() => { const s = JSON.parse(localStorage.getItem('mtgprox.settings')); s.learn = true; s.fx = false; localStorage.setItem('mtgprox.settings', JSON.stringify(s)); }""")
     tap(a, 'Guardar')
     a.wait_for_function("window.__toasts.some((t) => t.includes('Ajustes guardados'))")
     st = a.evaluate("JSON.parse(localStorage.getItem('mtgprox.settings'))")
-    assert st.get('learn') is True and st.get('fx') is False and st['musicVol'] == 20 and st['musicTrack'] == 'random', st
+    assert st.get('learn') is True and st.get('fx') is False and st.get('musicVol', 20) == 20 and st.get('musicTrack', 'random') == 'random', st
     a.evaluate("""() => { const s = JSON.parse(localStorage.getItem('mtgprox.settings')); delete s.learn; s.fx = true; localStorage.setItem('mtgprox.settings', JSON.stringify(s)); }""")
     to_home0 = a.locator('main.home')
     if not to_home0.count():
@@ -366,7 +392,7 @@ with sync_playwright() as pw:
     shot(a, '05-search-lib')
     sheet_btn(a, 'Barajar y cerrar')
     # jugar tierra: en el mantenimiento se ofrece pasar a la fase principal y jugarla
-    a.locator('.hcard img[alt="Mountain"]').first.click(button='right')
+    hand_click(a, 'Mountain', button='right')
     sheet_btn(a, 'Jugar tierra')
     a.wait_for_selector('#dialog.open')
     assert 'fase principal' in a.inner_text('#dialog')
@@ -384,10 +410,10 @@ with sync_playwright() as pw:
     a.wait_for_function(f"document.querySelectorAll('.hand .hcard').length === {hand_n + 1}", timeout=5000)
     assert a.locator('.board img[alt="Mountain"]').count() == 0
     assert a.locator('.g-top [data-a=gUndo]').count() == 0 or 'Principal' in a.inner_text('.phase')
-    a.get_by_role('button', name='Registro').click()
+    a.get_by_role('button', name='Historial').click()
     assert 'deshace' in a.inner_text('#sheet .log'), a.inner_text('#sheet .log')[-400:]
     a.locator('#sheet .sheet-h [data-a=sheetClose]').first.click()
-    a.locator('.hcard img[alt="Mountain"]').first.click(button='right')
+    hand_click(a, 'Mountain', button='right')
     sheet_btn(a, 'Jugar tierra')
     a.wait_for_selector('.board img[alt="Mountain"]', timeout=4000)
     time.sleep(0.2)
@@ -395,7 +421,7 @@ with sync_playwright() as pw:
     assert 'cant' in a.locator('.hcard:has(img[alt="Llanowar Elves"])').first.get_attribute('class')
     assert 'cant' not in a.locator('.hcard:has(img[alt="Rayo"])').first.get_attribute('class')
     assert '1 más sin girar' in a.inner_text('.manabar'), a.inner_text('.manabar')
-    a.locator('.hcard img[alt="Rayo"]').first.click(button='right')
+    hand_click(a, 'Rayo', button='right')
     sheet_btn(a, 'Lanzar')
     a.wait_for_selector('#sheet .fxl')
     assert 'girando Mountain' in a.inner_text('#sheet'), a.inner_text('#sheet')
@@ -405,7 +431,7 @@ with sync_playwright() as pw:
     assert a.locator('.board .slot.tapped img[alt="Mountain"]').count() == 1
     assert '17' in lives(a), lives(a)
     # lanzar elfos sin maná: lo explica y deja lanzar igualmente (en solitario se resuelve al momento)
-    a.locator('.hcard img[alt="Llanowar Elves"]').first.click(button='right')
+    hand_click(a, 'Llanowar Elves', button='right')
     sheet_btn(a, 'Lanzar')
     a.wait_for_selector('#sheet .nomana')
     assert 'Te falta' in a.inner_text('#sheet .nomana')
@@ -414,7 +440,7 @@ with sync_playwright() as pw:
     time.sleep(0.3)
     assert a.locator('.board img[alt="Llanowar Elves"]').count() == 1
     # planeswalker con lealtad
-    a.locator('.hcard img[alt="Jace Beleren"]').first.click(button='right')
+    hand_click(a, 'Jace Beleren', button='right')
     sheet_btn(a, 'Lanzar')
     pay_or_skip(a)
     time.sleep(0.2)
@@ -448,7 +474,7 @@ with sync_playwright() as pw:
     assert a.locator('.board .ctr.loy').inner_text() == '5'
     assert a.locator('.hand .hcard').count() == n_hand + 1
     # fichas de Raise the Alarm: la app lee el efecto y las crea al resolverse
-    a.locator('.hcard img[alt="Raise the Alarm"]').first.click(button='right')
+    hand_click(a, 'Raise the Alarm', button='right')
     sheet_btn(a, 'Lanzar')
     a.wait_for_selector('#sheet .nomana')  # cuesta {1}{W} y no hay llanuras
     sheet_btn(a, 'Lanzar igualmente (se avisa a todos)')
@@ -536,13 +562,13 @@ with sync_playwright() as pw:
     sheet_btn(a, 'Barajar y cerrar')
     time.sleep(0.2)
     n_hand = a.locator('.hand .hcard').count()
-    a.locator('.hcard img[alt="Elvish Visionary"]').first.click(button='right')
+    hand_click(a, 'Elvish Visionary', button='right')
     sheet_btn(a, 'Lanzar')
     pay_or_skip(a)
     time.sleep(0.4)
     assert a.locator('.hand .hcard').count() == n_hand, (a.locator('.hand .hcard').count(), n_hand)  # jugó una y robó otra
     n_tok = a.locator('.board .flag.tok').count()
-    a.locator('.hcard img[alt="Flametongue Kavu"]').first.click(button='right')
+    hand_click(a, 'Flametongue Kavu', button='right')
     sheet_btn(a, 'Lanzar')
     time.sleep(0.3)
     if a.locator('#sheet .nomana').count():
@@ -560,7 +586,7 @@ with sync_playwright() as pw:
     assert a.locator('.hand .hcard').count() <= 7
     time.sleep(0.2)
     assert a.locator('.brow.lands .slot.tapped').count() == 0
-    tap(a, 'Ir a robar ›')
+    tap(a, 'Ir a robar')
     time.sleep(0.2)
     shot(a, '08-solo-turn2')
     # Tapete: una de las imágenes de img/mesa/ en tu lado de la mesa, y que de verdad carga; alrededor, el universo
@@ -568,36 +594,105 @@ with sync_playwright() as pw:
     assert '/img/mesa/' in src and src.endswith('.webp'), src
     assert a.evaluate("(u) => new Promise((ok) => { const i = new Image(); i.onload = () => ok(i.naturalWidth > 0); i.onerror = () => ok(false); i.src = u; })", src), src
     assert a.locator('#universe:not([hidden]) canvas').count() == 2
-    # Música de fondo: suena al entrar en la partida, al 20 %, una de las pistas («Aleatoria»), en un reproductor visible
+    # Música de fondo: suena al entrar en la partida, al 20 %, una pista al azar de la lista, en un reproductor visible
     a.wait_for_function('window.__yt && window.__yt.vol === 20 && window.__yt.played > 0', timeout=6000)
     track = a.evaluate("JSON.parse(localStorage.getItem('mtgprox.lastTrack'))")
     assert track and track in a.evaluate('window.__yt.src'), (track, a.evaluate('window.__yt.src'))
-    # Plegada es una nota de 44 px justo encima de su hueco en la cabecera: no tapa la mesa
+    # El circulito es el propio reproductor: 44 px como mínimo, justo encima de su hueco de la barra de arriba, y con el
+    # vídeo dentro (recortado en el círculo, nunca oculto ni transparente)
     mb = a.locator('#music').bounding_box()
     sb = a.locator('#app .music-slot').bounding_box()
     assert mb and sb and abs(mb['x'] - sb['x']) < 2 and abs(mb['y'] - sb['y']) < 2 and mb['width'] >= 44, (mb, sb)
+    fr = a.evaluate("""() => { const f = document.querySelector('#music iframe'); const r = f.getBoundingClientRect(); let o = 1, e = f; while (e) { o *= +getComputedStyle(e).opacity; e = e.parentElement; } return { w: r.width, h: r.height, o, vis: getComputedStyle(f).visibility, br: getComputedStyle(document.getElementById('music')).borderRadius }; }""")
+    assert fr['w'] >= 44 and fr['h'] >= 44 and fr['o'] > 0.5 and fr['vis'] == 'visible' and fr['br'] == '50%', fr
     assert a.evaluate('document.documentElement.scrollWidth') <= 390
-    # La nota abre el panel (volumen, enlace propio y apagar) y entonces se ve el vídeo arriba
+    # Al tocarlo se despliega debajo un panel con la pista, anterior, pausa, siguiente, aleatoria y el volumen de 1 en 1 %
     a.locator('#music .music-tap').click()
-    a.wait_for_selector('#sheet.open .music-sheet')
-    a.wait_for_function("(() => { const r = document.getElementById('music').getBoundingClientRect(); return r.width >= 200 && r.top < 60; })()", timeout=3000)
-    a.evaluate("""() => { const r = document.querySelector('#sheet input[type=range]'); r.value = 55; r.dispatchEvent(new Event('input', { bubbles: true })); }""")
-    a.wait_for_function('window.__yt.vol === 55')
-    assert '55%' in a.inner_text('#sheet .music-vol')
-    assert a.evaluate("JSON.parse(localStorage.getItem('mtgprox.settings')).musicVol") == 55
-    # Una pista concreta; «Sin música» la para; «Aleatoria» vuelve a poner una (al azar)
-    a.select_option('#sheet select[data-ch=musicPick]', 'h_8jNDjVG8E')
-    a.wait_for_function("window.__yt.loads.includes('h_8jNDjVG8E')")
-    assert a.evaluate("JSON.parse(localStorage.getItem('mtgprox.settings')).musicTrack") == 'h_8jNDjVG8E'
-    a.select_option('#sheet select[data-ch=musicPick]', 'off')
-    a.wait_for_function("!document.getElementById('music') && window.__yt.destroyed > 0")
-    a.select_option('#sheet select[data-ch=musicPick]', 'random')
-    a.wait_for_selector('#music')
-    a.wait_for_function("window.__yt.vol === 55")
-    assert a.evaluate('document.documentElement.scrollWidth') <= 390
+    a.wait_for_selector('#musicPop')
+    assert 'open' in a.get_attribute('#music', 'class')
+    pb = a.locator('#musicPop').bounding_box()
+    assert pb['y'] >= mb['y'] + mb['height'] - 1, (pb, mb)
+    names = [a.locator(f'#musicPop [aria-label="{n}"]').count() for n in ('Anterior', 'Pausa', 'Siguiente', 'Pista aleatoria', 'Bajar volumen', 'Subir volumen')]
+    assert names == [1] * 6, names
+    assert a.inner_text('#musicPop .mp-v') == '20 %'
+    a.locator('#musicPop [aria-label="Subir volumen"]').click()
+    a.wait_for_function('window.__yt.vol === 21')
+    assert a.inner_text('#musicPop .mp-v') == '21 %'
+    for _ in range(3):
+        a.locator('#musicPop [aria-label="Bajar volumen"]').click()
+    a.wait_for_function('window.__yt.vol === 18')
+    assert a.evaluate("JSON.parse(localStorage.getItem('mtgprox.settings')).musicVol") == 18
+    # Siguiente y aleatoria cambian de pista (sin repetir la que suena)
+    now = a.evaluate("JSON.parse(localStorage.getItem('mtgprox.lastTrack'))")
+    a.locator('#musicPop [aria-label="Siguiente"]').click()
+    a.wait_for_function(f"window.__yt.loads.length > 0 && window.__yt.loads.at(-1) !== '{now}'")
+    nxt = a.evaluate('window.__yt.loads.at(-1)')
+    a.locator('#musicPop [aria-label="Pista aleatoria"]').click()
+    a.wait_for_function(f"window.__yt.loads.at(-1) !== '{nxt}'")
     shot(a, '08b-musica')
+    # Se cierra tocando otra vez el circulito, tocando fuera o con Esc
+    a.locator('#music .music-tap').click()
+    a.wait_for_selector('#musicPop', state='detached')
+    assert 'open' not in a.get_attribute('#music', 'class')
+    a.locator('#music .music-tap').click()
+    a.wait_for_selector('#musicPop')
+    a.mouse.click(200, 420)
+    a.wait_for_selector('#musicPop', state='detached')
+    a.locator('#music .music-tap').click()
+    a.wait_for_selector('#musicPop')
+    a.keyboard.press('Escape')
+    a.wait_for_selector('#musicPop', state='detached')
+    # «Gestionar lista de música» abre Ajustes > Sonido; «Sin música» la para y «Aleatoria» vuelve a poner una
+    a.locator('#music .music-tap').click()
+    a.locator('#musicPop [data-a=musicManage]').click()
+    a.wait_for_selector('#sheet.open .set-tab.on[data-tab=sonido]')
+    a.select_option('#sheet select[data-ch=setMusic]', 'off')
+    a.wait_for_function("window.__yt.destroyed > 0 && !document.querySelector('#music iframe')")
+    assert a.locator('#music').count() == 1, 'el circulito sigue ahí aunque no suene nada'
+    a.select_option('#sheet select[data-ch=setMusic]', 'random')
+    a.wait_for_selector('#music iframe', state='attached')
+    a.wait_for_function('window.__yt.vol === 18')
+    # La lista: añadir un enlace (título con oEmbed, simulado), no admite repetidos ni enlaces no válidos, quitar una pista
+    # con «Deshacer», renombrar y restaurar la lista original
+    n0 = a.locator('#sheet .trk').count()
+    a.fill('#sheet .trk-add input', 'https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=RDdQw4w9WgXcQ&start_radio=1')
+    a.locator('#sheet .trk-add button').click()
+    a.wait_for_function(f"document.querySelectorAll('#sheet .trk').length === {n0 + 1}")
+    a.wait_for_function("[...document.querySelectorAll('#sheet .trk-n')].some((b) => b.textContent === 'Vídeo de prueba dQw4w9WgXcQ')", timeout=5000)
+    assert any(t['id'] == 'dQw4w9WgXcQ' for t in a.evaluate("JSON.parse(localStorage.getItem('mtgprox.musicList'))"))
+    a.fill('#sheet .trk-add input', 'https://youtu.be/dQw4w9WgXcQ')
+    a.locator('#sheet .trk-add button').click()
+    a.wait_for_selector('#sheet .trk-err')
+    assert 'ya está en la lista' in a.inner_text('#sheet .trk-err')
+    a.fill('#sheet .trk-add input', 'https://example.com/video')
+    a.locator('#sheet .trk-add button').click()
+    a.wait_for_function("document.querySelector('#sheet .trk-err')?.textContent.includes('Enlace no válido')")
+    assert a.locator('#sheet .trk').count() == n0 + 1
+    # Sin título de oEmbed: «Pista N», que se puede renombrar tocándolo
+    a.fill('#sheet .trk-add input', 'https://youtube.com/shorts/NoTitle0000')
+    a.locator('#sheet .trk-add button').click()
+    a.wait_for_function(f"document.querySelectorAll('#sheet .trk').length === {n0 + 2}")
+    time.sleep(0.6)
+    assert a.locator('#sheet .trk-n').last.inner_text() == f'Pista {n0 + 2}', a.locator('#sheet .trk-n').last.inner_text()
+    a.locator('#sheet .trk-n').last.click()
+    a.wait_for_selector('#dialog.open input')
+    a.fill('#dialog input', 'Mi canción')
+    a.locator('#dialog [data-x="1"]').click()
+    a.wait_for_function("[...document.querySelectorAll('#sheet .trk-n')].some((b) => b.textContent === 'Mi canción')")
+    a.locator('#sheet .trk').first.get_by_role('button', name='Quitar Nu metal de los 2000').click()
+    a.wait_for_selector('#undoBar')
+    assert 'Pista quitada' in a.inner_text('#undoBar')
+    assert a.locator('#sheet .trk').count() == n0 + 1 and 'Nu metal' not in a.inner_text('#sheet .trk-list')
+    a.locator('#undoBar button', has_text='Deshacer').click()
+    a.wait_for_function(f"document.querySelectorAll('#sheet .trk').length === {n0 + 2}")
+    assert a.locator('#sheet .trk-n').first.inner_text() == 'Nu metal de los 2000'
+    shot(a, '08c-lista-musica')
+    a.locator('#sheet [data-a=trkReset]').click()
+    a.wait_for_selector('#dialog.open')
+    a.locator('#dialog [data-x="1"]').click()
+    a.wait_for_function(f"document.querySelectorAll('#sheet .trk').length === {n0}")
+    assert a.evaluate('document.documentElement.scrollWidth') <= 390
     a.locator('#sheet .sheet-h [data-a=sheetClose]').first.click()
-    a.wait_for_selector('#music:not(.big)')
     # El volumen vuelve al 20 % para el resto de la prueba
     a.evaluate("""() => { const s = JSON.parse(localStorage.getItem('mtgprox.settings')); s.musicVol = 20; localStorage.setItem('mtgprox.settings', JSON.stringify(s)); }""")
     # pantalla completa: el botón de arriba la pone y la quita
@@ -615,7 +710,8 @@ with sync_playwright() as pw:
     a.get_by_role('button', name='Menú').click()
     shot(a, '09-menu')
     sheet_btn(a, 'Salir')
-    a.locator('#dialog button', has_text='Sí').click()
+    assert 'Se acaba esta partida en solitario' in a.inner_text('#dialog')
+    a.locator('#dialog [data-x="1"]').click()
     a.wait_for_selector('.home')
     # Fuera de la partida no hay música
     a.wait_for_function("!document.getElementById('music')")
@@ -786,7 +882,7 @@ with sync_playwright() as pw:
     b.locator('#dialog [data-x="1"]').click()
     a.wait_for_function(f"[...document.querySelectorAll('#app .life')].map((x) => x.innerText).join(' ') !== {json.dumps(before_txt)}", timeout=5000)
     assert '35' not in lives(a) and '15' not in lives(a), lives(a)
-    a.get_by_role('button', name='Registro').click()
+    a.get_by_role('button', name='Historial').click()
     assert 'Luis deshace' in a.inner_text('#sheet .log'), a.inner_text('#sheet .log')[-300:]
     a.locator('#sheet .sheet-h [data-a=sheetClose]').first.click()
     b.locator('.pchip:not(.viewed) .life').first.click()
@@ -822,7 +918,7 @@ with sync_playwright() as pw:
     att.wait_for_selector('#fxArrows path.arr.att', state='attached', timeout=5000)
     shot(att, '15c-attack-arrow')
     try:
-        att.get_by_role('button', name='Ir a bloqueos ›').click(timeout=8000)
+        att.get_by_role('button', name='Ir a bloqueos').click(timeout=8000)
     except Exception:
         shot(att, 'FAIL-bloqueos'); print('BAR', att.inner_text('.g-bar'), 'DIALOG', att.locator('#dialog.open').count()); raise
     # El defensor no recibe la hoja: ve arriba «Te atacan» y su criatura brilla en azul
@@ -845,7 +941,7 @@ with sync_playwright() as pw:
     dfn.get_by_role('button', name='Confirmar bloqueos (1)').click()
     att.wait_for_function("document.querySelector('.phase em')?.textContent.includes('Daño')", timeout=8000)
     time.sleep(0.4)
-    att.get_by_role('button', name='Registro').click()
+    att.get_by_role('button', name='Historial').click()
     log_txt = att.inner_text('#sheet .log')
     assert 'Daño de combate' in log_txt and 'Grizzly Bears muere' in log_txt, log_txt[:600]
     att.locator('#sheet .sheet-h [data-a=sheetClose]').first.click()
@@ -855,32 +951,47 @@ with sync_playwright() as pw:
     time.sleep(0.2)
     shot(a, '17-view-opponent')
     # registro
-    a.get_by_role('button', name='Registro').click()
+    a.get_by_role('button', name='Historial').click()
     shot(a, '18-log')
     print('LOG', a.inner_text('#sheet .log')[:900])
     a.locator('#sheet .sheet-h [data-a=sheetClose]').first.click()
 
     # ---------- en horizontal ----------
-    # móvil girado: tres columnas, el campo en el centro, botones a la derecha y las hojas salen por la derecha
+    # Móvil girado (docs/planos): sin columna izquierda; arriba a la izquierda ☰, la música y la fase; arriba a la
+    # derecha la ayuda de la fase y el botón del panel; la mesa ocupa casi todo y las hojas salen por la derecha
     a.set_viewport_size({'width': 844, 'height': 390})
-    a.wait_for_selector('.game.wide .g-side .pchip', timeout=5000)
+    a.wait_for_selector('.game.wide.arena .hud [data-a=gDrawer]', timeout=5000)
+    assert a.locator('#app .g-side').count() == 0, 'la columna izquierda fija desaparece'
     assert a.evaluate('document.documentElement.scrollWidth') <= 844
-    assert a.locator('.g-main .mesa3d').first.bounding_box()['height'] > 200
-    assert a.locator('.g-act .g-bar').inner_text().strip()
-    a.locator('.pchip').first.click()
+    # La mesa ocupa casi todo el alto entre la barra de arriba y la mano
+    room = a.evaluate("(() => { const h = document.querySelector('#app .hud').getBoundingClientRect(); const m = document.querySelector('#app .hand .hcard')?.getBoundingClientRect() || document.querySelector('#app .hand').getBoundingClientRect(); const t = document.querySelector('#app .g-main .mesa3d .plane').getBoundingClientRect(); return { gap: m.top - h.bottom, h: t.height, w: t.width, vw: innerWidth }; })()")
+    assert room['h'] >= room['gap'] * 0.75 and room['w'] >= room['vw'] * 0.6, room
+    assert a.locator('.g-act .g-bar .btn.primary').count() == 1 or a.locator('.ask').count()
+    no_overlap(a, ['#app .hud > :not(.music-slot)', '#app .hud-r > *', '#music', '#app .g-act .g-bar > *', '#app .hand .hcard'], 'móvil girado')
     a.locator('.board img[alt="Krenko, Mob Boss"]').first.click(button='right')
+    a.wait_for_selector('#sheet.open')
     sb = a.locator('#sheet .sheet').bounding_box()
-    assert sb['x'] > 250 and sb['height'] > 380, sb
+    assert sb['x'] > 250 and sb['height'] > 300, sb
     shot(a, '18b-landscape-sheet')
     a.keyboard.press('Escape')
-    # PC: tu campo y el del rival a la vez, vista ampliada al pasar el ratón, clic derecho y barra espaciadora
+    a.wait_for_selector('#sheet.open', state='detached')
+    # PC: tu campo y el del rival a la vez; clic en una carta = carta ampliada a la izquierda (otro clic la oculta);
+    # clic derecho = sus acciones; la barra espaciadora pulsa el botón principal
     a.set_viewport_size({'width': 1280, 'height': 800})
-    a.wait_for_selector('.game.split .half.opp', timeout=5000)
-    assert 'Luis' in a.inner_text('.half.opp .bhead')
+    a.wait_for_selector('.game.split.arena', timeout=5000)
+    assert 'Luis' in a.inner_text('#app .game')
     assert a.evaluate('document.documentElement.scrollWidth') <= 1280
-    krenko = a.locator('.half.mine img[alt="Krenko, Mob Boss"]').first
-    krenko.hover()
-    a.wait_for_selector('#inspect img[alt="Krenko, Mob Boss"]', timeout=3000)
+    krenko = a.locator('#app .board img[alt="Krenko, Mob Boss"]').first
+    krenko.click()
+    a.wait_for_selector('.zoomv.pcv img.zv-card[alt="Krenko, Mob Boss"]', timeout=3000)
+    zb = a.locator('.zoomv.pcv').bounding_box()
+    kb = krenko.bounding_box()
+    assert zb['height'] > 250, zb
+    # Va a la izquierda, por encima de la mesa; si así tapara la carta, al otro lado (para poder volver a hacer clic)
+    assert not (kb['x'] < zb['x'] + zb['width'] and zb['x'] < kb['x'] + kb['width'] and kb['y'] < zb['y'] + zb['height'] and zb['y'] < kb['y'] + kb['height']), (zb, kb)
+    shot(a, '18c-desktop-zoom')
+    krenko.click()
+    a.wait_for_selector('.zoomv', state='detached', timeout=3000)
     krenko.click(button='right')
     a.wait_for_selector('#sheet.open')
     assert 'Krenko' in a.inner_text('#sheet .sheet-h')
@@ -891,7 +1002,7 @@ with sync_playwright() as pw:
     att.keyboard.press('Space')
     att.wait_for_function(f"document.querySelector('.phase em')?.textContent !== {json.dumps(before)}", timeout=5000)
     a.set_viewport_size({'width': 390, 'height': 844})
-    a.wait_for_selector('.game:not(.wide):not(.split) .players')
+    a.wait_for_selector('.game.tall .players')
 
     # reconexión: Luis recarga la página y vuelve a la misma partida
     b.reload()
@@ -913,7 +1024,7 @@ with sync_playwright() as pw:
     a.wait_for_selector('.game', timeout=30000)
     b.wait_for_selector('.netwarn', state='detached', timeout=40000)
     time.sleep(1)
-    tap(a, 'Robar', exact=True)
+    tap(a, 'Robar carta', exact=True)
     if a.locator('#dialog.open').count() or (time.sleep(0.4) or a.locator('#dialog.open').count()):
         assert 'No te toca robar' in a.inner_text('#dialog')
         a.locator('#dialog [data-x="1"]').click()
@@ -924,6 +1035,15 @@ with sync_playwright() as pw:
         print('ERR', errors); print('TOASTS A', a.evaluate('window.__toasts')[-8:]); print('MINI', hand_a, b.locator('.pchip.otok').first.inner_text())
         raise
     shot(a, '20-host-restored')
+    for ctx in browser.contexts:
+        ctx.close()
+
+    # ---------- 4. Traducción del texto de las cartas en la partida (PC 1920 × 1080 y móvil 640 × 360) ----------
+    import traduccion
+    errors += traduccion.run(browser)
+    # ---------- 5. Pantalla de partida rediseñada (docs/planos) con tres jugadores: PC y móvil girado ----------
+    import interfaz
+    errors += interfaz.run(browser)
     browser.close()
 
 print('ERRORES DE CONSOLA:', *errors, sep='\n') if errors else print('Sin errores de consola')

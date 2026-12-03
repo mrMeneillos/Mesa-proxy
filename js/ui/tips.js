@@ -3,6 +3,7 @@
 import { swallowClick } from './core.js';
 
 let lp = null;
+let fired = false; // ya ha salido el nombre: el clic que llega al soltar no activa el botón
 function show(el) {
   document.querySelectorAll('.tipon').forEach((x) => x.classList.remove('tipon'));
   el.classList.add('tipon');
@@ -12,6 +13,7 @@ function show(el) {
 document.addEventListener(
   'pointerdown',
   (e) => {
+    fired = false;
     if (e.pointerType === 'mouse' || e.button !== 0) return;
     const el = e.target.closest?.('[data-tip]');
     if (!el || el.closest('.hand')) return;
@@ -20,8 +22,8 @@ document.addEventListener(
       y: e.clientY,
       t: setTimeout(() => {
         lp = null;
+        fired = true;
         show(el);
-        swallowClick();
         navigator.vibrate?.(10);
       }, 450),
     };
@@ -32,8 +34,24 @@ const cancel = () => {
   if (lp) clearTimeout(lp.t);
   lp = null;
 };
-document.addEventListener('pointerup', cancel, true);
-document.addEventListener('pointercancel', cancel, true);
+// Al soltar después de que haya salido el nombre (aunque se mantenga pulsado mucho rato), el clic no cuenta
+document.addEventListener(
+  'pointerup',
+  () => {
+    cancel();
+    if (fired) swallowClick(500);
+    fired = false;
+  },
+  true
+);
+document.addEventListener(
+  'pointercancel',
+  () => {
+    cancel();
+    fired = false;
+  },
+  true
+);
 document.addEventListener(
   'pointermove',
   (e) => {

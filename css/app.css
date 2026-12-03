@@ -1156,6 +1156,8 @@ body[data-screen='game'] .board .cd.pay-hi { box-shadow: 0 0 0 3px var(--pc, #ff
 .seat.sm > .mesa3d { flex: 1 1 0; }
 .game.wide .seat:is(.sl, .sr) { width: clamp(104px, 17vw, 150px); overflow-y: auto; scrollbar-width: none; }
 .game.wide .seat:is(.sl, .sr) .otok { flex: none; }
+/* En los asientos estrechos del móvil girado, la mano y la biblioteca van debajo de la vida (si no, el círculo las tapa) */
+.game.wide .seat:is(.sl, .sr) .otok > .mini:not(.marks) { grid-column: 1 / -1; }
 .game.wide .seat .otok .strip { height: 20px; }
 .game.wide .seat .otok .pm { width: 14px; height: 20px; }
 .game.wide .zpile { --pw: 30px; }
@@ -1310,7 +1312,7 @@ body.no-anim .rvc .rvf, body.no-anim .rvc .rvb { animation: none !important; tra
 
 /* preguntas de la partida: pastilla compacta arriba (centrada en el PC; en el móvil, a la derecha) */
 .game.arena > .ask { position: absolute; z-index: 21; top: 6px; left: 50%; transform: translateX(-50%); max-width: calc(100% - 420px); display: flex; flex-direction: column; gap: 4px; }
-.game.arena.wide > .ask { left: auto; right: calc(var(--safe-r) + 60px); transform: none; max-width: calc(100% - 250px); }
+.game.arena.wide > .ask { left: auto; right: calc(var(--safe-r) + 112px); transform: none; max-width: calc(100% - 316px); }
 /* con una pregunta arriba en el móvil girado, la fase se queda en su icono y el turno */
 .game.arena.wide.asking .hud-phase :is(.sep, em, small) { display: none; }
 .game.arena.wide .ask > :is(.mull, .over, .bar-pill) { font-size: 13px; }
@@ -1494,7 +1496,7 @@ body.no-anim .rvc .rvf, body.no-anim .rvc .rvb { animation: none !important; tra
 .game.arena.lefty > .rp { right: auto; left: calc(var(--safe-l) + 8px); align-items: flex-start; }
 .game.arena.lefty .rp-ex, .game.arena.lefty .rp .g-bar { align-items: flex-start; }
 .game.arena.lefty > :is(.g-main, .hand) { left: calc(var(--rpw) + var(--safe-l)); right: calc(var(--safe-r) + 4px); }
-.game.arena.lefty > .ask { left: calc(var(--safe-l) + 60px); right: auto; }
+.game.arena.wide.lefty > .ask { left: calc(var(--safe-l) + 112px); right: auto; }
 .game.arena.lefty [data-tip]:hover::after, .game.arena.lefty [data-tip].tipon::after { right: auto; left: calc(100% + 8px); }
 .game.arena.lefty .drawer { left: auto; right: 0; transform: translateX(100%); border-right: 0; border-left: 1px solid var(--line); }
 .game.arena.lefty .drawer.on { transform: none; }

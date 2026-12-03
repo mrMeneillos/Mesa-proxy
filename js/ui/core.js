@@ -188,20 +188,31 @@ let suppressClick = false;
 let lastPtr = 'touch';
 export const lastPointer = () => lastPtr;
 // El clic que llega justo después de una pulsación larga no debe activar el botón (ver tips.js)
+let suppressT = 0;
 export function swallowClick(ms = 600) {
   suppressClick = true;
-  setTimeout(() => (suppressClick = false), ms);
+  clearTimeout(suppressT);
+  suppressT = setTimeout(() => (suppressClick = false), ms);
 }
 let lp = null;
+// Una pulsación larga ya ha hecho lo suyo (abrir el menú o la carta en grande): el clic que llega al levantar el dedo,
+// por mucho que se haya mantenido, no cuenta (si no, tocaría lo que haya aparecido debajo, como «Lanzar»)
+let lpFired = false;
 
 export function initEvents() {
-  document.addEventListener('click', (e) => {
-    if (suppressClick) {
+  // El clic que hay que ignorar se para antes que nada (en la captura): también el de los paneles con su propio
+  // manejador de clic (la carta ampliada se cierra al tocar fuera)
+  window.addEventListener(
+    'click',
+    (e) => {
+      if (!suppressClick) return;
       suppressClick = false;
       e.preventDefault();
       e.stopPropagation();
-      return;
-    }
+    },
+    true
+  );
+  document.addEventListener('click', (e) => {
     const el = e.target.closest('[data-a]');
     if (!el || el.disabled) return;
     const fn = A[el.dataset.a];
@@ -231,6 +242,7 @@ export function initEvents() {
   // Pulsación larga (data-lp): abre el menú completo de una carta. Con ratón, también el clic derecho.
   document.addEventListener('pointerdown', (e) => {
     lastPtr = e.pointerType;
+    lpFired = false;
     // Con ratón el menú sale con el clic derecho: mantener pulsado y mover tiene que arrastrar, no abrir el menú
     if (e.button !== 0 || e.pointerType === 'mouse') return;
     const el = e.target.closest('[data-lp]');
@@ -242,8 +254,9 @@ export function initEvents() {
       y,
       t: setTimeout(() => {
         lp = null;
+        lpFired = true;
         suppressClick = true;
-        setTimeout(() => (suppressClick = false), 600);
+        clearTimeout(suppressT);
         navigator.vibrate?.(15);
         A[el.dataset.lp]?.(el.dataset, el);
       }, 450),
@@ -253,8 +266,16 @@ export function initEvents() {
     if (lp) clearTimeout(lp.t);
     lp = null;
   };
-  document.addEventListener('pointerup', cancelLp);
-  document.addEventListener('pointercancel', cancelLp);
+  document.addEventListener('pointerup', () => {
+    cancelLp();
+    if (lpFired) swallowClick(500);
+    lpFired = false;
+  });
+  document.addEventListener('pointercancel', () => {
+    cancelLp();
+    if (lpFired) swallowClick(500);
+    lpFired = false;
+  });
   document.addEventListener('pointermove', (e) => {
     if (lp && Math.hypot(e.clientX - lp.x, e.clientY - lp.y) > 10) cancelLp();
   });

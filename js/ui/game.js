@@ -1658,7 +1658,24 @@ function showZoom(iid, { pc = pcView() } = {}) {
   draw();
   document.body.appendChild(el);
   zoomEl = el;
+  if (pc) placePcZoom(el, iid);
   paintPayHi();
+}
+// En el PC la carta ampliada va a la izquierda, por encima de la mesa (con el modo zurdo, a la derecha). Si así tapara
+// la carta en la que se ha hecho clic, se pone al otro lado de la mesa: un segundo clic en esa carta tiene que poder
+// ocultarla.
+function placePcZoom(el, iid) {
+  const main = document.querySelector('#app .game > .g-main')?.getBoundingClientRect();
+  if (!main) return;
+  const z = el.getBoundingClientRect();
+  const leftX = Math.round(main.left + 8);
+  const rightX = Math.round(Math.max(leftX, main.right - z.width - 12));
+  const lefty = !!document.querySelector('#app .game.lefty');
+  const src = document.querySelector(`#app :is(.board, .hand, .stackp) [data-i="${CSS.escape(iid)}"]`)?.getBoundingClientRect();
+  const covers = (x) => !!src && src.left < x + z.width && src.right > x && src.top < z.bottom && src.bottom > z.top;
+  let x = lefty ? rightX : null;
+  if (covers(x ?? z.left)) x = x === rightX ? leftX : rightX;
+  if (x != null) el.style.left = `${x}px`;
 }
 A.zoomClose = () => closeZoom();
 A.zoomMenu = (ds) => {

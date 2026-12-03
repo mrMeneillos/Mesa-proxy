@@ -8,8 +8,11 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+_cwd = os.getcwd()
 os.chdir(HERE)
 exec(open(os.path.join(HERE, 'rules.py'), encoding='utf-8').read().split('\nwith sync_playwright() as pw:')[0])
+os.chdir(_cwd)
+from ui import hand_click, hand_point, touch_hold  # noqa: E402
 
 SHOTS = '/tmp/shots-tr'
 os.makedirs(SHOTS, exist_ok=True)
@@ -54,18 +57,12 @@ def solo_game(p):
 def open_info(p, name, mobile):
     """Abre la información de una carta de la mano: en el PC, con un clic; en el móvil, manteniéndola pulsada."""
     close_info(p)
-    loc = p.locator(f'.hand .hcard:has(img[alt="{name}"])').first
-    loc.scroll_into_view_if_needed()
     time.sleep(0.2)
     if mobile:
-        b = loc.bounding_box()
-        x, y = b['x'] + b['width'] / 2, b['y'] + b['height'] / 2
-        cdp = p.context.new_cdp_session(p)
-        cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': x, 'y': y}]})
-        time.sleep(0.6)
-        cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
+        x, y = hand_point(p, name)
+        touch_hold(p, x, y, 700)
     else:
-        loc.click()
+        hand_click(p, name)
     until(lambda: p.locator('.cinfo').count() > 0, 5, f'la información de {name}')
 
 
@@ -108,14 +105,19 @@ def step(msg):
     print('·', msg, flush=True)
 
 
-with sync_playwright() as pw:
-    browser = pw.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--disable-features=WebRtcHideLocalIpsWithMdns', '--no-sandbox'])
+def run(browser):
+    """Lo lanza run.py (o este archivo solo). Devuelve los errores de consola."""
     check(browser, 1920, 1080, False, 'pc')
     check(browser, 640, 360, True, 'movil')
-    browser.close()
+    return [e for e in errors if 'net::ERR_FAILED' not in e]
 
-bad = [e for e in errors if 'net::ERR_FAILED' not in e]
-if bad:
-    print('\n'.join(bad))
-    sys.exit(1)
-print('OK')
+
+if __name__ == '__main__':
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--disable-features=WebRtcHideLocalIpsWithMdns', '--no-sandbox'])
+        bad = run(browser)
+        browser.close()
+    if bad:
+        print('\n'.join(bad))
+        sys.exit(1)
+    print('OK')

@@ -938,7 +938,7 @@ def rules_game(host, X, Y, tag):
     assert not attack(X, 'Goblin Guide'), 'Goblin Guide tiene prisa: ataca sin preguntar'
     cast_at(Y, 'Fog')
     settle(host, [X, Y])
-    btn(X, 'Ir a bloqueos ›')
+    btn(X, 'Ir a bloqueos')
     Y.wait_for_selector('#sheet .att-h', timeout=8000)
     bears_vs_angel = chip(Y, 'Grizzly Bears', 'Serra Angel').inner_text()
     assert 'no puede' in bears_vs_angel and 'vuela' in bears_vs_angel, bears_vs_angel
@@ -1078,7 +1078,7 @@ def rules_game(host, X, Y, tag):
     sheet_btn(X, 'Al cementerio')
     goto_phase(X, 'Declarar atacantes')
     attack(X, 'Krenko, Mob Boss')
-    btn(X, 'Ir a bloqueos ›')
+    btn(X, 'Ir a bloqueos')
     Y.wait_for_selector('#sheet .att-h', timeout=8000)
     chip(Y, 'Paladin en-Vec', 'Krenko').click()
     sheet_btn(Y, 'Confirmar bloqueos')
@@ -1098,7 +1098,7 @@ def rules_game(host, X, Y, tag):
     board_card(Y, 'Giant Spider')
     sheet_btn(Y, 'Retirar del ataque')
     life_before = player(host, XN)['life']
-    btn(Y, 'Ir a bloqueos ›')
+    btn(Y, 'Ir a bloqueos')
     X.wait_for_selector('#sheet .att-h', timeout=8000)
     sheet_btn(X, 'No bloquear: recibir el daño')
     until(lambda: player(host, XN)['poison'] == 2, 8, f'{XN} con 2 de veneno (Plague Stinger 2/2 con Glorious Anthem)')
@@ -1139,7 +1139,7 @@ def rules_game(host, X, Y, tag):
     Y.fill('#dialog input', '99')
     dialog(Y, True)
     until(lambda: player(host, YN)['lib'] == 0, 6, 'biblioteca vacía')
-    btn(Y, 'Robar')
+    btn(Y, 'Robar carta')
     # No es su paso de robar: se pregunta (como si una carta le hiciera robar) y roba igualmente
     t = dialog_text(Y)
     assert 'No te toca robar' in t and 'Robar igualmente' in t, t
@@ -1208,7 +1208,7 @@ with sync_playwright() as pw:
         assert cards(a, 'Krenko, Mob Boss', z='battlefield')
         goto_phase(a, 'Declarar atacantes')
         attack(a, 'Krenko, Mob Boss', 'mareo de invocación')  # se acaba de lanzar
-        btn(a, 'Ir a bloqueos ›')
+        btn(a, 'Ir a bloqueos')
         handle_pending(b)
         until(lambda: player(a, 'Luis')['life'] == 37, 8, 'Krenko hace 3 de comandante')
         assert '3 de comandante' in logs(a)
@@ -1245,7 +1245,7 @@ with sync_playwright() as pw:
         assert 'Aviso: Ana lanza Lightning Bolt sin tener la prioridad' in logs(a)
         goto_phase(a, 'Declarar atacantes')
         assert not attack(a, 'Serra Angel'), 'sin «Aplicar las reglas» no se pregunta: solo se avisa'
-        btn(a, 'Ir a bloqueos ›')
+        btn(a, 'Ir a bloqueos')
         b.wait_for_selector('#sheet .att-h', timeout=8000)
         chip(b, 'Grizzly Bears', 'Serra Angel').click()
         sheet_btn(b, 'Confirmar bloqueos')
@@ -1365,8 +1365,8 @@ with sync_playwright() as pw:
                             raise
                         assert p.locator('.board .cd.att.lev').count() >= 1
                         fx_stats['att'] += len(attacking)
-                    if attacking and p.get_by_role('button', name='Ir a bloqueos ›').count():
-                        btn(p, 'Ir a bloqueos ›')
+                    if attacking and p.get_by_role('button', name='Ir a bloqueos').count():
+                        btn(p, 'Ir a bloqueos')
                         time.sleep(0.6)
                         for q in everyone:
                             if q is p or not q.locator('.g-bar [data-a=fxBlkGo]').count():

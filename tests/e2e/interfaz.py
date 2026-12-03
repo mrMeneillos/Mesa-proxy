@@ -1,0 +1,837 @@
+"""Pantalla de partida rediseñada (docs/planos/planos-interfaz.html) con tres jugadores: Ana en el PC (1920 × 1080, con
+ratón; es la anfitriona) y Luis y Marta en el móvil en horizontal (640 × 360, táctil).
+
+Comprueba:
+· el menú ☰ (empieza oculto, se abre con ☰ y se cierra con Esc, tocando fuera y con ✕), su contenido, y que rendirse y
+  salir piden confirmación y hacen lo esperado (salir: se puede volver a entrar con el mismo código);
+· el circulito de la música siempre visible (con el menú cerrado y abierto y con el panel derecho minimizado), que
+  despliega y pliega sus opciones;
+· el panel derecho minimizado (Robar y la acción principal siguen visibles y funcionan) y ampliado;
+· el botón de la acción principal: el icono de la SIGUIENTE fase con «›» y su nombre en aria-label; tooltip en el PC
+  y nombre con pulsación larga en el móvil (sin activarlo);
+· la pregunta del mulligan en una pastilla (centrada en el PC; en el móvil, a la derecha junto al botón del panel);
+· en el PC: pasar el ratón por una carta pagable la eleva e ilumina sus fuentes; con una no pagable no pasa nada; un
+  clic la enseña en grande, otro clic la oculta; el doble clic la lanza;
+· en el móvil: el primer toque la eleva, el segundo la lanza y mantenerla pulsada la enseña en grande; ninguna carta
+  de la mano queda en los 20 px de abajo;
+· el botón de ayuda de la fase, junto al del panel: enseña la fase, su texto y se actualiza al cambiar de fase;
+· avisos de acciones fuera de fase con 3 jugadores (tierra en el turno de otro, conjuro con la pila llena, robar fuera
+  del paso de robar, un instantáneo que no avisa) y que no se bloquea nada;
+· efectos globales: todos ven el resultado y la notificación, un solo «Deshacer» lo revierte y ningún mensaje lleva
+  cartas de manos o bibliotecas;
+· reversos personalizados: una imagen subida llega a los demás y todas las cartas boca abajo de ese jugador la usan;
+  con «Ver reversos personalizados: No», el color del jugador; el mensaje no lleva datos de ninguna carta;
+· Esc cierra, por orden: la carta ampliada, los ajustes, la ayuda, la música y el menú;
+· capturas en 640 × 360 y 1920 × 1080 sin solapes entre los botones de las esquinas, la fase, la música y la mano.
+Uso: python3 tests/e2e/interfaz.py (con los servidores de prueba en marcha, como run.py). run.py también la lanza.
+"""
+import base64
+import os
+import struct
+import sys
+import zlib
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+_cwd = os.getcwd()
+os.chdir(HERE)
+exec(open(os.path.join(HERE, 'rules.py'), encoding='utf-8').read().split('\nwith sync_playwright() as pw:')[0])
+os.chdir(_cwd)
+from ui import hand_loc, hand_click, hand_point, touch_hold, arena, open_drawer, close_drawer, open_settings, no_overlap  # noqa: E402
+
+SHOTS = '/tmp/shots-interfaz'
+os.makedirs(SHOTS, exist_ok=True)
+DECK_UI = """Deck
+4 Lightning Bolt
+4 Serra Angel
+4 Grizzly Bears
+4 Treasure Cruise
+4 Llanowar Elves
+4 Fog
+18 Mountain
+18 Forest
+"""
+# Espía: guarda en window.__rx todo lo que llega por el canal de datos (como en mesa3d.py)
+SPY = """(() => {
+  window.__rx = [];
+  const dec = new TextDecoder();
+  const rec = (e) => { try { const d = e.data; if (typeof d === 'string') window.__rx.push(d); else if (d instanceof ArrayBuffer || ArrayBuffer.isView(d)) window.__rx.push(dec.decode(d)); } catch {} };
+  const d = Object.getOwnPropertyDescriptor(RTCDataChannel.prototype, 'onmessage');
+  Object.defineProperty(RTCDataChannel.prototype, 'onmessage', { configurable: true, get() { return d.get.call(this); },
+    set(fn) { d.set.call(this, fn ? function (e) { rec(e); return fn.call(this, e); } : fn); } });
+  const add = RTCDataChannel.prototype.addEventListener;
+  RTCDataChannel.prototype.addEventListener = function (t, fn, o) {
+    if (t === 'message' && typeof fn === 'function') { const f = fn; fn = function (e) { rec(e); return f.call(this, e); }; }
+    return add.call(this, t, fn, o);
+  };
+})();"""
+RX_JS = """() => { const parts = {}; const out = [];
+  for (const raw of window.__rx) { let m; try { m = JSON.parse(raw); } catch { out.push(raw); continue; }
+    if (m && m.t === 'part') { (parts[m.id] ||= [])[m.i] = m.d; if (parts[m.id].filter((x) => x != null).length === m.n) out.push(parts[m.id].join('')); }
+    else out.push(raw); }
+  return out; }"""
+TOASTS = """window.addEventListener('DOMContentLoaded', () => { window.__toasts = []; if (!document.getElementById('toasts')) return; new MutationObserver(() => { document.querySelectorAll('#toasts .toast').forEach((t) => { if (!t.dataset.seen) { t.dataset.seen = 1; window.__toasts.push(t.textContent); } }); }).observe(document.getElementById('toasts'), { childList: true }); });"""
+PS = []
+_until = until
+
+
+def until(fn, timeout=10, msg=''):  # noqa: F811
+    """Como el de rules.py, pero si falla guarda capturas y lo último de cada móvil (avisos y registro)."""
+    try:
+        return _until(fn, timeout, msg)
+    except AssertionError:
+        for p in PS:
+            try:
+                shot(p, f'FALLO-{p.name}')
+                print(f'  [{p.name}] avisos:', p.evaluate('(window.__toasts || []).slice(-6)'), flush=True)
+            except Exception:
+                pass
+        try:
+            print('  registro:', PS[0].evaluate("window.__mesa.S.room.game.log.slice(-8).map((e) => e.m + (e.ow ? ' [ow]' : ''))"), flush=True)
+        except Exception:
+            pass
+        raise
+
+
+def step(msg):
+    print('·', msg, flush=True)
+
+
+def page_for(browser, name, w, h, mobile):
+    ctx = browser.new_context(viewport={'width': w, 'height': h}, device_scale_factor=2 if mobile else 1, is_mobile=mobile, has_touch=mobile, locale='es-ES')
+    ctx.add_init_script(f"if (!localStorage.getItem('mtgprox.settings')) localStorage.setItem('mtgprox.settings', JSON.stringify({json.dumps(dict(NET, name=name))}))")
+    ctx.add_init_script(SPY)
+    ctx.add_init_script(TOASTS)
+    ctx.route(lambda u: '.scryfall.' in u or 'mymemory' in u or 'fonts.g' in u or 'images.unsplash.com' in u, handle)
+    mock_youtube(ctx)
+    p = ctx.new_page()
+    p.on('console', lambda m: m.type == 'error' and 'Failed to load resource' not in m.text and errors.append(f'[{name}] {m.text}'))
+    p.on('pageerror', lambda e: errors.append(f'[{name}] PAGEERROR {e}'))
+    p.goto(BASE)
+    p.name = name
+    p.mobile = mobile
+    pages[name] = p
+    return p
+
+
+def GF(host):
+    """La partida entera en el anfitrión (con las manos y las bibliotecas)."""
+    return host.evaluate('() => JSON.parse(JSON.stringify(window.__mesa.S.room.game))')
+
+
+def do(p, action):
+    """Una acción de la partida desde ese móvil (la misma vía que usan los botones), para preparar la mesa."""
+    p.evaluate('(a) => window.__mesa.S.room.do(a)', action)
+    time.sleep(0.3)
+
+
+def find(host, pid, zone, name, skip=()):
+    g = GF(host)
+    for iid in g['zones'][pid][zone]:
+        if iid in skip:
+            continue
+        nm = host.evaluate('(id) => window.__mesa.S.room.getDef(id)?.name', g['cards'][iid]['def'])
+        if nm == name:
+            return iid
+    return None
+
+
+def put(host, who, name, to):
+    """Mueve una carta de la biblioteca (o de la mano) de un jugador a otra zona, desde su móvil."""
+    pid = pid_of(host, who)
+    iid = find(host, pid, 'library', name) or (find(host, pid, 'hand', name) if to != 'hand' else None)
+    assert iid, f'{who} no tiene {name}'
+    do(pages[who], {'type': 'move', 'iid': iid, 'to': to})
+    return iid
+
+
+def toasts(p):
+    return p.evaluate('window.__toasts || []')
+
+
+def reset_toasts(*ps):
+    for p in ps:
+        p.evaluate('window.__toasts = []')
+
+
+def box(p, sel):
+    return p.locator(sel).first.bounding_box()
+
+
+def phase_k(host):
+    return host.evaluate('() => { const g = window.__mesa.S.room.game; return g.turn.phase; }')
+
+
+def pass_turn(host):
+    """Pasa el turno de quien juega ahora (con las acciones de siempre) y resuelve lo que se pregunte (descartarse)."""
+    st = G(host)
+    n = st['turn']['n']
+    act = pages[active_name(host)]
+    do(act, {'type': 'endTurn'})
+
+    def done():
+        for p in PS:
+            handle_pending(p)
+        return G(host)['turn']['n'] > n
+    until(done, 15, 'el turno no pasa')
+    time.sleep(0.3)
+
+
+def turn_of(host, who):
+    for _ in range(6):
+        if active_name(host) == who:
+            return
+        pass_turn(host)
+    assert active_name(host) == who
+
+
+def to_main1(host, p):
+    """Lleva al jugador activo a su fase principal 1 (con las acciones de siempre)."""
+    for _ in range(4):
+        if phase_k(host) >= 3:
+            break
+        do(p, {'type': 'next'})
+    until(lambda: phase_k(host) == 3, 5, 'fase principal 1')
+    time.sleep(0.4)
+
+
+def visible_on_top(p, sel):
+    """El elemento se ve y nada lo tapa en su centro."""
+    return p.evaluate(
+        """(s) => { const e = document.querySelector(s); if (!e) return false; const r = e.getBoundingClientRect();
+          if (r.width < 1 || r.height < 1) return false; const st = getComputedStyle(e);
+          if (st.visibility === 'hidden' || +st.opacity === 0) return false;
+          const t = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!t && (t === e || e.contains(t)); }""",
+        sel,
+    )
+
+
+def png_bytes(w=63, h=88, rgb=(200, 40, 160)):
+    """Una imagen PNG lisa (para subirla como reverso)."""
+    raw = b''.join(b'\x00' + bytes(rgb) * w for _ in range(h))
+    def chunk(t, d):
+        return struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d) & 0xFFFFFFFF)
+    return b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(raw)) + chunk(b'IEND', b'')
+
+
+def finish_cast(p, done, msg):
+    """Tras «Lanzar»: acepta las preguntas, «Seguir» en el pago, «Lanzar igualmente» sin maná y los efectos."""
+    t0 = time.time()
+    while time.time() - t0 < 10:
+        if done():
+            return
+        if p.locator('#dialog.open').count():
+            dialog(p, True)
+        elif p.locator('#sheet [data-a=payGo]').count():
+            sheet_btn(p, 'Seguir')
+        elif p.locator('#sheet .nomana').count():
+            sheet_btn(p, 'Lanzar igualmente (se avisa a todos)')
+        elif p.locator('#sheet .fxl').count():
+            handle_fx(p)
+        elif p.locator('#sheet.open').count() and p.locator('#sheet').get_by_role('button', name='Lanzar', exact=True).count():
+            sheet_btn(p, 'Lanzar')
+        time.sleep(0.3)
+    until(done, 1, msg)
+
+
+def card_menu(p, name):
+    """Abre el menú de una carta de la mano (clic derecho) y comprueba que es el de esa carta."""
+    p.evaluate("window.__evlog = []; for (const t of ['pointerover','pointerdown','pointerup','contextmenu','click']) document.addEventListener(t, (e) => window.__evlog.push(t + ':' + (e.target.closest?.('[data-i]')?.dataset.i || e.target.className) + ':' + e.clientX + ',' + e.clientY), true)")
+    for _ in range(3):
+        close_sheets(p)
+        time.sleep(0.3)  # la mano se recoloca al salir una carta
+        hand_click(p, name, button='right')
+        try:
+            p.wait_for_selector('#sheet.open .card-detail', timeout=4000)
+            if name in p.inner_text('#sheet .sheet-h'):
+                return
+        except Exception:
+            pass
+    shot(p, 'FALLO-menu')
+    print('DEBUG', p.evaluate('window.__evlog'), hand_loc(p, name).get_attribute('data-i'), flush=True)
+    raise AssertionError(f'no se abre el menú de {name}: {p.inner_text("#sheet .sheet-h") if p.locator("#sheet.open").count() else "-"}')
+
+
+def tap_center(p, loc):
+    b = loc.bounding_box()
+    p.touchscreen.tap(b['x'] + b['width'] / 2, b['y'] + b['height'] / 2)
+
+
+def hidden_iids_of_others(host, pid):
+    g = GF(host)
+    out = []
+    for other in g['players']:
+        if other['id'] != pid:
+            out += g['zones'][other['id']]['hand'] + g['zones'][other['id']]['library']
+    return out
+
+
+# ---------------------------------------------------------------------------------------------------------------
+def setup(browser):
+    step('Preparar: Ana en el PC (anfitriona), Luis y Marta en el móvil girado')
+    ana = page_for(browser, 'Ana', 1920, 1080, False)
+    luis = page_for(browser, 'Luis', 640, 360, True)
+    marta = page_for(browser, 'Marta', 640, 360, True)
+    PS[:] = [ana, luis, marta]
+    for p in PS:
+        import_deck(p, DECK_UI, 'Interfaz')
+    code = create_room(ana, 'Interfaz (60)', rules=False)
+    join(luis, code, 'Interfaz (60)')
+    join(marta, code, 'Interfaz (60)')
+    ana.wait_for_selector('.seats li:nth-child(3)', timeout=30000)
+    ana.wait_for_function("!document.querySelector('[data-a=startGame]')?.disabled", timeout=30000)
+    btn(ana, 'Empezar partida')
+    for p in PS:
+        p.wait_for_selector('.game.arena', timeout=20000)
+    time.sleep(0.6)
+    # La pregunta del mulligan va en una pastilla arriba: centrada en el PC; en el móvil, a la derecha, junto al
+    # botón del panel (y no a todo el ancho)
+    for p in PS:
+        p.wait_for_selector('#app .ask .mull [data-a=keep]')
+    a = box(ana, '#app .ask')
+    assert abs((a['x'] + a['width'] / 2) - 960) < 40 and a['width'] < 1000 and a['y'] < 60, a
+    m = box(luis, '#app .ask')
+    tog = box(luis, '#app .hud-r')
+    assert m['x'] + m['width'] <= tog['x'] + 1 and tog['x'] - (m['x'] + m['width']) < 30 and m['width'] < 600, (m, tog)
+    assert m['y'] < 60, m
+    shot(ana, 'pc-00-mulligan')
+    shot(luis, 'movil-00-mulligan')
+    for p in PS:
+        p.locator('#app .ask .mull [data-a=keep]').click()
+    time.sleep(0.6)
+    for p in PS:
+        p.evaluate('window.__rx.length = 0')
+    return ana, luis, marta, code
+
+
+def check_drawer(p, pc):
+    step(f'Menú ☰ ({p.name}, {"PC" if pc else "móvil"}): empieza oculto, se abre y se cierra con Esc, tocando fuera y con ✕')
+    d = p.locator('#app .drawer')
+    assert 'on' not in d.get_attribute('class') and d.get_attribute('inert') is not None, 'empieza oculto'
+    b = d.bounding_box()
+    assert b['x'] + b['width'] <= 1, f'oculto fuera de la pantalla: {b}'
+    for how in ('esc', 'fuera', 'x'):
+        p.locator('#app .hud [data-a=gDrawer]').click()
+        p.wait_for_selector('#app .drawer.on')
+        # Se desliza en 250 ms (en Chrome sin pantalla, los fotogramas pueden tardar algo más en llegar)
+        until(lambda: d.bounding_box()['x'] >= -1, 3, 'el menú se desliza')
+        b = d.bounding_box()
+        assert 200 <= b['width'] <= 260, b
+        assert p.locator('#app .drawer-scrim.on').count() == 1, 'capa oscura detrás'
+        assert p.locator('#app .hud [data-a=gDrawer]').get_attribute('aria-expanded') == 'true'
+        # La música sigue visible con el menú abierto
+        assert visible_on_top(p, '#music'), 'el circulito de la música no se ve con el menú abierto'
+        if how == 'esc':
+            # Contenido, de arriba abajo: deshacer · historial · pantalla completa (solo PC) · ajustes; tu ficha; rendirse y salir
+            names = p.locator('#app .drawer .drow button').evaluate_all('(bs) => bs.map((b) => b.getAttribute("aria-label"))')
+            assert names[0].startswith('Deshacer') and names[1] == 'Historial' and 'Ajustes' in names, names
+            assert ('Pantalla completa' in names) == pc, names
+            card = p.inner_text('#app .drawer .dcard')
+            assert 'Mano' in card and 'Biblioteca' in card and 'vida' in card and 'T' in card, card
+            assert 'danger' in p.locator('#app .drawer [data-a=concede]').get_attribute('class')
+            assert p.locator('#app .drawer [data-a=gLeave]').count() == 1
+            shot(p, f'{"pc" if pc else "movil"}-01-menu')
+            p.keyboard.press('Escape')
+        elif how == 'fuera':
+            vw = p.viewport_size['width']
+            p.mouse.click(vw - 120, 200) if pc else p.touchscreen.tap(vw - 160, 200)
+        else:
+            p.locator('#app .drawer header [data-a=gDrawer]').click()
+        p.wait_for_selector('#app .drawer:not(.on)', state='attached')
+        assert p.locator('#app .drawer-scrim.on').count() == 0
+    assert visible_on_top(p, '#music'), 'el circulito de la música no se ve con el menú cerrado'
+
+
+def check_music(p, pc):
+    step(f'Música ({p.name}): el circulito despliega y pliega sus opciones; con el panel minimizado sigue visible')
+    assert 'rp-max' not in p.get_attribute('#app .game', 'class'), 'el panel derecho empieza minimizado'
+    mb = box(p, '#music')
+    hb = box(p, '#app .hud [data-a=gDrawer]')
+    assert mb['width'] >= 44 and abs(mb['y'] - hb['y']) < 6 and 0 < mb['x'] - (hb['x'] + hb['width']) < 16, (mb, hb)
+    assert visible_on_top(p, '#music')
+    p.locator('#music .music-tap').click()
+    p.wait_for_selector('#musicPop')
+    pb = box(p, '#musicPop')
+    assert pb['y'] >= mb['y'] + mb['height'] and abs(pb['x'] - mb['x']) < 80, (pb, mb)
+    assert 'open' in p.get_attribute('#music', 'class'), 'el circulito queda resaltado'
+    assert p.locator('#musicPop [data-a=musicManage]').inner_text().strip() == 'Gestionar lista de música'
+    shot(p, f'{"pc" if pc else "movil"}-02-musica')
+    p.locator('#music .music-tap').click()
+    p.wait_for_selector('#musicPop', state='detached')
+
+
+def check_main_button(host, p):
+    """El botón principal: el icono de la SIGUIENTE fase con «›», su nombre en aria-label, y es el más grande."""
+    step(f'Acción principal ({p.name}): el icono de la siguiente fase y su nombre')
+    names = {3: 'Ir a combate', 4: 'Ir a declarar atacantes', 9: 'Ir a fase final'}
+    main = p.locator('#app .g-bar [data-a=nextPhase]')
+    assert main.count() == 1 and 'primary' in main.get_attribute('class')
+    ph = phase_k(host)
+    if ph in names:
+        assert main.get_attribute('aria-label') == names[ph], main.get_attribute('aria-label')
+    assert main.locator('.ch').count() == 1 and main.locator('.ch').inner_text() == '›', main.inner_html()
+    mb = main.bounding_box()
+    for b in p.locator('#app .g-act button').all():
+        bb = b.bounding_box()
+        if bb and b.is_visible():
+            assert bb['width'] * bb['height'] <= mb['width'] * mb['height'] + 1, (b.get_attribute('aria-label'), bb, mb)
+    svg = main.locator('svg').first.inner_html()
+    label = main.get_attribute('aria-label')
+    main.click()
+    until(lambda: phase_k(host) == ph + 1, 5, 'avanza la fase')
+    time.sleep(0.3)
+    # Ahora la fase actual (arriba) tiene el icono que enseñaba el botón
+    assert p.locator('#app .hud-phase .pi svg').first.inner_html() == svg, (label, p.locator('#app .hud-phase').inner_html()[:300])
+    return label
+
+
+def run_ui(browser):
+    ana, luis, marta, code = setup(browser)
+    host = ana
+    check_drawer(ana, True)
+    check_drawer(luis, False)
+    check_music(ana, True)
+    check_music(luis, False)
+
+    # ---------- turno de Ana: el panel derecho minimizado, la acción principal, el maná y la ayuda ----------
+    turn_of(host, 'Ana')
+    aid, lid, mid = pid_of(host, 'Ana'), pid_of(host, 'Luis'), pid_of(host, 'Marta')
+    to_main1(host, ana)
+    for name, to in (('Mountain', 'battlefield'), ('Lightning Bolt', 'hand'), ('Serra Angel', 'hand'), ('Treasure Cruise', 'hand'), ('Grizzly Bears', 'battlefield')):
+        put(host, 'Ana', name, to)
+    for name, to in (('Forest', 'battlefield'), ('Fog', 'hand'), ('Serra Angel', 'hand'), ('Forest', 'hand'), ('Llanowar Elves', 'battlefield')):
+        put(host, 'Luis', name, to)
+    put(host, 'Marta', 'Grizzly Bears', 'battlefield')
+    time.sleep(0.6)
+
+    step('Panel derecho minimizado: solo Robar carta y la acción principal; ampliado: Aprendiz, maná, efecto global y Pasar turno')
+    for p in (ana, luis):
+        assert 'rp-max' not in p.get_attribute('#app .game', 'class')
+        assert p.locator('#app .rp-ex').get_attribute('inert') is not None
+        for lbl in ('Modo Aprendiz', 'Maná disponible'):
+            assert not p.get_by_role('button', name=lbl, exact=True).is_visible() or not visible_on_top(p, f'#app .rp-ex [aria-label="{lbl}"]'), lbl
+        assert visible_on_top(p, '#app .g-bar [data-a=gDraw]'), 'Robar carta se ve'
+        assert p.locator('#app .g-bar [data-a=gDraw]').get_attribute('aria-label') == 'Robar carta'
+    assert visible_on_top(ana, '#app .g-bar [data-a=nextPhase]')
+    # Robar funciona con el panel minimizado (en la fase principal pregunta, porque no es el paso de robar)
+    n = G(host)['players'][0]['hand'] if G(host)['players'][0]['name'] == 'Ana' else player(host, 'Ana')['hand']
+    ana.locator('#app .g-bar [data-a=gDraw]').click()
+    time.sleep(0.4)
+    if ana.locator('#dialog.open').count():
+        dialog(ana, True)
+    until(lambda: player(host, 'Ana')['hand'] == n + 1, 5, 'Robar carta con el panel minimizado')
+    # Ampliar y minimizar sin repintar (250 ms), y se recuerda
+    ana.locator('#app .hud-r .rp-tog').click()
+    ana.wait_for_selector('#app .game.rp-max')
+    time.sleep(0.35)
+    for lbl in ('Modo Aprendiz', 'Maná disponible', 'Efecto global'):
+        assert visible_on_top(ana, f'#app .rp-ex [aria-label="{lbl}"]'), lbl
+    assert visible_on_top(ana, '#app .rp-ex [data-a=endTurn]') and ana.inner_text('#app .rp-ex [data-a=endTurn]').strip() == 'Pasar turno'
+    assert ana.locator('#app .rp-mana .bd').inner_text().strip() == '1', ana.inner_html('#app .rp-mana')
+    assert ana.evaluate("JSON.parse(localStorage.getItem('mtgprox.settings')).rpMax") is True
+    shot(ana, 'pc-03-panel-ampliado')
+    ana.locator('#app .hud-r .rp-tog').click()
+    ana.wait_for_selector('#app .game:not(.rp-max)')
+    time.sleep(0.35)
+
+    step('Tooltip en el PC y nombre con pulsación larga en el móvil (sin activar el botón)')
+    ana.locator('#app .g-bar [data-a=gDraw]').hover()
+    time.sleep(0.3)
+    tip = ana.evaluate("getComputedStyle(document.querySelector('#app .g-bar [data-a=gDraw]'), '::after').content")
+    assert 'Robar carta' in tip, tip
+    ana.mouse.move(900, 500)
+    before = player(host, 'Luis')['hand']
+    luis.evaluate("window.__evlog = []; for (const t of ['pointerdown','pointerup','click','contextmenu','touchstart','touchend']) document.addEventListener(t, (e) => window.__evlog.push(t + ':' + Math.round(performance.now())), true)")
+    luis.evaluate("window.__tips = []; new MutationObserver((ms) => ms.forEach((m) => m.target.classList?.contains('tipon') && window.__tips.push(m.target.getAttribute('aria-label')))).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class'] })")
+    db = box(luis, '#app .g-bar [data-a=gDraw]')
+    touch_hold(luis, db['x'] + db['width'] / 2, db['y'] + db['height'] / 2, 900)
+    assert 'Robar carta' in luis.evaluate('window.__tips'), 'sale el nombre'
+    time.sleep(0.5)
+    assert player(host, 'Luis')['hand'] == before and not luis.locator('#dialog.open').count(), ('mantener pulsado no lo activa', before, player(host, 'Luis')['hand'], luis.locator('#dialog.open').count(), luis.evaluate('window.__evlog'))
+
+    step('Ayuda de la fase: junto al botón del panel; enseña la fase y su texto y se actualiza al cambiar')
+    for p in (ana, luis):
+        hb, tb = box(p, '#app .hud-r .ph-help'), box(p, '#app .hud-r .rp-tog')
+        mb, sb = box(p, '#app .hud [data-a=gDrawer]'), box(p, '#music')
+        assert hb['x'] + hb['width'] <= tb['x'] and abs(hb['y'] - tb['y']) < 2 and abs(hb['width'] - tb['width']) < 2, (hb, tb)
+        gap_r, gap_l = tb['x'] - (hb['x'] + hb['width']), sb['x'] - (mb['x'] + mb['width'])
+        assert abs(gap_r - gap_l) <= 3, (gap_r, gap_l)
+        assert p.locator('#app .hud-r .ph-help').get_attribute('aria-label') == 'Ayuda de la fase'
+    ana.locator('#app .hud-r .ph-help').click()
+    ana.wait_for_selector('#phaseHelp')
+    txt = ana.inner_text('#phaseHelp')
+    assert 'Fase principal 1' in txt and 'Tu turno' in txt and 'solo una por turno' in txt and 'Ir a combate' in txt, txt
+    assert ana.locator('#phaseHelp header svg').count() >= 1, 'con el icono de la fase'
+    hb = box(ana, '#phaseHelp')
+    assert hb['y'] >= box(ana, '#app .hud-r .ph-help')['y'] + 44, hb
+    luis.locator('#app .hud-r .ph-help').click()
+    luis.wait_for_selector('#phaseHelp')
+    ltxt = luis.inner_text('#phaseHelp')
+    assert 'Turno de Ana' in ltxt and 'instantáneos' in ltxt, ltxt
+    shot(ana, 'pc-04-ayuda')
+    shot(luis, 'movil-04-ayuda')
+    # La acción principal (que no cierra la ayuda) cambia la fase: el texto se actualiza solo, en los dos
+    label = check_main_button(host, ana)
+    assert label == 'Ir a combate', label
+    until(lambda: 'Inicio del combate' in ana.inner_text('#phaseHelp'), 4, 'la ayuda se actualiza (Ana)')
+    until(lambda: 'Inicio del combate' in luis.inner_text('#phaseHelp'), 4, 'la ayuda se actualiza (Luis)')
+    ana.keyboard.press('Escape')
+    ana.wait_for_selector('#phaseHelp', state='detached')
+    luis.evaluate('window.__evlog = []')
+    hb, rb = box(luis, '#app .hud'), box(luis, '#app .hud-r')
+    luis.touchscreen.tap((hb['x'] + hb['width'] + rb['x']) / 2, 28)  # fuera: entre la fase y la ayuda (nada encima)
+    try:
+        luis.wait_for_selector('#phaseHelp', state='detached', timeout=4000)
+    except Exception:
+        shot(luis, 'FALLO-ayuda')
+        print('EVLOG', luis.evaluate('window.__evlog'), luis.evaluate('(() => { const e = document.elementFromPoint(300, 200); return e && (e.id + " " + e.className); })()'))
+        raise
+    ana.locator('#app .hud-r .ph-help').click()
+    ana.locator('#app .hud-r .ph-help').click()
+    ana.wait_for_selector('#phaseHelp', state='detached')
+    return ana, luis, marta, code
+
+
+def run_hand(ana, luis, marta):
+    host = ana
+    step('PC: pasar el ratón por una carta pagable la eleva e ilumina sus fuentes; con una no pagable no pasa nada')
+    # Ana tiene una Montaña sin girar: puede pagar el Rayo, no el Ángel
+    until(lambda: ana.locator('#app .board .cd:has(img[alt="Mountain"]):not(.tapped)').count() >= 1 or ana.locator('#app .board .slot:not(.tapped) img[alt="Mountain"]').count() >= 1, 5, 'la Montaña sin girar')
+    x, y = hand_point(ana, 'Lightning Bolt')
+    ana.mouse.move(x, y)
+    until(lambda: ana.locator('#app .hand .hcard.lift').count() == 1, 3, 'el Rayo se eleva')
+    assert ana.locator('#app .hand .hcard.lift img').get_attribute('alt') == 'Lightning Bolt'
+    assert ana.locator('#app .board .cd.pay-hi img[alt="Mountain"]').count() == 1, 'se ilumina la Montaña'
+    shot(ana, 'pc-05-raton-pagable')
+    # (antes fuera de la mano: la carta elevada tapa el borde de la de al lado)
+    ana.mouse.move(900, 400)
+    until(lambda: ana.locator('#app .hand .hcard.lift').count() == 0, 3, 'al salir, el Rayo baja')
+    x, y = hand_point(ana, 'Serra Angel')
+    ana.mouse.move(x, y)
+    until(lambda: ana.locator('#app .hand .hcard:hover img[alt="Serra Angel"]').count() == 1, 3, 'el ratón sobre el Ángel')
+    time.sleep(0.4)
+    assert ana.locator('#app .hand .hcard.lift').count() == 0, 'el Ángel no se eleva'
+    assert ana.locator('#app .board .cd.pay-hi').count() == 0
+    assert 'np' in hand_loc(ana, 'Serra Angel').get_attribute('class'), 'se ve un poco apagada'
+    ana.mouse.move(900, 400)
+
+    step('PC: clic = carta en grande (a la izquierda, sobre la mesa); otro clic la oculta; doble clic la lanza')
+    hand_click(ana, 'Lightning Bolt')
+    ana.wait_for_selector('.zoomv.pcv img.zv-card[alt="Lightning Bolt"]', timeout=3000)
+    zb = box(ana, '.zoomv.pcv')
+    assert zb['x'] < 400 and zb['y'] < 120, zb
+    sh = ana.evaluate("getComputedStyle(document.querySelector('.zoomv .zv-shadow')).boxShadow + getComputedStyle(document.querySelector('.zoomv .zv-shadow')).filter")
+    assert sh and sh != 'nonenone', sh
+    assert ana.locator('.zoomv [data-a=zoomCast]').inner_text() == 'Lanzar', 'en tu mano y pagable: «Lanzar»'
+    shot(ana, 'pc-06-carta-ampliada')
+    hand_click(ana, 'Lightning Bolt')
+    ana.wait_for_selector('.zoomv', state='detached', timeout=3000)
+    reset_toasts(ana, luis, marta)
+    hand_click(ana, 'Lightning Bolt', click_count=2)
+    ana.wait_for_selector('#sheet.open', timeout=5000)
+    assert 'Lanzar Lightning Bolt' in ana.inner_text('#sheet .sheet-h'), ana.inner_text('#sheet .sheet-h')
+    chip(ana, 'Luis').click()
+    sheet_btn(ana, 'Lanzar')
+    finish_cast(ana, lambda: G(host)['stack'] == 1, 'el Rayo en la pila')
+
+    step('Avisos con 3 jugadores: un conjuro con la pila llena avisa a los otros 2 y queda en el historial')
+    card_menu(ana, 'Treasure Cruise')
+    sheet_btn(ana, 'Lanzar')
+    finish_cast(ana, lambda: G(host)['stack'] == 2, 'el conjuro se lanza (no se bloquea)')
+    for p in (luis, marta):
+        until(lambda: any('⚠ Ana ha lanzado Treasure Cruise' in t and 'pila no vacía' in t for t in toasts(p)), 5, f'aviso en {p.name}')
+    until(lambda: any('Se ha avisado al resto de jugadores' in t for t in toasts(ana)), 4, 'Ana ve «Se ha avisado…»')
+    assert not any('⚠' in t for t in toasts(ana)), 'quien lo hace no recibe el aviso'
+    log = host.evaluate("window.__mesa.S.room.game.log.filter((e) => e.k === 'warn' && e.ow).map((e) => e.m)")
+    assert any('Treasure Cruise' in m and 'pila' in m for m in log), log
+    shot(luis, 'movil-07-aviso')
+    # En el historial se ve marcado como aviso
+    open_drawer(luis)
+    luis.locator('#app .drawer [data-a=logSheet]').click()
+    luis.wait_for_selector('#sheet.open .log')
+    assert luis.locator('#sheet .log .warn, #sheet .log [class*=warn]').filter(has_text='Treasure Cruise').count() >= 1, luis.inner_html('#sheet .log')[-800:]
+    close_sheets(luis)
+    # El menú sigue abierto debajo del historial (se vuelve a él al cerrarlo): se cierra
+    assert luis.locator('#app .drawer.on').count() == 1
+    luis.locator('#app .drawer header [data-a=gDrawer]').click()
+    luis.wait_for_selector('#app .drawer:not(.on)', state='attached')
+    assert not luis.locator('#dialog.open').count(), luis.inner_text('#dialog')
+
+    step('Móvil: el primer toque eleva la carta pagable e ilumina sus fuentes; el segundo la lanza (un instantáneo no avisa)')
+    # Luis tiene prioridad tras pasar Ana: Niebla ({G}) con su Bosque
+    reset_toasts(ana, luis, marta)
+    do(ana, {'type': 'pass'})
+    until(lambda: G(host)['turn']['prio'] == pid_of(host, 'Luis'), 5, 'Luis tiene la prioridad')
+    time.sleep(0.4)
+    x, y = hand_point(luis, 'Fog')
+    luis.touchscreen.tap(x, y)
+    try:
+        until(lambda: luis.locator('#app .hand .hslot.sel .hcard.lift').count() == 1, 3, 'primer toque: se eleva')
+    except AssertionError:
+        shot(luis, 'FALLO-primer-toque')
+        print('DEBUG', x, y, luis.evaluate(f"(() => {{ const e = document.elementFromPoint({x}, {y}); return [e?.outerHTML?.slice(0, 200), window.__mesa.S.handSel, document.getElementById('handHint')?.textContent]; }})()"), flush=True)
+        raise
+    assert luis.locator('#app .hand .hslot.sel .hcard.lift img').get_attribute('alt') == 'Fog'
+    assert luis.locator('#app .board .cd.pay-hi img[alt="Forest"]').count() == 1, 'se ilumina el Bosque'
+    assert 'Toca otra vez o arrastra para lanzar' in luis.inner_text('#handHint')
+    sc = luis.evaluate("(() => { const e = document.querySelector('#app .hand .hcard.lift'); const t = getComputedStyle(e).transform; const s = getComputedStyle(e).scale; return [t, s, getComputedStyle(e.closest('.hslot')).zIndex]; })()")
+    shot(luis, 'movil-08-primer-toque')
+    assert not luis.locator('#sheet.open').count(), 'el primer toque no lanza'
+    tap_center(luis, luis.locator('#app .hand .hcard.lift'))
+    finish_cast(luis, lambda: G(host)['stack'] == 3, 'segundo toque: la Niebla se lanza')
+    time.sleep(0.8)
+    for p in (ana, marta):
+        assert not any('⚠' in t and 'Fog' in t for t in toasts(p)), (p.name, toasts(p))
+    print('    escala al elevar:', sc, flush=True)
+
+    step('Móvil: con una carta que no se puede pagar no se eleva nada; mantenerla pulsada la enseña en grande')
+    close_sheets(luis)
+    x, y = hand_point(luis, 'Serra Angel')
+    luis.touchscreen.tap(x, y)
+    time.sleep(0.4)
+    assert luis.locator('#app .hand .hcard.lift').count() == 0 and luis.locator('#app .board .cd.pay-hi').count() == 0
+    assert 'Puede que no tengas maná suficiente' in luis.inner_text('#handHint')
+    luis.evaluate("window.__evlog = []; for (const t of ['pointerdown','pointerup','click','contextmenu','pointercancel']) document.addEventListener(t, (e) => window.__evlog.push(t + ':' + Math.round(performance.now()) + ':' + (e.target.closest?.('[data-i]')?.dataset.i || e.target.className)), true)")
+    touch_hold(luis, x, y, 700)
+    try:
+        luis.wait_for_selector('.zoomv:not(.pcv) img.zv-card[alt="Serra Angel"]', timeout=3000)
+    except Exception:
+        shot(luis, 'FALLO-pulsacion')
+        print('DEBUG', luis.evaluate('window.__evlog'), luis.evaluate("document.querySelector('.zoomv')?.outerHTML?.slice(0, 300)"), luis.evaluate(f"document.elementFromPoint({x}, {y})?.closest('[data-i]')?.outerHTML?.slice(0, 200)"))
+        raise
+    zb = box(luis, '.zoomv .zv-card')
+    assert abs((zb['x'] + zb['width'] / 2) - 320) < 60, f'centrada: {zb}'
+    shot(luis, 'movil-09-carta-ampliada')
+    luis.locator('.zoomv [data-a=zoomClose]').click()
+    luis.wait_for_selector('.zoomv', state='detached')
+    touch_hold(luis, x, y, 650)
+    luis.wait_for_selector('.zoomv')
+    luis.touchscreen.tap(20, 180)
+    luis.wait_for_selector('.zoomv', state='detached')
+
+    step('Ninguna carta de la mano queda en los 20 px de abajo (640 × 360)')
+    for p in (luis, marta):
+        bottoms = p.evaluate("[...document.querySelectorAll('#app .hand .hcard')].map((e) => e.getBoundingClientRect().bottom)")
+        assert bottoms and max(bottoms) <= 340, (p.name, bottoms)
+
+    # Se resuelve la pila (todos pasan)
+    settle(host, [ana, luis, marta])
+
+    step('Avisos: una tierra en el turno de otro y robar fuera del paso de robar (sin nombrar las cartas)')
+    reset_toasts(ana, luis, marta)
+    close_sheets(luis)
+    before_bf = len([c for c in cards(host, 'Forest', 'battlefield') if c['owner'] == pid_of(host, 'Luis')])
+    x, y = hand_point(luis, 'Forest')
+    luis.touchscreen.tap(x, y)
+    # Las tierras no llevan maná: se eligen (y se elevan) sin iluminar nada, y el segundo toque la juega
+    until(lambda: luis.locator('#app .hand .hslot.sel .hcard.ok img[alt="Forest"]').count() == 1, 3, 'la tierra se eleva')
+    tap_center(luis, luis.locator('#app .hand .hslot.sel .hcard'))
+    finish_cast(luis, lambda: len([c for c in cards(host, 'Forest', 'battlefield') if c['owner'] == pid_of(host, 'Luis')]) == before_bf + 1, 'la tierra se juega')
+    until(lambda: len([c for c in cards(host, 'Forest', 'battlefield') if c['owner'] == pid_of(host, 'Luis')]) == before_bf + 1, 5, 'la tierra se juega (no se bloquea)')
+    for p in (ana, marta):
+        until(lambda: any('⚠ Luis' in t and 'Forest' in t for t in toasts(p)), 5, f'aviso de la tierra en {p.name}')
+    until(lambda: any('Se ha avisado al resto de jugadores' in t for t in toasts(luis)), 4, 'Luis ve «Se ha avisado…»')
+    reset_toasts(ana, luis, marta)
+    names = set(host.evaluate("Object.values(window.__mesa.S.room.game.cards).map((c) => window.__mesa.S.room.getDef(c.def)?.name).filter(Boolean)"))
+    n = player(host, 'Marta')['hand']
+    marta.locator('#app .g-bar [data-a=gDraw]').click()
+    time.sleep(0.4)
+    if marta.locator('#dialog.open').count():
+        dialog(marta, True)
+    until(lambda: player(host, 'Marta')['hand'] == n + 1, 5, 'Marta roba (no se bloquea)')
+    for p in (ana, luis):
+        until(lambda: any('⚠ Marta ha robado 1 carta fuera de la fase de robo' in t for t in toasts(p)), 5, f'aviso de robo en {p.name}')
+        for t in [t for t in toasts(p) if 'robado' in t]:
+            assert not any(nm in t for nm in names), f'el aviso de robo nombra una carta: {t}'
+    log = host.evaluate("window.__mesa.S.room.game.log.filter((e) => e.k === 'warn').slice(-3).map((e) => e.m + ' ' + (e.ow || ''))")
+    assert not any(nm in m for m in log if 'roba' in m for nm in names), log
+    return
+
+
+def run_global(ana, luis, marta):
+    host = ana
+    step('Efecto global: «Destruir todas las criaturas» como una sola acción; todos lo ven; un solo «Deshacer» lo revierte')
+    for p in PS:
+        p.evaluate('window.__rx.length = 0')
+    reset_toasts(ana, luis, marta)
+    before = [c for c in cards(host, z='battlefield') if 'Creature' in c['type']]
+    assert len(before) >= 3, before
+    open_drawer(ana)
+    ana.locator('#app .drawer [data-a=gGlobal]').click()
+    ana.wait_for_selector('#sheet.open .gfx-quick')
+    ana.locator('#sheet .gfx-quick button', has_text='Destruir todas las criaturas').click()
+    ana.wait_for_selector('#sheet .gfx-list')
+    assert ana.locator('#sheet .gfx-list li').count() == len(before)
+    assert ana.locator('#sheet .gfx-list img').count() >= 1, 'con miniaturas'
+    assert 'Afecta a permanentes de otros jugadores' in ana.inner_text('#sheet')
+    shot(ana, 'pc-10-efecto-global')
+    ana.locator('#sheet [data-a=gfxGo]').click()
+    until(lambda: not [c for c in cards(host, z='battlefield') if 'Creature' in c['type']], 6, 'las criaturas van al cementerio')
+    for p in (luis, marta):
+        until(lambda: any('destruir todas las criaturas' in t for t in toasts(p)), 5, f'notificación en {p.name}')
+        until(lambda: p.locator('#app .board .cd:has(img[alt="Grizzly Bears"]), #app .board .cd:has(img[alt="Llanowar Elves"])').count() == 0, 5, f'{p.name} ve el resultado')
+    assert any(f'Ana: destruir todas las criaturas ({len(before)})' in m for m in G(host)['log']), G(host)['log'][-5:]
+    # Ningún mensaje lleva cartas de manos o bibliotecas ajenas
+    for p in (luis, marta):
+        pid = pid_of(host, p.name)
+        rx = '\n'.join(p.evaluate(RX_JS))
+        assert len(rx) > 200, f'el espía no ha recogido nada en {p.name}'
+        leaked = [i for i in hidden_iids_of_others(host, pid) if f'"{i}"' in rx]
+        assert not leaked, f'{p.name} ha recibido cartas ocultas: {leaked[:5]}'
+    # Un solo «Deshacer» lo revierte todo
+    open_drawer(ana)
+    ana.locator('#app .drawer [data-a=gUndo]').click()
+    ana.wait_for_selector('#dialog.open')
+    dialog(ana, True)
+    until(lambda: len([c for c in cards(host, z='battlefield') if 'Creature' in c['type']]) == len(before), 6, 'un solo «Deshacer» devuelve todas')
+    close_drawer(ana)
+
+
+def run_backs(ana, luis, marta):
+    host = ana
+    step('Reversos: Luis sube una imagen; los demás la ven en todas sus cartas boca abajo; con «No», su color')
+    for p in PS:
+        p.evaluate('window.__rx.length = 0')
+    lid = pid_of(host, 'Luis')
+    open_settings(luis, 'mesa')
+    luis.locator('#sheet input[data-ch=backFile]').set_input_files({'name': 'reverso.png', 'mimeType': 'image/png', 'buffer': png_bytes()})
+    luis.wait_for_selector('#backCrop canvas')
+    luis.locator('#backCrop [data-x="1"]').click()
+    until(lambda: any('Reverso guardado' in t for t in toasts(luis)), 6, 'reverso guardado')
+    close_sheets(luis)
+    color = host.evaluate(f"window.__mesa.S.room.game.players.find((p) => p.id === '{lid}').color")
+    # Ana (PC, con las manos de los rivales boca abajo) y Marta (tocando la ficha de Luis: su lado de la mesa, con su
+    # biblioteca boca abajo)
+    marta.locator(f'#app .otok[data-id="{lid}"] .nm').click()
+    marta.wait_for_selector('#app .game.focus', timeout=4000)
+    for p in (ana, marta):
+        def all_use():
+            r = p.evaluate(f"""(() => {{ const bs = [...document.querySelectorAll('#app .back')].filter((b) => b.classList.contains('bk-p-{lid}') || [...b.classList].some((c) => /^p\\d+$/.test(c) && c === 'p' + (window.__mesa.S.room.view.players.find((x) => x.id === '{lid}')?.color ?? -1)));
+              return {{ n: bs.length, img: bs.filter((b) => b.classList.contains('bk-img') && b.classList.contains('bk-p-{lid}')).length, css: (document.getElementById('backsCss')?.textContent || '').includes('bk-p-{lid}') }}; }})()""")
+            return r['n'] >= 1 and r['img'] == r['n'] and r['css'] and r
+        until(all_use, 8, f'{p.name} ve el reverso de Luis en todas sus cartas boca abajo')
+    shot(ana, 'pc-11-reverso')
+    # El mensaje del reverso es uno por jugador (no por carta) y no lleva datos de ninguna carta
+    for p in (ana, marta):
+        msgs = [m for m in (json.loads(x) for x in p.evaluate(RX_JS) if x.startswith('{')) if m.get('t') in ('back', 'backs')]
+        assert msgs, f'{p.name} no ha recibido el reverso'
+        for m in msgs:
+            b = m.get('back') or next(iter((m.get('backs') or {}).values()), None)
+            assert b and set(b.keys()) == {'k', 'data'} and b['data'].startswith('data:image/'), {k: (v if k != 'data' else '…') for k, v in (b or {}).items()}
+            raw = json.dumps(m)
+            assert '"iid"' not in raw and '"def"' not in raw and not any(f'"{c}"' in raw for c in GF(host)['cards']), 'el reverso lleva datos de una carta'
+        assert len(msgs) <= 2, f'un mensaje por jugador, no por carta: {len(msgs)}'
+    # Marta no quiere ver reversos personalizados: ve el de Luis con su color
+    open_settings(marta, 'mesa')
+    sw = marta.locator('#sheet input[data-k=seeBacks]')
+    assert sw.is_checked()
+    sw.click()
+    close_sheets(marta)
+    until(lambda: marta.locator(f'#app .back.bk-p-{lid}').count() == 0 and marta.locator('#app .back').count() >= 1, 5, 'con «No», el color de Luis')
+
+
+def run_esc(ana):
+    step('Esc cierra por orden: la carta ampliada, los ajustes, la ayuda, la música y el menú')
+    js = lambda s: ana.evaluate(f"document.querySelector('{s}').click()")  # noqa: E731
+    js('#app .drawer [data-a=gSettings]')
+    ana.wait_for_selector('#sheet.open .set-tabs')
+    js('#app .hud [data-a=gDrawer]')
+    js('#music .music-tap')
+    js('#app .hud-r .ph-help')
+    # (Ana ya ha usado el ratón: la carta ampliada sale como en el PC)
+    js('#app .hud [data-a=gDrawer]') if not ana.locator('#app .drawer.on').count() else None
+    js('#music .music-tap') if not ana.locator('#musicPop').count() else None
+    js('#app .hud-r .ph-help') if not ana.locator('#phaseHelp').count() else None
+    js('#app .board .cd[data-a=cardZoom]')
+    ana.wait_for_selector('.zoomv')
+    for what, sel in (('carta ampliada', '.zoomv'), ('ajustes', '#sheet.open'), ('ayuda', '#phaseHelp'), ('música', '#musicPop'), ('menú', '#app .drawer.on')):
+        assert ana.locator(sel).count() == 1, f'{what} debería estar abierto'
+        ana.keyboard.press('Escape')
+        ana.wait_for_selector(sel, state='detached', timeout=3000)
+        print(f'    Esc cierra: {what}', flush=True)
+
+
+def run_leave(ana, luis, marta, code):
+    host = ana
+    step('Rendirse y salir: piden confirmación y hacen lo esperado')
+    # Marta: cancelar no hace nada; aceptar, se rinde y los demás siguen jugando
+    open_drawer(marta)
+    marta.locator('#app .drawer [data-a=concede]').click()
+    assert 'Pierdes la partida. Los demás jugadores seguirán jugando.' in dialog_text(marta)
+    dialog(marta, False)
+    assert not player(host, 'Marta')['out']
+    open_drawer(marta)
+    marta.locator('#app .drawer [data-a=concede]').click()
+    dialog_text(marta)
+    dialog(marta, True)
+    until(lambda: player(host, 'Marta')['out'], 5, 'Marta se rinde')
+    assert not G(host)['over'], 'la partida sigue para los demás'
+    # Luis: salir de la sala y volver a entrar con el mismo código
+    open_drawer(luis)
+    luis.locator('#app .drawer [data-a=gLeave]').click()
+    assert 'Saldrás de la sala. Podrás volver a entrar con el mismo código mientras la partida siga.' in dialog_text(luis)
+    dialog(luis, False)
+    assert luis.locator('#app .game').count() == 1
+    open_drawer(luis)
+    luis.locator('#app .drawer [data-a=gLeave]').click()
+    dialog_text(luis)
+    dialog(luis, True)
+    luis.wait_for_selector('.home', timeout=10000)
+    btn(luis, 'Unirse', exact=False)
+    luis.fill('input[name=code]', code)
+    luis.select_option('select[name=deck]', index=0)
+    btn(luis, 'Unirse', exact=False)
+    luis.wait_for_selector('.game.arena', timeout=20000)
+    until(lambda: luis.evaluate('window.__mesa.S.room.view?.zones') is not None, 10, 'Luis vuelve a la partida')
+    assert player(host, 'Luis')['hand'] >= 1
+
+
+def run_shots(ana, luis):
+    step('Capturas en 640 × 360 y 1920 × 1080: sin solapes entre las esquinas, la fase, la música y la mano')
+    sels = ['#app .hud > :not(.music-slot)', '#app .hud-r > *', '#music', '#app .g-act .g-bar > *', '#app .hand .hcard', '#app .ask']
+    for p, tag in ((luis, '640x360'), (ana, '1920x1080')):
+        close_sheets(p)
+        p.mouse.move(5, 5) if not p.mobile else None
+        time.sleep(0.4)
+        no_overlap(p, sels, tag)
+        assert p.evaluate('document.documentElement.scrollWidth') <= p.viewport_size['width'], tag
+        p.screenshot(path=f'{SHOTS}/captura-{tag}.png')
+        p.locator('#app .hud-r .rp-tog').click()
+        p.wait_for_selector('#app .game.rp-max')
+        time.sleep(0.35)
+        no_overlap(p, sels + ['#app .rp-ex > *'], tag + ' panel ampliado')
+        p.screenshot(path=f'{SHOTS}/captura-{tag}-panel.png')
+        p.locator('#app .hud-r .rp-tog').click()
+        time.sleep(0.35)
+    # Y en PC desde 1280 × 720
+    ana.set_viewport_size({'width': 1280, 'height': 720})
+    time.sleep(0.6)
+    no_overlap(ana, sels, '1280x720')
+    assert ana.evaluate('document.documentElement.scrollWidth') <= 1280
+    ana.screenshot(path=f'{SHOTS}/captura-1280x720.png')
+    ana.set_viewport_size({'width': 1920, 'height': 1080})
+
+
+def run(browser):
+    """Lo lanza run.py (o este archivo solo). Devuelve los errores de consola."""
+    ana, luis, marta, code = run_ui(browser)
+    run_hand(ana, luis, marta)
+    run_global(ana, luis, marta)
+    run_backs(ana, luis, marta)
+    run_esc(ana)
+    run_shots(ana, luis)
+    run_leave(ana, luis, marta, code)
+    for p in PS:
+        p.context.close()
+    return [e for e in errors if 'net::ERR_FAILED' not in e]
+
+
+if __name__ == '__main__':
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--disable-features=WebRtcHideLocalIpsWithMdns', '--no-sandbox'])
+        bad = run(browser)
+        browser.close()
+    if bad:
+        print('\n'.join(bad))
+        sys.exit(1)
+    print('OK')
