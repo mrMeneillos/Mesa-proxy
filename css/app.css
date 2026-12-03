@@ -421,7 +421,7 @@ body[data-screen='game'] { overflow: hidden; overscroll-behavior: none; }
 .zone small { color: var(--muted); font-size: 13px; }
 .hand { flex: none; display: flex; gap: 6px; overflow-x: auto; padding: 8px 8px 6px; background: rgba(2, 7, 18, 0.6); scroll-snap-type: x proximity; min-height: calc(var(--hw) * 1.396 + 14px); }
 .hcard { flex: none; width: var(--hw); height: calc(var(--hw) * 1.396); padding: 0; border: 0; background: none; cursor: pointer; scroll-snap-align: start; position: relative; transition: transform 0.12s; }
-.hcard:active { transform: translateY(-6px); }
+.hcard.ok:active { transform: translateY(-6px); }
 .hcard > img, .hcard > .txtcard, .hcard > .back { width: 100%; height: 100%; border-radius: 6%; object-fit: cover; box-shadow: 0 4px 10px rgba(0, 0, 0, 0.55); }
 .hand-empty { color: var(--muted); margin: auto; font-size: 14px; }
 .g-bar { flex: none; display: flex; gap: 6px; align-items: center; padding: 6px 8px calc(6px + var(--safe-b)); background: rgba(5, 12, 31, 0.95); border-top: 1px solid var(--line); }
@@ -464,7 +464,7 @@ body[data-screen='game'] { overflow: hidden; overscroll-behavior: none; }
 .manabar span { display: flex; align-items: center; gap: 3px; flex-wrap: wrap; }
 .manabar b { font-size: 12px; margin-right: 4px; }
 .manabar small { color: var(--muted); white-space: nowrap; }
-.hcard.cant img, .hcard.cant .txtcard, .gcard.cant img { filter: grayscale(0.7) brightness(0.55); }
+.hcard.cant img, .hcard.cant .txtcard, .gcard.cant img { filter: grayscale(0.55) brightness(0.62); }
 .hcard.cant { opacity: 0.85; }
 .poolrows { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .poolrows li { display: grid; grid-template-columns: 28px 1fr 52px 52px; align-items: center; gap: 8px; font-size: 18px; }
@@ -596,7 +596,6 @@ body[data-screen='game'] .board .cd { box-shadow: 0 2px 10px rgba(0, 0, 0, 0.55)
 
 /* con ratón: la mano se levanta al pasar por encima */
 @media (hover: hover) and (pointer: fine) {
-  .hcard:hover { transform: translateY(-6px); }
   .cd:hover > img { filter: brightness(1.08); }
 }
 
@@ -846,7 +845,7 @@ input[type='range'] { width: 100%; min-height: 44px; accent-color: var(--brass);
   45% { transform: translateX(calc((var(--ch) - var(--cw)) / 4)) perspective(700px) rotateX(12deg) rotate(45deg) scale(1.1); filter: drop-shadow(0 12px 10px rgba(0, 0, 0, 0.6)); }
   to { transform: rotate(0deg); }
 }
-.slot.tapped .cd.anim-tap { animation: tap-turn 0.55s cubic-bezier(0.3, 0.7, 0.3, 1); z-index: 4; }
+.slot.tapped .cd.anim-tap { animation: tap-turn 0.55s cubic-bezier(0.3, 0.7, 0.3, 1) backwards; z-index: 4; }
 .slot:not(.tapped) .cd.anim-untap { animation: untap-turn 0.55s cubic-bezier(0.3, 0.7, 0.3, 1); z-index: 4; }
 /* Daño a una criatura que sobrevive */
 @keyframes hit-shake { 20% { translate: -4px 0; } 40% { translate: 4px 0; } 60% { translate: -3px 0; } 80% { translate: 2px 0; } }
@@ -1360,7 +1359,8 @@ body.no-anim .rvc .rvf, body.no-anim .rvc .rvb { animation: none !important; tra
 .hud-r [data-tip]:hover::after, .hud-r [data-tip].tipon::after { left: auto; right: 0; transform: none; }
 
 /* música: el circulito es el propio reproductor (el vídeo se ve recortado dentro, nunca tapado) */
-#music { z-index: 29; }
+/* por encima de todo (también de la carta ampliada y las hojas): el reproductor nunca queda tapado */
+#music { z-index: 205; }
 #music.free { top: calc(6px + var(--safe-t)); left: calc(60px + var(--safe-l, 0px)); }
 #music .music-tap { background: transparent; display: block; }
 #music .music-tap .music-note { position: absolute; right: 3px; bottom: 3px; width: 13px; height: 13px; color: #fff; filter: drop-shadow(0 0 2px #000) drop-shadow(0 0 1px #000); }
@@ -1417,3 +1417,33 @@ body.no-anim .rvc .rvf, body.no-anim .rvc .rvb { animation: none !important; tra
 .game.arena.wide .avatar .life { width: 44px; height: 44px; min-width: 44px; font-size: 17px; }
 .game.arena.wide .brow.zrow { min-height: calc(var(--ch) + 10px); padding: 7px 6px 3px; }
 .game.arena.wide .plane { padding: 6px 6px; gap: 4px; }
+
+/* mano al estilo MTG Arena: solapada en abanico, sin desplazarse de lado (si hay muchas, se solapan más), por
+   encima de la zona del gesto del sistema (padding inferior con env(safe-area-inset-bottom) + 24 px) */
+.game.arena { --dip: 16px; }
+.game.arena > .hand.fan { display: flex; justify-content: center; align-items: flex-end; overflow: visible; container-type: inline-size; padding: 0 0 calc(var(--gap-b) + var(--dip)); gap: 0; scroll-snap-type: none; }
+.game.arena .hand.fan .hslot { flex: none; margin: 0 0 0 min(calc(var(--hw) * -0.55), calc((100cqw - var(--hw) * var(--n, 1)) / max(var(--n, 1) - 1, 1))); transform: translateY(var(--fy, 0)) rotate(var(--fa, 0deg)); transform-origin: 50% 140%; z-index: var(--k, 0); transition: transform 0.2s, margin 0.2s; }
+.game.arena .hand.fan .hslot:first-child { margin-left: 0; }
+.game.arena .hand.fan .hzoom { display: none !important; }
+.game.arena .hcard > :is(img, .txtcard, .back) { box-shadow: -3px 2px 8px rgba(0, 0, 0, 0.6); }
+/* PC: al pasar el ratón, la que se puede pagar sube un poco (la que no, no se mueve) */
+.game.arena .hcard.lift > :is(img, .txtcard) { translate: 0 -20px; scale: 1.04; }
+.game.arena .hslot:has(.hcard.lift) { z-index: 40; }
+/* móvil: el primer toque eleva y amplía la carta (1,4×) por delante de las demás */
+.game .hand.fan .hslot.sel { z-index: 50; }
+.game .hand.fan .hslot.sel .hcard.lift > :is(img, .txtcard), .game .hand.fan .hslot.sel .hcard.ok > :is(img, .txtcard) { translate: 0 -34%; scale: 1.4; box-shadow: 0 0 0 2px #7fb0ff, 0 16px 28px rgba(0, 0, 0, 0.7); }
+.game.arena .hand.fan .hslot.sel { transform: none; }
+#handHint { position: fixed; z-index: 45; transform: translateX(-50%); max-width: calc(100vw - 24px); padding: 5px 12px; border-radius: 10px; border: 1px solid #7fb0ff; background: rgba(13, 27, 61, 0.95); color: var(--ink); font-size: 14px; white-space: nowrap; pointer-events: none; box-shadow: 0 6px 16px rgba(0, 0, 0, 0.5); }
+
+/* carta ampliada: sombra suave debajo, botones y, en el PC, a la izquierda por encima de la mesa */
+.zv-box { position: relative; flex: none; display: grid; place-items: center; }
+.zv-shadow { position: absolute; left: 6%; right: -4%; top: 8%; bottom: -6%; border-radius: 6%; background: #000; opacity: 0.6; filter: blur(14px); z-index: -1; }
+.zoomv .zv-box { isolation: isolate; }
+.zv-acts { flex: none; display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+.zv-acts .btn { min-height: 44px; }
+.zoomv.pcv { inset: auto; left: calc(var(--safe-l, 0px) + 12px); top: 60px; width: clamp(210px, 19vw, 300px); max-height: calc(100dvh - 72px); padding: 0 4px 8px; gap: 8px; background: none; -webkit-backdrop-filter: none; backdrop-filter: none; justify-content: flex-start; z-index: 26; overflow-y: auto; scrollbar-width: thin; }
+.zoomv.pcv .zv-card { width: 100%; max-height: 56dvh; object-fit: contain; }
+.zoomv.pcv .cinfo, .zoomv.pcv .zv-tr { width: 100%; font-size: 14px; }
+.zoomv.pcv .zv-acts { justify-content: flex-start; width: 100%; }
+.zoomv.pcv .zv-acts .btn { flex: 1 1 auto; padding-inline: 8px; }
+.zoomv.pcv .zv-hint { align-self: flex-start; font-size: 12px; }

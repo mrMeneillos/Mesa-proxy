@@ -560,14 +560,16 @@ function barHtml() {
   return `${b.msg ? `<span class="bar-msg">${esc(b.msg)}</span>` : ''}${b.btns.map((x) => actBtn(x)).join('')}${b.draw ? drawBtn() : ''}${actBtn(b.main)}${b.pass ? passBtn() : ''}`;
 }
 
-// Tu mano, plana y en abanico: cada carta un poco girada y más baja cuanto más lejos del centro.
+// Tu mano, al estilo de MTG Arena: cartas solapadas en abanico (cada una tapa más o menos el 55 % de la anterior; si
+// no caben, se solapan más), con un ligero giro y una curva hacia abajo en los extremos. No se inclina con la mesa.
 // Al pasar el ratón (o con el primer toque en el móvil) la que puedes pagar se eleva (ver «el maná que se gastaría»).
+// .np: no la puedes pagar ahora (no se eleva); .cant: además apagada si no es su momento.
 function handHtml() {
   const v = V();
   const z = v.zones[v.me];
   if (!z.hand.length) return '<p class="hand-empty">Mano vacía</p>';
   const n = z.hand.length;
-  const step = Math.min(5, 28 / n);
+  const step = Math.min(4, 24 / n);
   return z.hand
     .map((i, k) => {
       const c = v.cards[i];
@@ -579,14 +581,13 @@ function handHtml() {
       const land = d && isLand(d, c.face);
       const ph = PHASES[v.turn.phase].k;
       const notNow = (list) => list.some((x) => x.code !== 'phase' || !EARLY.includes(ph));
-      const cant = land
-        ? strict() && landIssues(v, v.me, def, ph, statics()).some((x) => x.code !== 'phase')
-        : (manaOn() && d && !castable(c)) || (strict() && d && notNow(castTiming(v, v.me, c, def, ph)));
+      const np = !payOk(c);
+      const cant = land ? strict() && landIssues(v, v.me, def, ph, statics()).some((x) => x.code !== 'phase') : np || (strict() && d && notNow(castTiming(v, v.me, c, def, ph)));
       const can = !cant && learnOn() && learn().can.has(i);
       const off = k - (n - 1) / 2;
       const nm = d ? nameOf(d, c.face) : 'Carta';
-      return `<div class="hslot ${S.handSel === i ? 'sel' : ''}" style="--fa:${(off * step).toFixed(2)}deg;--fy:${(off * off * Math.min(1.4, 9 / n)).toFixed(1)}px">
-        <button class="hcard ${cant ? 'cant' : ''} ${can ? 'can' : ''}" data-a="cardZoom" data-lp="cardMenu" data-i="${esc(i)}">${cardFace(c)}${(() => {
+      return `<div class="hslot ${S.handSel === i ? 'sel' : ''}" data-hs="${esc(i)}" style="--fa:${(off * step).toFixed(2)}deg;--fy:${(off * off * Math.min(1.1, 7 / n)).toFixed(1)}px;--k:${k}">
+        <button class="hcard ${cant ? 'cant' : ''} ${np ? 'np' : 'ok'} ${can ? 'can' : ''}" data-a="cardZoom" data-lp="handLp" data-i="${esc(i)}" aria-label="${esc(nm)}">${cardFace(c)}${(() => {
           const r = myShownOf(i);
           if (!r) return '';
           const who = r.to === 'all' ? 'todos' : r.to.map((id) => pl(id)?.name || '').join(', ');
@@ -597,6 +598,45 @@ function handHtml() {
     })
     .join('');
 }
+// ¿Se puede pagar ahora? Las tierras, siempre (no llevan maná); sin «Comprobar el maná», todo. El cálculo es el de
+// js/mana.js (el pago automático o, si no, la estimación de payEstimate).
+function payOk(c) {
+  const d = def(c?.def);
+  if (!d || isLand(d, c.face) || !manaOn()) return true;
+  try {
+    if (castable(c)) return true;
+  } catch {}
+  return !!payGlow(c.iid)?.ok;
+}
+A.handPayable = (iid) => {
+  const c = V()?.cards[iid];
+  return !!c && payOk(c);
+};
+// Pulsación larga en una carta de la mano: en el móvil, la carta en grande; con ratón (clic derecho), su menú
+A.handLp = (ds) => (lastPointer() === 'mouse' ? A.cardMenu(ds) : showZoom(ds.i));
+// Aviso pequeño encima de la mano («Toca otra vez o arrastra para lanzar», «Puede que no tengas maná suficiente»)
+let hintT = 0;
+A.handHint = (text, ms = 0) => {
+  let el = document.getElementById('handHint');
+  clearTimeout(hintT);
+  if (!text) return el?.remove();
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'handHint';
+    el.setAttribute('role', 'status');
+    document.body.appendChild(el);
+  }
+  el.textContent = text;
+  // Encima de la mano y de la carta elevada (que crece 1,4× hacia arriba)
+  const h = document.querySelector('#app .hand')?.getBoundingClientRect();
+  const card = document.querySelector('#app .hand .hcard')?.getBoundingClientRect();
+  if (h) {
+    const top = Math.min(h.bottom, card ? card.top - card.height * 0.85 : h.top);
+    el.style.left = `${Math.round(h.left + h.width / 2)}px`;
+    el.style.bottom = `${Math.round(innerHeight - top + 6)}px`;
+  }
+  if (ms) hintT = setTimeout(() => el.remove(), ms);
+};
 
 // ---------- modo aprendiz ----------
 // Cada jugador lo activa para sí (se guarda en su móvil). Explica el paso del turno, qué puede hacer
@@ -994,11 +1034,7 @@ function showInspect(iid) {
   const box = document.getElementById('inspect');
   if (box) box.innerHTML = inspectHtml();
 }
-document.addEventListener('pointerover', (e) => {
-  if (S.screen !== 'game' || S.layout !== 'split') return;
-  const el = e.target.closest?.('[data-i], [data-insp]');
-  if (el) showInspect(el.dataset.insp || el.dataset.i);
-});
+
 
 // ---------- teclado (PC) ----------
 // Espacio pulsa el botón principal de abajo (pasar prioridad, siguiente fase, decidir bloqueos…)
@@ -1053,7 +1089,7 @@ SCREENS.game = {
       ${focus ? rivalHtml(focus) : ''}
       ${mesaHtml(focus ? [focus, v.me] : [v.me], { chip: true })}
       <div class="mebar">${manaBarHtml(true)}</div>
-      <div class="hand fan" data-keep="hand">${handHtml()}</div>
+      <div class="hand fan" data-keep="hand" style="--n:${v.zones[v.me].hand.length || 1}">${handHtml()}</div>
       <footer class="g-bar">${barHtml()}</footer>
     </div>`;
 
@@ -1082,7 +1118,7 @@ SCREENS.game = {
         ${guideHtml()}
         ${table}
       </div>
-      <div class="hand fan" data-keep="hand">${handHtml()}</div>
+      <div class="hand fan" data-keep="hand" style="--n:${v.zones[v.me].hand.length || 1}">${handHtml()}</div>
       ${rpHtml()}
       ${hudHtml()}
       ${askBox}
@@ -1300,15 +1336,16 @@ A.cardMenu = (ds) => {
 };
 
 // ---------- tocar una carta ----------
-// En el ordenador (ratón), el clic abre sus acciones. En el móvil, un toque la enseña en grande, sola, sin marco:
-// tocando fuera se cierra y, si está en inglés, un botón debajo la traduce. Las acciones, manteniéndola pulsada.
+// Un clic (ratón) o un toque (móvil) la enseña en grande (ver «carta ampliada»). Las acciones, con clic derecho o
+// manteniéndola pulsada (en la mano, mantenerla pulsada la enseña en grande; sus acciones, desde ahí).
 // Una tierra tuya girada pregunta si quieres recuperar el maná que dio (te equivocaste al girarla).
 A.cardZoom = (ds) => {
   const v = V();
   const c = v?.cards[ds.i];
   if (!c) return;
   if (c.z === 'battlefield' && c.ctrl === v.me && c.tapped && isLand(def(c.def), c.face)) return landBack(ds);
-  if (lastPointer() === 'mouse') return A.cardMenu(ds);
+  // Con ratón: la carta en grande; otro clic en la misma la oculta
+  if (zoomEl?.dataset.i === ds.i) return closeZoom();
   showZoom(ds.i);
 };
 
@@ -1386,6 +1423,7 @@ A.payHint = (iid, { drag = false } = {}) => {
 A.handSelect = (iid) => {
   S.handSel = iid || null;
   A.payHint(S.handSel);
+  if (!iid && document.getElementById('handHint')?.textContent.startsWith('Toca otra vez')) A.handHint('');
 };
 A.handZoom = (ds) => showZoom(ds.i);
 document.addEventListener(
@@ -1538,19 +1576,29 @@ export function closeZoom() {
     paintPayHi();
   }
 }
-function showZoom(iid) {
+// ---------- carta ampliada (la misma para el móvil y el PC) ----------
+// PC (ratón, en horizontal): aparece a la izquierda, por encima de la mesa (donde estaba la vista ampliada), al hacer
+// clic en una carta de la mano, del campo o de la pila; otro clic en la misma, «Cerrar» o Esc la ocultan.
+// Móvil: centrada, al mantener pulsada la carta; se cierra con «Cerrar» o tocando fuera.
+// Lleva debajo una sombra suave, la imagen completa de Scryfall (sin recortar copyright ni artista), el texto en
+// castellano (cardview.js) y, si está en tu mano y la puedes pagar, «Lanzar». Nunca enseña una carta oculta de otro.
+const pcView = () => lastPointer() === 'mouse' && S.layout !== 'tall';
+function showZoom(iid, { pc = pcView() } = {}) {
   closeZoom();
   const v = V();
   const c = v.cards[iid];
-  const d = def(c.def);
-  const hidden = !d || (c.down && c.ctrl !== v.me && c.owner !== v.me);
+  const d = c && def(c.def);
+  if (!c || !d || (c.down && c.ctrl !== v.me && c.owner !== v.me)) return;
   const z = { face: c.face || 0 };
   const el = document.createElement('div');
-  el.className = 'zoomv';
+  el.className = `zoomv ${pc ? 'pcv' : ''}`;
   el.dataset.i = iid;
+  el.dataset.z = c.z;
   payHi = payGlow(iid);
+  const mineHand = c.z === 'hand' && c.owner === v.me;
+  const land = isLand(d, c.face);
   // En el móvil la mesa queda detrás: lo que se giraría se enseña aquí también, iluminado
-  const pay = payHi?.ok && (payHi.taps.size || payHi.pool)
+  const pay = !pc && payHi?.ok && (payHi.taps.size || payHi.pool)
     ? `<div class="zv-pay"><p>Se pagaría con ${[...Object.entries(payHi.names).map(([n, g]) => `<b>${esc(n)}${g.n > 1 ? ` ×${g.n}` : ''}</b>`), ...(payHi.pool ? ['tu reserva'] : [])].join(', ').replace(/, ([^,]*)$/, ' y $1')}</p><div class="zv-src">${Object.entries(payHi.names)
         .map(([n, g]) => {
           const src = imgOf(def(g.c?.def), g.c?.face || 0, 'small');
@@ -1559,18 +1607,20 @@ function showZoom(iid) {
         .join('')}${payHi.pool ? `<span class="zv-mini pool">${symText(Object.entries(me()?.pool || {}).filter(([, k]) => k).map(([m]) => `{${m}}`).join(''))}</span>` : ''}</div></div>`
     : '';
   el.setAttribute('role', 'dialog');
-  el.setAttribute('aria-label', hidden ? 'Carta boca abajo' : nameOf(d, z.face));
+  el.setAttribute('aria-label', `${nameOf(d, z.face)} en grande`);
   const draw = () => {
-    const src = !hidden && imgOf(d, z.face, 'normal');
-    const big = hidden ? `<div class="zv-card back p${colorOf(c.owner)}"></div>` : src ? `<img class="zv-card" src="${esc(src)}" alt="${esc(nameOf(d, z.face))}">` : `<div class="zv-card txt">${cardFace({ ...c, face: z.face }, 'normal')}</div>`;
-    // El texto en castellano: el mismo componente que en el PC (cardview.js)
-    const tr = hidden ? '' : cardTextHtml(d, z.face, iid);
-    const flip = !hidden && d.faces?.length > 1 ? '<p class="zv-hint">Toca la carta para ver la otra cara</p>' : '';
-    el.innerHTML = `${big}${flip}${pay}${tr}`;
+    const src = imgOf(d, z.face, 'normal');
+    const big = src ? `<img class="zv-card" src="${esc(src)}" alt="${esc(nameOf(d, z.face))}">` : `<div class="zv-card txt">${cardFace({ ...c, face: z.face }, 'normal')}</div>`;
+    // El texto en castellano: el mismo componente en el móvil y en el PC (cardview.js)
+    const tr = cardTextHtml(d, z.face, iid);
+    const flip = d.faces?.length > 1 ? `<p class="zv-hint">${pc ? 'Haz clic' : 'Toca'} en la carta para ver la otra cara</p>` : '';
+    const cast = mineHand && V().cards[iid]?.z === 'hand' && payOk(V().cards[iid]) ? `<button class="btn primary" data-a="zoomCast" data-i="${esc(iid)}">${land ? 'Jugar tierra' : 'Lanzar'}</button>` : '';
+    const acts = `<div class="zv-acts">${cast}<button class="btn" data-a="zoomMenu" data-i="${esc(iid)}">Acciones</button><button class="btn" data-a="zoomClose">Cerrar</button></div>`;
+    el.innerHTML = `<div class="zv-box"><div class="zv-shadow" aria-hidden="true"></div>${big}</div>${flip}${pay}${acts}${tr}`;
   };
   el.addEventListener('click', (e) => {
-    if (e.target === el) return closeZoom();
-    if (e.target.closest('.zv-card') && !hidden && d.faces?.length > 1) {
+    if (e.target === el && !pc) return closeZoom();
+    if (e.target.closest('.zv-card') && d.faces?.length > 1) {
       z.face = (z.face + 1) % d.faces.length;
       return draw();
     }
@@ -1582,6 +1632,23 @@ function showZoom(iid) {
   zoomEl = el;
   paintPayHi();
 }
+A.zoomClose = () => closeZoom();
+A.zoomMenu = (ds) => {
+  closeZoom();
+  A.cardMenu(ds);
+};
+A.zoomCast = (ds) => {
+  const c = V()?.cards[ds.i];
+  const d = c && def(c.def);
+  closeZoom();
+  if (!c || c.z !== 'hand') return;
+  if (d && isLand(d, c.face) && !creatureNow(d, c)) A.gPlay({ i: ds.i });
+  else A.gCast({ i: ds.i });
+};
+// Si la carta que se está mirando cambia de zona (se ha lanzado, ha muerto…), la vista se cierra
+afterRender.push(() => {
+  if (zoomEl && V()?.cards[zoomEl.dataset.i]?.z !== zoomEl.dataset.z) closeZoom();
+});
 // Traducir (o reintentar) el texto de una carta; al llegar la traducción se repinta lo que la enseña
 A.cardTr = (ds) => {
   const c = V()?.cards[ds.i];

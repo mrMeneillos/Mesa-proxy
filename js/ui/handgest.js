@@ -1,11 +1,14 @@
-// Gestos sobre las cartas de la mano:
-//  · con el dedo: el primer toque solo la selecciona (si la puedes pagar, se eleva y se iluminan sus fuentes de
-//    maná); el segundo toque la lanza. Para leerla en grande, la lupa que sale encima al seleccionarla;
-//  · con ratón: un clic abre sus acciones (tras esperar un instante por si llega el segundo); doble clic, «Lanzar»;
-//  · sus acciones, con una pulsación larga o clic derecho (core.js, data-lp);
+// Gestos sobre las cartas de la mano (al estilo de MTG Arena):
+//  · con el dedo: el primer toque, si la puedes pagar, la eleva (1,4×) e ilumina las fuentes de maná que la pagarían
+//    («Toca otra vez o arrastra para lanzar»); el segundo toque la lanza. Si no la puedes pagar, no se eleva y sale
+//    «Puede que no tengas maná suficiente» (arrastrándola se puede lanzar igualmente: las reglas se avisan). Con
+//    «Lanzar con: un toque» (Ajustes > Juego), el primer toque ya la lanza. Mantenerla pulsada la enseña en grande;
+//  · con ratón: un clic la enseña en grande (otro clic en la misma, la oculta); doble clic, «Lanzar»; clic derecho,
+//    sus acciones (core.js, data-lp);
 //  · arrastrarla hacia el campo de batalla (hacia arriba, o mantenerla pulsada y moverla): al soltarla en el campo,
-//    «Lanzar» igual que con el doble toque. La mano se sigue desplazando de lado con el dedo.
+//    «Lanzar» igual que con el doble toque.
 import { S, A, lastPointer } from './core.js';
+import * as store from '../store.js';
 import { isLand, creatureNow } from '../cardinfo.js';
 
 const DOUBLE_MS = 280; // tiempo para el segundo toque
@@ -39,13 +42,27 @@ window.addEventListener(
     // Pulsación larga: ya ha abierto el menú el manejador general (data-lp)
     if (press?.long) return;
     const iid = el.dataset.i;
-    // Con el dedo: primer toque, seleccionar; segundo toque en la misma, lanzarla
+    // Con el dedo: primer toque, seleccionar (si se puede pagar); segundo toque en la misma, lanzarla
     if (lastPointer() !== 'mouse') {
       if (S.handSel === iid) {
         A.handSelect?.(null);
+        A.handHint?.('');
         navigator.vibrate?.(10);
         play(iid);
-      } else A.handSelect?.(iid);
+        return;
+      }
+      if (A.handPayable && !A.handPayable(iid)) {
+        A.handSelect?.(null);
+        A.handHint?.('Puede que no tengas maná suficiente', 1800);
+        return;
+      }
+      if (store.settings().oneTap) {
+        navigator.vibrate?.(10);
+        play(iid);
+        return;
+      }
+      A.handSelect?.(iid);
+      A.handHint?.('Toca otra vez o arrastra para lanzar', 2600);
       return;
     }
     if (tap && tap.iid === iid) {

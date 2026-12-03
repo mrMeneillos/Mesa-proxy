@@ -28,7 +28,7 @@ import { colorIndex } from '../colors.js';
 const backOf = (pid) => `back p${colorIndex(S.room?.view?.players?.find((p) => p.id === pid)?.color ?? 0)}`;
 
 const STAGGER = 80; // ms entre cartas que llegan a la vez
-const FLY_MS = 700; // como en la plantilla del tablero
+const FLY_MS = 650; // como en los planos de la interfaz (docs/planos)
 
 const on = () => store.settings().anim !== false && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 const q = (sel) => document.querySelector(sel);
@@ -49,9 +49,12 @@ function hideSync() {
   hideEl.textContent = [...flying].map((i) => `#app [data-i="${esc(i)}"]:not(.hzoom), #app [data-card="${esc(i)}"] img, #app [data-top="${esc(i)}"] { visibility: hidden !important; }`).join('\n');
 }
 
+let slots = {}; // dónde estaba cada carta de tu mano (su hueco en el abanico) antes de pintar
 beforeRender.push(() => {
   rects = {};
+  slots = {};
   if (S.screen !== 'game') return;
+  for (const el of document.querySelectorAll('#app .hand .hslot[data-hs]')) slots[el.dataset.hs] = el.getBoundingClientRect();
   for (const el of document.querySelectorAll('#app .cd[data-i], #app .hcard[data-i], #app [data-card]')) {
     const iid = el.dataset.i || el.dataset.card;
     if (rects[iid]) continue;
@@ -85,6 +88,7 @@ afterRender.push(() => {
     return;
   }
   const R = rects; // dónde estaba cada carta antes de este pintado (para lo que se anima más tarde)
+  const SL = slots;
   document.body.classList.toggle('no-anim', !on());
   const now = snap(v);
   const old = prev;
@@ -92,10 +96,25 @@ afterRender.push(() => {
   if (!old || old.gid !== now.gid || !on()) return;
   try {
     diffAnim(v, old, now, R);
+    refan(SL);
   } catch (e) {
     console.warn('animación', e); // solo es visual: la partida sigue igual
   }
 });
+
+// El abanico de la mano se recoloca suavemente cuando entra o sale una carta: cada hueco va de donde estaba a su
+// sitio nuevo (FLIP con la propiedad translate, que se suma al giro del abanico)
+function refan(SL) {
+  for (const el of document.querySelectorAll('#app .hand .hslot[data-hs]')) {
+    const was = SL[el.dataset.hs];
+    if (!was) continue;
+    const r = el.getBoundingClientRect();
+    const dx = was.left - r.left;
+    const dy = was.top - r.top;
+    if (Math.abs(dx) < 1 && Math.abs(dy) < 1) continue;
+    el.animate([{ translate: `${dx}px ${dy}px` }, { translate: '0 0' }], { duration: 260, easing: 'cubic-bezier(.3,.7,.3,1)' });
+  }
+}
 
 function diffAnim(v, old, now, R) {
   // Barajar: el contador de ese jugador ha subido
@@ -110,6 +129,8 @@ function diffAnim(v, old, now, R) {
   let k = 0; // cartas que salen a la vez: cada una, un poco después
   const delay = () => Math.min(k++, 15) * STAGGER;
   for (const [pid, n] of Object.entries(now.lives)) if (old.lives[pid] != null && old.lives[pid] !== n && !hitPlayers.has(pid)) lifeAnim(pid, old.lives[pid], n);
+  // ¿Se acaba de lanzar algo desde la mano (a la pila o al campo)?
+  const castNow = Object.entries(now.cards).some(([iid, c]) => old.cards[iid]?.z === 'hand' && ['stack', 'battlefield'].includes(c.z));
   // Las que entran en la vista sin estar antes (robar: estaban en tu biblioteca, que no se envía)
   for (const [iid, c] of Object.entries(now.cards)) {
     if (old.cards[iid] || c.z !== 'hand' || c.owner !== v.me || !libWas(old, c.owner, now)) continue;
@@ -123,7 +144,8 @@ function diffAnim(v, old, now, R) {
       else moveAnim(iid, o, c, R, false, delay());
     }
     else if (c.z === 'battlefield') {
-      if (o.tapped !== c.tapped) tapAnim(iid, c.tapped);
+      // Al lanzar desde la mano, las fuentes con las que se paga se giran cuando la carta llega
+      if (o.tapped !== c.tapped) tapAnim(iid, c.tapped, c.tapped && castNow ? FLY_MS : 0);
       if (c.cre && c.dmg > o.dmg && !inCombat.has(iid)) hitAnim(iid, o, c);
     }
   }
@@ -561,13 +583,19 @@ function skullAnim(pid) {
 }
 
 // Giro de una carta (girar o enderezar)
-function tapAnim(iid, tapped) {
+function tapAnim(iid, tapped, wait = 0) {
   const el = cardEl('battlefield', iid);
   if (!el) return;
   el.classList.remove('anim-tap', 'anim-untap');
   void el.offsetWidth; // reinicia la animación
+  // Con espera, se ve sin girar hasta que empieza (animation-fill-mode: backwards)
+  el.style.animationDelay = wait ? `${wait}ms` : '';
   el.classList.add(tapped ? 'anim-tap' : 'anim-untap');
-  setTimeout(() => cardEl('battlefield', iid)?.classList.remove('anim-tap', 'anim-untap'), 650);
+  setTimeout(() => {
+    const x = cardEl('battlefield', iid);
+    x?.classList.remove('anim-tap', 'anim-untap');
+    if (x) x.style.animationDelay = '';
+  }, 650 + wait);
 }
 
 // Daño a una criatura que sigue viva: su resistencia baja poco a poco y tiembla
