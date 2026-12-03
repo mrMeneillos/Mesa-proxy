@@ -1518,3 +1518,7 @@ body[data-screen='game'] #sheet .sheet.modal { top: calc(50% + 26px); max-height
 .ph-go { display: flex; align-items: center; gap: 8px; }
 .ph-go .ib.sm { width: 40px; height: 38px; pointer-events: none; }
 .ph-go .ib.sm .ic { width: 20px; height: 20px; }
+/* avisos de acciones fuera de fase */
+.toast.ow { border-color: #ffb44d; background: rgba(60, 38, 8, 0.96); }
+.log .k-ow { color: #ffd08a; }
+.log .ow-i { color: #ffb44d; }

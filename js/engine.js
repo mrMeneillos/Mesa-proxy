@@ -156,6 +156,7 @@ export function log(st, m, extra = {}) {
   }
   const e = { i: st.nid++, t: Date.now(), m, k: extra.k || '', by: extra.by || null };
   if (extra.to) e.to = extra.to; // solo lo ven estos jugadores
+  if (extra.ow) e.ow = String(extra.ow).slice(0, 300); // aviso de acción fuera de fase: el texto de la notificación
   if (extra.trig) {
     // Disparo de una carta: los móviles lo notifican; a los rivales, con su texto para que lo comprueben
     e.trig = extra.trig;
@@ -816,10 +817,42 @@ function stateChecks(st, ctx) {
 // Una jugada que no cumple las reglas. problems: [{me: para quien juega, all: para el registro}]
 // Con «Aplicar las reglas» no se deja hacer salvo que se fuerce (a.force); si se fuerza o las reglas
 // están desactivadas, se avisa a todos en el registro.
-function ruleCheck(st, P, a, problems) {
+function ruleCheck(st, P, a, problems, ow = null) {
   if (!problems.length) return null;
   if (rulesOn(st.settings) && !a.force) return problems.map((p) => p.me).join('. ');
-  log(st, `Aviso: ${P.name} ${problems.map((p) => p.all).join('; ')}.`, { k: 'warn', by: P.id });
+  // Si es una acción fuera de su momento, el aviso del registro lleva además la notificación para los demás (ow)
+  const owText = typeof ow === 'function' ? ow(problems.filter((p) => TIMING.has(p.code))) : ow;
+  log(st, `Aviso: ${P.name} ${problems.map((p) => p.all).join('; ')}.`, { k: 'warn', by: P.id, ...(owText && owOn(st) ? { ow: `${P.name} ${owText}` } : {}) });
+  return null;
+}
+
+// ---------- avisos de acciones fuera de fase ----------
+// Cuando alguien hace algo que no corresponde al momento (jugar una tierra en el turno de otro, lanzar un conjuro con
+// la pila llena, robar fuera del paso de robar…), se avisa a todos: queda en el registro como aviso (con «ow», el
+// texto de la notificación) y cada móvil enseña una notificación breve. No bloquea nada (las reglas se avisan, no se
+// bloquean). Solo nombra cartas públicas (hechizos lanzados, tierras jugadas, permanentes); las robadas se cuentan.
+// El anfitrión lo puede quitar para toda la sala (settings.offWarn). Los instantáneos, el destello y las habilidades
+// no avisan; si no se puede saber si es legal, tampoco.
+const TIMING = new Set(['turn', 'phase', 'stack', 'count']);
+const owOn = (st) => st.settings.offWarn !== false && st.players.length > 1;
+function offPhase(st, P, text) {
+  if (!text || !owOn(st)) return false;
+  log(st, `Aviso: ${P.name} ${text}.`, { k: 'warn', ow: `${P.name} ${text}`, by: P.id });
+  return true;
+}
+// Por qué está fuera de su momento, en palabras: «fuera de su fase principal y con la pila no vacía»
+const WHY = { turn: 'en el turno de otro jugador', stack: 'con la pila no vacía', phase: 'fuera de su fase principal' };
+const whyText = (ps) => {
+  const w = [...new Set(ps.map((p) => WHY[p.code]).filter(Boolean))];
+  return w.length ? w.join(' y ') : '';
+};
+// Ajustes de la sala que puede cambiar el anfitrión durante la partida
+function roomSetting(st, P, a, ctx) {
+  if (!ctx.isHost(P.id)) return 'Solo el anfitrión puede cambiar los ajustes de la sala';
+  if ('offWarn' in a) {
+    st.settings.offWarn = !!a.offWarn;
+    log(st, `${P.name} ${a.offWarn ? 'activa' : 'quita'} los avisos de acciones fuera de fase.`, { by: P.id });
+  }
   return null;
 }
 
@@ -1583,6 +1616,11 @@ function describeMove(st, P, c, nm, from, to, pos) {
 }
 
 const ACTIONS = {
+  // Ajustes de la sala durante la partida (solo el anfitrión): avisos de acciones fuera de fase
+  roomSet(st, P, a, ctx) {
+    const e = roomSetting(st, P, a, ctx);
+    if (e) return err(e);
+  },
   chat(st, P, a) {
     const t = String(a.text || '').slice(0, 200).trim();
     if (!t) return err('Mensaje vacío');
@@ -1592,8 +1630,10 @@ const ACTIONS = {
   draw(st, P, a, ctx) {
     const n = clampInt(a.n, 1, 1, 60);
     // Robar a mano: en tu paso de robar (si una carta te hace robar, se fuerza y se avisa a todos)
-    if (!(st.turn.active === P.id && PHASES[st.turn.phase].k === 'draw')) {
-      const stop = ruleCheck(st, P, a, [{ me: st.turn.active === P.id ? 'Solo se roba en tu paso de robar' : 'No es tu turno: solo se roba en tu paso de robar', all: `roba fuera de su paso de robar` }]);
+    const outOfStep = !(st.turn.active === P.id && PHASES[st.turn.phase].k === 'draw');
+    if (outOfStep) {
+      // Puede ser legal por el efecto de una carta: solo se informa (y las cartas se cuentan, nunca se nombran)
+      const stop = ruleCheck(st, P, a, [{ code: 'phase', me: st.turn.active === P.id ? 'Solo se roba en tu paso de robar' : 'No es tu turno: solo se roba en tu paso de robar', all: `roba fuera de su paso de robar` }], `ha robado ${n === 1 ? '1 carta' : `${n} cartas`} fuera de la fase de robo`);
       if (stop) return err(stop);
     }
     const k = drawN(st, P.id, n, ctx);
@@ -1665,7 +1705,11 @@ const ACTIONS = {
     if (!c) return err(e);
     if (c.z !== 'hand' || c.zp !== P.id) return err('La tierra tiene que estar en tu mano');
     // Una tierra por turno (más las que permitan sus cartas), en tu fase principal y con la pila vacía
-    const stop = ruleCheck(st, P, a, landIssues(st, P.id, ctx.getDef, PHASES[st.turn.phase].k));
+    const lnm = nameFor(st, { ...c, down: false }, ctx);
+    const stop = ruleCheck(st, P, a, landIssues(st, P.id, ctx.getDef, PHASES[st.turn.phase].k), (ps) => {
+      const why = [whyText(ps), ps.some((p) => p.code === 'count') ? `después de haber jugado ${P.lands === 1 ? 'otra tierra' : `${P.lands} tierras`} este turno` : ''].filter(Boolean).join(' y ');
+      return why ? `ha jugado ${lnm} ${why}` : null;
+    });
     if (stop) return err(stop);
     moveTo(st, c, 'battlefield', ctx, { ctrl: P.id });
     c.sick = false;
@@ -1693,7 +1737,8 @@ const ACTIONS = {
     // Momento: lo que no es instantáneo ni tiene destello, en tu turno, en tu fase principal y con la pila vacía
     problems.push(...castTiming(st, P.id, c, ctx.getDef, PHASES[st.turn.phase].k));
     const wards = bound ? targetProblems(st, bound.fx, { ctrl: P.id, colors: colorsOf(d), typeLine: t }, ctx, problems) : [];
-    const stop = ruleCheck(st, P, a, problems);
+    // Fuera de su momento (lo que no es instantáneo ni tiene destello): se avisa a todos con el nombre del hechizo
+    const stop = ruleCheck(st, P, a, problems, (ps) => (whyText(ps) ? `ha lanzado ${nm0} ${whyText(ps)}` : null));
     if (stop) return err(stop);
     // Coste: el de maná o el alternativo (retrospectiva, evocar), más estímulo e impuesto de comandante,
     // menos afinidad y lo que abaratan tus permanentes; excavar y convocar ayudan a pagarlo.
@@ -1980,7 +2025,9 @@ const ACTIONS = {
   untapAll(st, P, a, ctx) {
     // Con las reglas, las tierras que han entrado giradas este turno siguen giradas
     const keep = rulesOn(st.settings) ? st.zones[P.id].battlefield.filter((i) => enteredTapped(st, st.cards[i], ctx)) : [];
+    const was = st.zones[P.id].battlefield.filter((i) => st.cards[i].tapped && !keep.includes(i)).length;
     for (const iid of st.zones[P.id].battlefield) if (!keep.includes(iid)) st.cards[iid].tapped = false;
+    if (was && PHASES[st.turn.phase].k !== 'untap') offPhase(st, P, `ha enderezado ${was === 1 ? '1 permanente' : `${was} permanentes`} fuera del paso de enderezar`);
     log(st, `${P.name} endereza todos sus permanentes${keep.length ? ` (menos ${keep.map((i) => nameFor(st, st.cards[i], ctx)).join(', ')}, que ha${keep.length > 1 ? 'n' : ''} entrado girada${keep.length > 1 ? 's' : ''} este turno)` : ''}.`, { by: P.id });
   },
 
@@ -2083,6 +2130,7 @@ const ACTIONS = {
       const stop = ruleCheck(st, P, a, early.map((c) => ({ me: `${nameFor(st, c, ctx)} ha entrado girada este turno: no se endereza ni da maná hasta tu próximo paso de enderezar`, all: `endereza ${nameFor(st, c, ctx)}, que entró girada este turno` })));
       if (stop) return err(stop);
     }
+    const untapped = val ? [] : cs.filter((c) => c.tapped);
     for (const c of cs) {
       if (val) tapCard(st, c, ctx);
       else {
@@ -2090,6 +2138,7 @@ const ACTIONS = {
         delete c.manaGot;
       }
     }
+    if (untapped.length && PHASES[st.turn.phase].k !== 'untap') offPhase(st, P, `ha enderezado ${untapped.map((c) => nameFor(st, c, ctx)).join(', ')} fuera del paso de enderezar`);
     const foreign = cs.filter((c) => c.ctrl !== P.id);
     if (foreign.length) log(st, `${P.name} ${val ? 'gira' : 'endereza'} ${foreign.map((c) => nameFor(st, c, ctx)).join(', ')}.`, { by: P.id });
   },
@@ -2151,7 +2200,9 @@ const ACTIONS = {
       if (!to) return err('No hay nadie a quien atacar');
       // Reglas: en tu turno, al declarar atacantes, y la criatura sin girar, sin mareo, sin defensor...
       const ch = charsOf(st, c, ctx.getDef);
-      const stop = ruleCheck(st, P, a, attackIssues(st, P.id, c, ctx.getDef, PHASES[st.turn.phase].k));
+      const stop = ruleCheck(st, P, a, attackIssues(st, P.id, c, ctx.getDef, PHASES[st.turn.phase].k), (ps) =>
+        ps.some((p) => p.code === 'turn') ? `ha atacado con ${nameFor(st, c, ctx)} en el turno de otro jugador` : ps.some((p) => p.code === 'phase') ? `ha declarado a ${nameFor(st, c, ctx)} como atacante fuera del paso de declarar atacantes` : null
+      );
       if (stop) return err(stop);
       c.att = true;
       c.attTo = to;
@@ -2195,6 +2246,7 @@ const ACTIONS = {
     // Bloqueo a bloqueo no se puede saber si al final serán dos (amenaza): se comprueba el resto
     const stop = ruleCheck(st, P, a, blockProblems(st, [[c, at]], ctx).filter((p) => !/amenaza/.test(p.me)));
     if (stop) return err(stop);
+    if (PHASES[st.turn.phase].k !== 'block') offPhase(st, P, `ha bloqueado con ${nameFor(st, c, ctx)} fuera del paso de declarar bloqueadores`);
     const lines = [];
     doBlock(st, P, c, at, ctx, lines);
     log(st, `${P.name} bloquea a ${lines[0]}.`, { k: 'combat', by: P.id });
@@ -2214,6 +2266,7 @@ const ACTIONS = {
     // Bloqueos ilegales (volar, alcance, amenaza, protección...): no se dejan salvo que se fuerce
     const stop = ruleCheck(st, P, a, blockProblems(st, pairs, ctx));
     if (stop) return err(stop);
+    if (pairs.length && PHASES[st.turn.phase].k !== 'block') offPhase(st, P, `ha declarado bloqueadores fuera del paso de declarar bloqueadores`);
     for (const iid of st.zones[P.id].battlefield) {
       const c = st.cards[iid];
       if (c.blk) {

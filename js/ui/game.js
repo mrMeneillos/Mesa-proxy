@@ -1136,6 +1136,7 @@ SCREENS.game = {
     S.lastPrioState = `${v.stack.length}:${v.turn.prio}:${v.stack.at(-1)?.sid}`;
     S.lastPrio = v.v;
     notifyTriggers(v);
+    notifyWarnings(v);
     const myTrig = (v.pendingTrig || []).find((t) => t.pid === v.me);
     if (myTrig && S.trigAsked !== myTrig.id && !S.sheets.length) {
       S.trigAsked = myTrig.id;
@@ -1183,6 +1184,25 @@ function notifyTriggers(v) {
     else trigNote(e, v);
   }
   if (fresh.some((e) => e.trig === v.me)) navigator.vibrate?.([20, 30, 20]);
+}
+
+// Avisos de acciones fuera de fase (los apunta el anfitrión en el registro con «ow»): a los demás, una notificación
+// breve con ⚠ (si no los han quitado en Ajustes > Juego > Avisos de reglas); a quien la hizo, que se ha avisado y
+// que puede deshacerla. Al entrar en la partida no se repiten los de antes.
+function notifyWarnings(v) {
+  const log = v.log || [];
+  const last = log.length ? log[log.length - 1].i : 0;
+  if (S.owSeenGame !== v.gid || S.owSeen == null) {
+    S.owSeenGame = v.gid;
+    S.owSeen = last;
+    return;
+  }
+  const fresh = log.filter((e) => e.ow && e.i > S.owSeen);
+  S.owSeen = Math.max(S.owSeen, last);
+  for (const e of fresh.slice(-3)) {
+    if (e.by === v.me) toast(v.undo ? 'Se ha avisado al resto de jugadores (si fue un error, puedes deshacerlo)' : 'Se ha avisado al resto de jugadores', 'warn');
+    else if (store.settings().ruleWarn !== false) toast(`⚠ ${e.ow}`, 'ow');
+  }
 }
 
 function overMsg(v) {
@@ -3296,7 +3316,7 @@ SHEETS.log = {
   html: () =>
     `<ol class="log">${[...(V()?.log || [])]
       .reverse()
-      .map((e) => `<li class="k-${esc(e.k)}"><time>${new Date(e.t).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}</time>${esc(e.m)}</li>`)
+      .map((e) => `<li class="k-${esc(e.k)} ${e.ow ? 'k-ow' : ''}"><time>${new Date(e.t).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}</time>${e.ow ? '<b class="ow-i" aria-label="Aviso">⚠</b> ' : ''}${esc(e.m)}</li>`)
       .join('')}</ol>`,
 };
 

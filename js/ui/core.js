@@ -142,7 +142,7 @@ export function toast(msg, kind = '') {
   setTimeout(() => {
     S.toasts = S.toasts.filter((x) => x !== t);
     renderToasts();
-  }, kind === 'err' ? 4000 : kind === 'trig' ? 4500 : 2800);
+  }, kind === 'err' || kind === 'ow' ? 4000 : kind === 'trig' ? 4500 : 2800);
 }
 function renderToasts() {
   $('#toasts').innerHTML = S.toasts.map((t) => `<div class="toast ${t.kind}">${t.kind === 'trig' ? '<b>⚡ Disparo</b> ' : ''}${esc(t.msg)}</div>`).join('');
