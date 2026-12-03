@@ -80,7 +80,7 @@ SCREENS.home = {
     const decks = store.listDecks();
     return `<main class="home">
       <section class="hero">
-        <button class="icon-btn hero-gear" data-a="go" data-to="settings" aria-label="Ajustes">${icon('gear')}</button>
+        <button class="icon-btn hero-gear" data-a="go" data-to="settings" aria-label="Ajustes" title="Ajustes">${icon('gear', 'gear')}</button>
         <button class="icon-btn hero-help" data-a="help" aria-label="Ayuda">${icon('help')}</button>
         <div class="hero-cards" aria-hidden="true"><i></i><i></i><i></i></div>
         <h1>Mesa Proxy</h1>
