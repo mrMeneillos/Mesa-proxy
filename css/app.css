@@ -1507,3 +1507,14 @@ body.no-anim .rvc .rvf, body.no-anim .rvc .rvb { animation: none !important; tra
 /* en la partida, las hojas y la ventana de ajustes no llegan arriba: el circulito de la música nunca queda tapado */
 body[data-screen='game'] #sheet .sheet { max-height: calc(100dvh - 58px - var(--safe-t)); }
 body[data-screen='game'] #sheet .sheet.modal { top: calc(50% + 26px); max-height: min(560px, calc(100dvh - 62px - var(--safe-t))); }
+
+/* ayuda de la fase (?): panel flotante debajo del botón */
+#phaseHelp { position: fixed; z-index: 29; width: min(300px, calc(100vw - 16px)); display: grid; gap: 6px; padding: 10px 12px; border-radius: 12px; background: var(--panel2); border: 1px solid #7fb0ff; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55); font-size: 14px; }
+#phaseHelp header { display: flex; align-items: center; gap: 8px; }
+#phaseHelp header > span:last-child { display: grid; }
+#phaseHelp header b { font-size: 15px; }
+#phaseHelp header small, #phaseHelp .ph-n small, #phaseHelp .mu { color: var(--muted); }
+#phaseHelp p { margin: 0; line-height: 1.4; }
+.ph-go { display: flex; align-items: center; gap: 8px; }
+.ph-go .ib.sm { width: 40px; height: 38px; pointer-events: none; }
+.ph-go .ib.sm .ic { width: 20px; height: 20px; }

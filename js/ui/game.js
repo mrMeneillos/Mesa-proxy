@@ -981,6 +981,7 @@ function rpHtml() {
   const max = rpMax();
   const srcs = manaOn() ? mySources().length : 0;
   return `<div class="hud-r">
+      <button class="rbtn ph-help" data-a="phaseHelp" aria-label="Ayuda de la fase" data-tip="Ayuda de la fase" aria-expanded="false">${ico('help')}</button>
       <button class="rbtn rp-tog" data-a="rpToggle" aria-label="${max ? 'Minimizar panel' : 'Ampliar panel'}" data-tip="${max ? 'Minimizar panel' : 'Ampliar panel'}" aria-expanded="${max}">${ico(max ? 'panelClose' : 'panelOpen')}</button>
     </div>
     <div class="g-act rp" data-keep="act">
@@ -1079,7 +1080,7 @@ SCREENS.game = {
     // ficha, el de ese rival enfrente, en el mismo tapete); debajo, tu maná, la mano en abanico y los botones
     if (S.layout === 'tall')
       return `<div class="game tall ${focus ? 'focus' : ''}">
-      <header class="g-top">${menuBtn}<span class="g-title">Mesa Proxy</span>${learnBtn()}${undoBtn}${musicSlot()}${fsBtn()}${logBtn}</header>
+      <header class="g-top">${menuBtn}<span class="g-title">Mesa Proxy</span>${learnBtn()}${undoBtn}${musicSlot()}${fsBtn()}${logBtn}<button class="icon-btn ph-help" data-a="phaseHelp" aria-label="Ayuda de la fase" title="Ayuda de la fase" aria-expanded="false">${icon('help')}</button></header>
       ${status}
       ${over}
       ${n ? `<div class="players opps ${focus ? 'mini' : ''} ${n >= 4 && !focus ? 'many' : `n${n}`}" data-keep="players">${oppTokens(S.viewPid, !!focus)}</div>` : ''}

@@ -1,0 +1,63 @@
+{
+  "_nota": "Textos del botón de ayuda de la fase (?). Uno por paso del turno: «nombre», lo que puedes hacer en tu turno («tuyo») y en el de otro jugador («otro»). Se pueden editar libremente; {nombre} es el jugador activo.",
+  "untap": {
+    "nombre": "Enderezar",
+    "tuyo": "Se enderezan todas tus cartas giradas. La app lo hace sola: no tienes que hacer nada.",
+    "otro": "{nombre} endereza sus cartas. Aquí nadie puede lanzar hechizos ni activar habilidades."
+  },
+  "upkeep": {
+    "nombre": "Mantenimiento",
+    "tuyo": "Se disparan las cartas que dicen «al comienzo de tu mantenimiento». Puedes lanzar instantáneos y activar habilidades.",
+    "otro": "Es el mantenimiento de {nombre}. Solo puedes lanzar instantáneos, cartas con destello y activar habilidades cuando tengas prioridad."
+  },
+  "draw": {
+    "nombre": "Robo",
+    "tuyo": "Robas una carta (la app la roba sola). Después puedes lanzar instantáneos y activar habilidades.",
+    "otro": "{nombre} roba su carta del turno. Solo puedes lanzar instantáneos, cartas con destello y activar habilidades cuando tengas prioridad."
+  },
+  "main1": {
+    "nombre": "Fase principal 1",
+    "tuyo": "Puedes jugar una tierra (solo una por turno) y lanzar criaturas, conjuros, artefactos, encantamientos y planeswalkers. Cuando quieras atacar, pulsa las espadas.",
+    "otro": "Solo puedes lanzar instantáneos, cartas con destello y activar habilidades cuando tengas prioridad."
+  },
+  "combat": {
+    "nombre": "Inicio del combate",
+    "tuyo": "Va a empezar tu combate. Aún puedes lanzar instantáneos (por ejemplo, para girar a un bloqueador). Lo siguiente es elegir quién ataca.",
+    "otro": "Empieza el combate de {nombre}. Es un buen momento para lanzar instantáneos antes de que ataque."
+  },
+  "attack": {
+    "nombre": "Declarar atacantes",
+    "tuyo": "Toca las criaturas que atacan (sin girar y sin mareo de invocación) y elige a quién. Al atacar se giran, salvo las que tienen vigilancia.",
+    "otro": "{nombre} elige con qué criaturas ataca y a quién. Solo puedes lanzar instantáneos, cartas con destello y activar habilidades cuando tengas prioridad."
+  },
+  "block": {
+    "nombre": "Declarar bloqueadores",
+    "tuyo": "Tus rivales eligen con qué criaturas bloquean a tus atacantes. Espera a que decidan.",
+    "otro": "Si te atacan, toca una criatura tuya sin girar y luego al atacante para bloquearlo. Cada criatura bloquea a una sola."
+  },
+  "damage": {
+    "nombre": "Daño de combate",
+    "tuyo": "Las criaturas se hacen daño (la app lo calcula). Las que nadie ha bloqueado dañan al jugador atacado.",
+    "otro": "Se hace el daño del combate de {nombre}. Lo que no se bloqueó te daña a ti o a quien atacó."
+  },
+  "endcombat": {
+    "nombre": "Fin del combate",
+    "tuyo": "Acaba el combate. Aún puedes lanzar instantáneos y activar habilidades.",
+    "otro": "Acaba el combate de {nombre}. Solo puedes lanzar instantáneos, cartas con destello y activar habilidades cuando tengas prioridad."
+  },
+  "main2": {
+    "nombre": "Fase principal 2",
+    "tuyo": "Otra vez puedes jugar tu tierra (si no la jugaste) y lanzar cualquier hechizo. Es buen momento para lanzar criaturas después de atacar.",
+    "otro": "Solo puedes lanzar instantáneos, cartas con destello y activar habilidades cuando tengas prioridad."
+  },
+  "end": {
+    "nombre": "Paso final",
+    "tuyo": "Se disparan las cartas de «al comienzo del paso final». Después acaba tu turno.",
+    "otro": "El turno de {nombre} está a punto de acabar: último momento para lanzar instantáneos en su turno."
+  },
+  "cleanup": {
+    "nombre": "Limpieza",
+    "tuyo": "Si tienes más de 7 cartas en la mano, te descartas hasta quedarte con 7. Se borra el daño de las criaturas.",
+    "otro": "{nombre} se descarta si tiene más de 7 cartas y se borra el daño de las criaturas."
+  }
+}

@@ -15,6 +15,7 @@ import './ui/universe.js';
 import './ui/mats.js';
 import './ui/tips.js';
 import './ui/settings.js';
+import './ui/phasehelp.js';
 
 initEvents();
 
