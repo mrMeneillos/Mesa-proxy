@@ -16,6 +16,7 @@ import './ui/mats.js';
 import './ui/tips.js';
 import './ui/settings.js';
 import './ui/phasehelp.js';
+import './ui/globalfx.js';
 
 initEvents();
 

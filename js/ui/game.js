@@ -943,6 +943,7 @@ function drawerHtml() {
         ${iconBtn('history', 'Historial', 'data-a="logSheet"')}
         ${pc && fsOk() ? iconBtn(fsEl() ? 'minimize' : 'maximize', fsEl() ? 'Salir de pantalla completa' : 'Pantalla completa', 'data-a="fullscreen"') : ''}
         ${iconBtn('gear', 'Ajustes', 'data-a="gSettings"')}
+        ${iconBtn('burst', 'Efecto global', 'data-a="gGlobal"')}
       </div>
       <div class="dcard"><p><b>T${v.turn.n}</b> ${esc(mine ? 'Tu turno' : `Turno de ${pl(v.turn.active)?.name || ''}`)} · ${P?.life ?? 0} vida${P?.life === 1 ? '' : 's'}</p>
         <p class="mu">Mano ${z.handN} · Biblioteca ${z.lib}${P?.poison ? ` · ${P.poison} veneno` : ''}</p></div>
@@ -988,6 +989,7 @@ function rpHtml() {
       <div class="rp-ex" ${max ? '' : 'inert'}>
         ${iconBtn('school', 'Modo Aprendiz', 'data-a="learnToggle"', { cls: `learn-btn ${learnOn() ? 'on' : ''}` })}
         ${manaOn() ? iconBtn('droplet', 'Maná disponible', 'data-a="manaSheet"', { cls: 'manabar rp-mana', badge: srcs }) : ''}
+        ${iconBtn('burst', 'Efecto global', 'data-a="gGlobal"')}
         ${b.pass ? passBtn() : ''}
       </div>
       <div class="rp-sp"></div>
@@ -1197,10 +1199,12 @@ function notifyWarnings(v) {
     S.owSeen = last;
     return;
   }
-  const fresh = log.filter((e) => e.ow && e.i > S.owSeen);
+  const fresh = log.filter((e) => (e.ow || e.gfx) && e.i > S.owSeen);
   S.owSeen = Math.max(S.owSeen, last);
   for (const e of fresh.slice(-3)) {
-    if (e.by === v.me) toast(v.undo ? 'Se ha avisado al resto de jugadores (si fue un error, puedes deshacerlo)' : 'Se ha avisado al resto de jugadores', 'warn');
+    // Efecto global: todos reciben la notificación
+    if (e.gfx) toast(e.gfx, 'warn');
+    else if (e.by === v.me) toast(v.undo ? 'Se ha avisado al resto de jugadores (si fue un error, puedes deshacerlo)' : 'Se ha avisado al resto de jugadores', 'warn');
     else if (store.settings().ruleWarn !== false) toast(`⚠ ${e.ow}`, 'ow');
   }
 }
@@ -3273,7 +3277,7 @@ SHEETS.gmenu = {
       ${B('Dado de 20', 'roll', { s: 20 })}${B('Enderezar lo mío', 'untapAll')}
       ${B('Crear ficha', 'gTokensFree')}${B('Efecto a la pila', 'gAbilFree')}
       ${V()?.undo ? B('Deshacer mi última acción', 'gUndo') : ''}${B('Revelar mi mano', 'revealHand')}${r.isHost ? B('Revancha', 'rematch') : ''}
-      ${B(`${icon('gear')} Ajustes`, 'gSettings')}
+      ${B(`${icon('gear')} Ajustes`, 'gSettings')}${B('Efecto global', 'gGlobal')}
       ${fsOk() ? B(fsEl() ? 'Salir de pantalla completa' : touchDevice() ? 'Pantalla completa en horizontal' : 'Pantalla completa', 'fullscreen') : ''}
     </div>
     ${!fsOk() && touchDevice() && !standalone() ? '<p class="hint">Para jugar sin barras en iPhone: en Safari pulsa Compartir › «Añadir a pantalla de inicio», abre Mesa Proxy desde ese icono y gira el móvil.</p>' : ''}

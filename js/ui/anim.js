@@ -27,7 +27,7 @@ import { colorIndex } from '../colors.js';
 // Color del reverso de un jugador (el de su asiento)
 const backOf = (pid) => `back p${colorIndex(S.room?.view?.players?.find((p) => p.id === pid)?.color ?? 0)}`;
 
-const STAGGER = 80; // ms entre cartas que llegan a la vez
+const STAGGER = 60; // ms entre cartas que llegan a la vez (destruir todas las criaturas…)
 const FLY_MS = 650; // como en los planos de la interfaz (docs/planos)
 
 const on = () => store.settings().anim !== false && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;

@@ -157,6 +157,7 @@ export function log(st, m, extra = {}) {
   const e = { i: st.nid++, t: Date.now(), m, k: extra.k || '', by: extra.by || null };
   if (extra.to) e.to = extra.to; // solo lo ven estos jugadores
   if (extra.ow) e.ow = String(extra.ow).slice(0, 300); // aviso de acción fuera de fase: el texto de la notificación
+  if (extra.gfx) e.gfx = String(extra.gfx).slice(0, 200); // efecto global: notificación para todos
   if (extra.trig) {
     // Disparo de una carta: los móviles lo notifican; a los rivales, con su texto para que lo comprueben
     e.trig = extra.trig;
@@ -1615,7 +1616,51 @@ function describeMove(st, P, c, nm, from, to, pos) {
   return `${P.name} mueve ${what}${owner} de ${ZONE_NAMES[from] || from} a ${dest}.`;
 }
 
+const GFX_OPS = ['destroy', 'exile', 'hand', 'shuffle', 'tap', 'untap', 'counters', 'uncounters', 'pump', 'damage'];
 const ACTIONS = {
+  // Efecto global sobre el campo («destruir todas las criaturas», «+1/+1 a mis criaturas»…), en UNA sola acción (y un
+  // solo «Deshacer»). La interfaz elige los permanentes (a.iids) y qué hacer (a.op); aquí solo se toca el campo de
+  // batalla, que es público: nunca manos ni bibliotecas. Las criaturas que se queden con resistencia 0 o daño letal
+  // van al cementerio con las acciones basadas en estado (checkState, tras la acción).
+  globalFx(st, P, a, ctx) {
+    const op = String(a.op || '');
+    if (!GFX_OPS.includes(op)) return err('Efecto desconocido');
+    const cs = [...new Set(Array.isArray(a.iids) ? a.iids.slice(0, 300) : [])].map((i) => st.cards[i]).filter((c) => c && c.z === 'battlefield');
+    if (!cs.length) return err('No hay ningún permanente al que aplicarlo');
+    const n = clampInt(a.n, 1, 0, 99);
+    const x = clampInt(a.x, 0, -99, 99);
+    const k = String(a.k || '+1/+1').trim().slice(0, 24) || '+1/+1';
+    const label = String(a.label || '').replace(/\s+/g, ' ').trim().slice(0, 120) || 'efecto global';
+    const others = new Set(cs.filter((c) => c.ctrl !== P.id).map((c) => c.ctrl));
+    const libs = new Set();
+    for (const c of cs) {
+      if (op === 'destroy') moveTo(st, c, 'graveyard', ctx);
+      else if (op === 'exile') moveTo(st, c, 'exile', ctx);
+      else if (op === 'hand') moveTo(st, c, 'hand', ctx);
+      else if (op === 'shuffle') {
+        if (!c.tok) libs.add(c.owner);
+        moveTo(st, c, 'library', ctx);
+      } else if (op === 'tap') tapCard(st, c, ctx);
+      else if (op === 'untap') {
+        c.tapped = false;
+        delete c.manaGot;
+      } else if (op === 'counters') c.ctr[k] = (c.ctr[k] || 0) + n;
+      else if (op === 'uncounters') {
+        const v = Math.max(0, (c.ctr[k] || 0) - n);
+        if (v) c.ctr[k] = v;
+        else delete c.ctr[k];
+      } else if (op === 'pump') c.pump = { p: (c.pump?.p || 0) + x, t: (c.pump?.t || 0) + x };
+      else if (op === 'damage' && n) damageCard(st, c, n, ctx);
+    }
+    for (const pid of libs) {
+      shuf(st.zones[pid].library, ctx.rng);
+      shuffled(st, pid);
+    }
+    const msg = `${P.name}: ${label} (${cs.length})`;
+    // Todos reciben una notificación (gfx); si toca permanentes de otros, además se avisa (no se bloquea)
+    log(st, `${msg}.`, { k: 'stack', by: P.id, gfx: msg });
+    if (others.size) log(st, `Aviso: el efecto global de ${P.name} afecta a permanentes de ${[...others].map((pid) => pname(st, pid)).join(', ')}.`, { k: 'warn', by: P.id });
+  },
   // Ajustes de la sala durante la partida (solo el anfitrión): avisos de acciones fuera de fase
   roomSet(st, P, a, ctx) {
     const e = roomSetting(st, P, a, ctx);
