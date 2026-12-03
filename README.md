@@ -21,8 +21,7 @@ Además incluye una biblioteca de **38 mazos precon de Commander**, listos para 
 Se juega con el **móvil en vertical u horizontal y en el ordenador**:
 
 - **Móvil en vertical**: todo en una columna, con la mano y los botones abajo.
-- **Móvil en horizontal**: jugadores y fase a la izquierda, mesa en el centro y maná y botones a la derecha, al alcance del pulgar. La mano asoma por abajo y los menús salen por la derecha sin tapar toda la mesa. El botón de **pantalla completa** (arriba) quita las barras del navegador y, en Android, gira la mesa a horizontal. En iPhone, Safari no deja poner pantalla completa: hay que añadir Mesa Proxy a la pantalla de inicio y abrirla desde ese icono.
-- **Ordenador** (o tableta en horizontal): se ven a la vez tu campo y el de un rival, sentado enfrente (toca a otro jugador para cambiar de rival). Al pasar el ratón por una carta se ve en grande a la izquierda; el clic derecho abre su menú completo y la barra espaciadora pulsa el botón principal (pasar prioridad, siguiente fase…).
+- **Móvil en horizontal y ordenador** (rediseño según los planos de `docs/planos/`): sin columnas fijas. Arriba a la izquierda, el menú ☰ (un panel que se desliza por encima de la mesa con deshacer, historial, pantalla completa en el PC, ajustes, efecto global, tu ficha, «Más acciones», Rendirse y Salir), el **circulito de la música** (es el propio reproductor de YouTube; al tocarlo, sus controles) y la fase con su icono. Arriba a la derecha, la **ayuda de la fase** (?) y el botón del **panel derecho**: minimizado, solo «Robar carta» y la acción principal (el icono de la siguiente fase con «›»); ampliado, también el modo Aprendiz, el maná, el efecto global y «Pasar turno». Los botones son iconos con su nombre al pasar el ratón o al mantenerlos pulsados. La mesa ocupa casi todo y la **mano va solapada en abanico, al estilo de MTG Arena**, por encima de la zona del gesto del sistema. En el ordenador se ven a la vez tu campo y el de un rival, sentado enfrente; el clic en una carta la enseña en grande a la izquierda (otro clic la oculta), el doble clic la lanza, el clic derecho abre su menú y la barra espaciadora pulsa el botón principal. El botón de **pantalla completa** quita las barras del navegador y, en Android, gira la mesa a horizontal. En iPhone, Safari no deja poner pantalla completa: hay que añadir Mesa Proxy a la pantalla de inicio y abrirla desde ese icono.
 
 Y un modo **Sellado** («Abrir sobres»): eliges una edición (solo salen las que se vendían en sobres de draft o Play Booster), abres 6 sobres simulados (Play Booster de 14 cartas desde 2024 o Draft Booster de 15 en ediciones anteriores), construyes un mazo de al menos 40 cartas con lo que te toque más las tierras básicas que quieras, y lo juegas en solitario o en una sala con el formato «Limitado». Los sobres abiertos se guardan en el móvil hasta que abras otros. La composición de los sobres es aproximada.
 
@@ -150,9 +149,15 @@ js/
   layout.js     cómo se coloca la mesa según la pantalla (móvil en vertical, en horizontal u ordenador)
   colors.js     colores de los jugadores (reverso de sus cartas y borde de su ficha)
   mats.js       tapetes del campo de batalla (los de img/mesa/) y cómo se elige el de cada jugador
-  ui/           pantallas (con music.js: música de fondo, sfx.js: efectos de sonido, mats.js: tapete y tu imagen, universe.js: el fondo de estrellas, priotimer.js: temporizador de la prioridad, anim.js: animaciones, stats.js: estadísticas y trigfeed.js: disparos de los rivales) (inicio, mazos, buscador, sala, partida) y componentes
+  glosario.js   traducción aproximada sin conexión (palabras clave y frases habituales)
+  reversos.js   diseños de reverso incluidos y limpieza del mensaje del reverso
+  ui/           pantallas (con iconos.js: iconos SVG, tips.js: nombres de los iconos, cardview.js: texto de la carta en
+                castellano (el mismo en móvil y PC), settings.js: ajustes por secciones, phasehelp.js: ayuda de la fase,
+                globalfx.js: efecto global, backs.js: reversos personalizados, music.js: música de fondo, sfx.js: efectos de sonido, mats.js: tapete y tu imagen, universe.js: el fondo de estrellas, priotimer.js: temporizador de la prioridad, anim.js: animaciones, stats.js: estadísticas y trigfeed.js: disparos de los rivales) (inicio, mazos, buscador, sala, partida) y componentes
 assets/audio/   sonidos (Sonido_comandante.mp3: al entrar un comandante)
 data/precons.json                          listas de los mazos precon
+data/ayuda-fases.json                      textos editables de la ayuda de cada paso del turno
+docs/planos/                               planos de la interfaz, encargo y progreso del rediseño (no se sirven sin conexión)
 tools/precons.py                           genera data/precons.json
 data/booster-sets.json                     ediciones con sobres para Sellado
 tools/booster-sets.py                      genera data/booster-sets.json
@@ -212,5 +217,7 @@ Mesa Proxy es contenido de fans no oficial permitido por la Fan Content Policy. 
 La lista de ediciones con sobres sale de las definiciones de sobres de https://github.com/taw/magic-search-engine.
 
 Las listas de los mazos precon son las oficiales que publica Wizards of the Coast, recopiladas en https://github.com/taw/magic-preconstructed-decks.
+
+Los iconos de la interfaz están dibujados a partir de [Tabler Icons](https://tabler.io/icons) (licencia MIT, © Paweł Kuna) y van como SVG en línea en `js/ui/iconos.js`.
 
 Los datos y las imágenes de las cartas vienen de Scryfall. Su uso debe ser gratuito: no se puede cobrar por la app ni poner los datos tras un muro de pago. No recortes ni tapes el copyright ni el nombre del artista de las imágenes.

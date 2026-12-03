@@ -1295,11 +1295,10 @@ body.no-anim .rvc .rvf, body.no-anim .rvc .rvb { animation: none !important; tra
 .rbtn { display: grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0; border-radius: 50%; border: 1px solid var(--line); background: rgba(13, 27, 61, 0.92); color: var(--ink); cursor: pointer; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4); }
 .rbtn .ic { width: 22px; height: 22px; }
 .rbtn:active, .ib:active { filter: brightness(1.25); }
-.rbtn.sm { width: 40px; height: 40px; position: relative; }
-.rbtn.sm::before { content: ''; position: absolute; inset: -2px; }
+.rbtn.sm { width: 44px; height: 44px; position: relative; }
 .hud { position: absolute; z-index: 22; top: 6px; left: calc(var(--safe-l) + 8px); display: flex; align-items: center; gap: 8px; }
-.game.arena .music-slot { width: 44px; height: 44px; }
-.hud-phase.phase { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 2px 12px 2px 6px; border-radius: 22px; border: 1px solid var(--line); background: rgba(13, 27, 61, 0.92); color: var(--ink); font-size: 14px; white-space: nowrap; }
+.game.arena .music-slot { width: 46px; height: 46px; }
+.hud-phase.phase { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 2px 12px 2px 6px; border-radius: 22px; border: 1px solid var(--line); background: rgba(13, 27, 61, 0.92); color: var(--ink); font-size: 14px; white-space: nowrap; }
 .hud-phase.mine { border-color: rgba(58, 160, 255, 0.6); }
 .hud-phase b { font-size: 15px; }
 .hud-phase em { color: var(--ink); }
@@ -1382,8 +1381,8 @@ body.no-anim .rvc .rvf, body.no-anim .rvc .rvb { animation: none !important; tra
    Modo Aprendiz, maná disponible y «Pasar turno» */
 .game.arena > .hud-r { position: absolute; z-index: 22; top: 6px; right: calc(var(--safe-r) + 8px); display: flex; gap: 8px; }
 .game.arena > .rp { position: absolute; z-index: 20; top: var(--top); bottom: calc(var(--safe-b) + 10px); right: calc(var(--safe-r) + 8px); width: calc(var(--rpw) - 14px); display: flex; flex-direction: column; align-items: flex-end; gap: 8px; padding: 0; margin: 0; border: 0; background: none; overflow: visible; transition: width 0.25s; }
-.rp-ex { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; width: 100%; opacity: 0; pointer-events: none; transition: opacity 0.2s; }
-.rp-max .rp-ex { opacity: 1; pointer-events: auto; }
+.rp-ex { display: flex; flex-wrap: wrap; justify-content: flex-end; align-content: flex-start; gap: 8px; width: 100%; max-height: 0; overflow: hidden; opacity: 0; pointer-events: none; transition: opacity 0.2s, max-height 0.25s; }
+.rp-max .rp-ex { max-height: 70dvh; overflow: visible; opacity: 1; pointer-events: auto; }
 .rp-sp { flex: 1 1 auto; min-height: 0; }
 .rp .g-bar { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; width: 100%; margin: 0; padding: 0; background: none; border: 0; }
 .rp .g-bar .btn { width: auto; }
@@ -1572,3 +1571,7 @@ body[data-screen='game'] #sheet .sheet.modal { top: calc(50% + 26px); max-height
 .bc-frame { justify-self: center; width: min(190px, 50vw); aspect-ratio: 63 / 88; border-radius: 6%; overflow: hidden; border: 2px solid var(--brass); touch-action: none; cursor: grab; }
 .bc-frame canvas { width: 100%; height: 100%; display: block; }
 @media (max-height: 420px) { .bc-frame { width: min(150px, 40vw); } }
+
+/* el circulito de la música: 46 px con el borde (la zona táctil, 44 px por dentro) */
+#music { width: 46px; height: 46px; }
+.game.tall .music-slot { width: 46px; height: 46px; }
