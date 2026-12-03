@@ -615,7 +615,7 @@ A.handPayable = (iid) => {
   return !!c && payOk(c);
 };
 // Pulsación larga en una carta de la mano: en el móvil, la carta en grande; con ratón (clic derecho), su menú
-A.handLp = (ds) => (lastPointer() === 'mouse' ? A.cardMenu(ds) : showZoom(ds.i));
+A.handLp = (ds) => (lastPointer() === 'mouse' ? A.cardMenu(ds) : A.handSelect(ds.i));
 // Aviso pequeño encima de la mano («Toca otra vez o arrastra para lanzar», «Puede que no tengas maná suficiente»)
 let hintT = 0;
 A.handHint = (text, ms = 0) => {
@@ -1094,6 +1094,7 @@ SCREENS.game = {
       ${guideHtml()}
       ${focus ? rivalHtml(focus) : ''}
       ${mesaHtml(focus ? [focus, v.me] : [v.me], { chip: true })}
+      <div class="mesa-slot" aria-hidden="true"></div>
       <div class="mebar">${manaBarHtml(true)}</div>
       <div class="hand fan" data-keep="hand" style="--n:${v.zones[v.me].hand.length || 1}">${handHtml()}</div>
       <footer class="g-bar">${barHtml()}</footer>
@@ -1452,6 +1453,11 @@ A.handSelect = (iid) => {
   S.handSel = iid || null;
   A.payHint(S.handSel);
   if (!iid && document.getElementById('handHint')?.textContent.startsWith('Toca otra vez')) A.handHint('');
+  // La carta elegida se eleva (sin repintar la pantalla)
+  document.querySelectorAll('#app .hand .hslot').forEach((x) => x.classList.toggle('sel', !!iid && x.dataset.hs === iid));
+  // Móvil: con la carta elevada, su información encima de la mano (en el PC se ve al hacer clic)
+  if (iid && lastPointer() !== 'mouse' && V()?.cards[iid]?.z === 'hand') requestAnimationFrame(() => S.handSel === iid && showZoom(iid, { peek: true }));
+  else if (zoomEl?.classList.contains('peek')) closeZoom();
 };
 A.handZoom = (ds) => showZoom(ds.i);
 document.addEventListener(
@@ -1484,33 +1490,56 @@ function dragShort(iid) {
   m.innerHTML = `Puede que no tengas maná suficiente${cp.plan.missing ? ` · te falta ${symText(costText(cp.plan.missing))}` : ''}`;
   document.body.appendChild(m);
 }
-// En el ordenador, también al pasar el ratón por una carta de la mano
+// En el ordenador, al pasar el ratón por una carta de la mano, esa carta sube, se endereza y queda por encima (.hov);
+// si se puede pagar, además se iluminan sus fuentes. La carta se elige con el sitio de cada una SIN elevar (las cajas
+// de las cartas, giradas con el abanico): de las que contienen el puntero, la de más arriba en el abanico. Así la
+// carta elevada, que es más grande, no le roba el ratón a sus vecinas. Encima de la parte que sobresale de la
+// elevada, sigue siendo esa.
 let hoverIid = null;
-const hoverCard = (t) => t?.closest?.('#app .hand .hcard[data-i]');
-document.addEventListener('pointerover', (e) => {
-  if (e.pointerType !== 'mouse') return;
-  const el = hoverCard(e.target);
-  if (!el) {
-    // Si la mesa se redibujó con el ratón encima, la carta vieja ya no existe y no llega su «pointerout»: se apaga
-    // al entrar en cualquier otra cosa
-    if (hoverIid) {
-      const was = hoverIid;
-      hoverIid = null;
-      if (payHi?.iid === was && !lookingAt(was)) A.payHint(null);
-    }
-    return;
-  }
-  if (el.dataset.i === hoverIid) return;
-  hoverIid = el.dataset.i;
-  if (!payHi || payHi.iid !== hoverIid) A.payHint(hoverIid);
-});
-document.addEventListener('pointerout', (e) => {
-  if (e.pointerType !== 'mouse' || !hoverIid) return;
-  const el = hoverCard(e.target);
-  if (!el || hoverCard(e.relatedTarget) === el) return;
+function handCardAt(x, y) {
+  const hand = document.querySelector('#app .hand');
+  if (!hand) return null;
+  const hr = hand.getBoundingClientRect();
+  let best = null;
+  [...hand.querySelectorAll(':scope > .hslot')].forEach((slot, k) => {
+    // El punto, pasado a las coordenadas de la carta sin girar (deshaciendo el giro del abanico)
+    const st = getComputedStyle(slot);
+    const m = st.transform && st.transform !== 'none' ? new DOMMatrix(st.transform) : new DOMMatrix();
+    const [ox, oy] = st.transformOrigin.split(' ').map(parseFloat);
+    const L = hr.left + hand.clientLeft + slot.offsetLeft - hand.scrollLeft;
+    const T = hr.top + hand.clientTop + slot.offsetTop;
+    const p = new DOMPoint(x - L - ox, y - T - oy).matrixTransform(m.inverse());
+    const lx = p.x + ox;
+    const ly = p.y + oy;
+    if (lx >= 0 && lx <= slot.offsetWidth && ly >= 0 && ly <= slot.offsetHeight && (!best || k > best.k)) best = { iid: slot.dataset.hs, k };
+  });
+  if (best) return best.iid;
+  // Sobre la parte de la carta elevada que sobresale de su sitio, sigue siendo esa
+  const up = hoverIid && hand.querySelector('.hslot.hov .hcard > :is(img, .txtcard)')?.getBoundingClientRect();
+  return up && x >= up.left && x <= up.right && y >= up.top && y <= up.bottom ? hoverIid : null;
+}
+function setHover(iid) {
+  if (iid === hoverIid) return;
   const was = hoverIid;
-  hoverIid = null;
-  if (payHi?.iid === was && !lookingAt(was)) A.payHint(null);
+  hoverIid = iid;
+  document.querySelectorAll('#app .hand .hslot').forEach((x) => x.classList.toggle('hov', !!iid && x.dataset.hs === iid));
+  if (iid) {
+    if (!payHi || payHi.iid !== iid) A.payHint(iid);
+  } else if (payHi?.iid === was && !lookingAt(was)) A.payHint(null);
+}
+document.addEventListener('pointermove', (e) => {
+  if (e.pointerType !== 'mouse' || S.screen !== 'game' || document.body.classList.contains('hand-drag')) return;
+  const hand = document.querySelector('#app .hand');
+  if (!hand) return setHover(null);
+  setHover(handCardAt(e.clientX, e.clientY));
+});
+document.addEventListener('pointerleave', () => setHover(null));
+// Si la mano se repinta con el ratón encima, la carta elevada sigue elevada
+afterRender.push(() => {
+  if (!hoverIid) return;
+  const el = document.querySelector(`#app .hand .hslot[data-hs="${CSS.escape(hoverIid)}"]`);
+  if (el) el.classList.add('hov');
+  else hoverIid = null;
 });
 // Se apaga cuando ya no se está mirando esa carta
 const lookingAt = (iid) => zoomEl?.dataset.i === iid || topSheet()?.iid === iid || document.body.classList.contains('hand-drag');
@@ -1526,13 +1555,26 @@ afterRender.push(() => {
 // Al inclinar el tapete, su borde de arriba se aleja y deja un hueco vacío encima (y lo de abajo se sale). Como los
 // márgenes negativos de la plantilla, pero medido: se sube el tapete lo que mide ese hueco.
 function fitPlanes() {
+  fitTall();
   document.querySelectorAll('#app .mesa3d > .plane').forEach((pl) => {
     if (pl.closest('.game.arena')) return fitArena(pl);
     pl.style.setProperty('--pull', '0px');
     const box = pl.parentElement;
-    const gap = pl.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - 6;
+    const gap = pl.getBoundingClientRect().top - box.getBoundingClientRect().top - parseFloat(getComputedStyle(box).paddingTop) + box.scrollTop - 6;
     if (gap > 2) pl.style.setProperty('--pull', `${-Math.round(gap)}px`);
   });
+}
+// Móvil en vertical: la mesa ocupa toda la pantalla, por detrás de las barras (que son capas transparentes). Su
+// tapete se coloca en el hueco que dejan las barras (.mesa-slot), para que se vea entero.
+function fitTall() {
+  const g = document.querySelector('#app .game.tall');
+  const m = g?.querySelector(':scope > .mesa3d');
+  const slot = g?.querySelector(':scope > .mesa-slot');
+  if (!m || !slot) return;
+  const gr = g.getBoundingClientRect();
+  const sr = slot.getBoundingClientRect();
+  m.style.setProperty('--ft', `${Math.max(0, Math.round(sr.top - gr.top))}px`);
+  m.style.setProperty('--fb', `${Math.max(0, Math.round(gr.bottom - sr.bottom))}px`);
 }
 // Móvil en horizontal y PC: el tapete inclinado ocupa todo el alto entre la barra de arriba y la mano. Se mide cuánto
 // encoge al inclinarse y se alarga lo justo para que, ya inclinado, llene el hueco (si lo de dentro no cabe, se desliza).
@@ -1611,15 +1653,16 @@ export function closeZoom() {
 // Lleva debajo una sombra suave, la imagen completa de Scryfall (sin recortar copyright ni artista), el texto en
 // castellano (cardview.js) y, si está en tu mano y la puedes pagar, «Lanzar». Nunca enseña una carta oculta de otro.
 const pcView = () => lastPointer() === 'mouse' && S.layout !== 'tall';
-function showZoom(iid, { pc = pcView() } = {}) {
+function showZoom(iid, { pc = pcView(), peek = false } = {}) {
   closeZoom();
+  if (peek) pc = false;
   const v = V();
   const c = v.cards[iid];
   const d = c && def(c.def);
   if (!c || !d || (c.down && c.ctrl !== v.me && c.owner !== v.me)) return;
   const z = { face: c.face || 0 };
   const el = document.createElement('div');
-  el.className = `zoomv ${pc ? 'pcv' : ''}`;
+  el.className = `zoomv ${pc ? 'pcv' : ''} ${peek ? 'peek' : ''}`;
   el.dataset.i = iid;
   el.dataset.z = c.z;
   payHi = payGlow(iid);
@@ -1644,6 +1687,14 @@ function showZoom(iid, { pc = pcView() } = {}) {
     const flip = d.faces?.length > 1 ? `<p class="zv-hint">${pc ? 'Haz clic' : 'Toca'} en la carta para ver la otra cara</p>` : '';
     const cast = mineHand && V().cards[iid]?.z === 'hand' && payOk(V().cards[iid]) ? `<button class="btn primary" data-a="zoomCast" data-i="${esc(iid)}">${land ? 'Jugar tierra' : 'Lanzar'}</button>` : '';
     const acts = `<div class="zv-acts">${cast}<button class="btn" data-a="zoomMenu" data-i="${esc(iid)}">Acciones</button><button class="btn" data-a="zoomClose">Cerrar</button></div>`;
+    if (peek) {
+      // Móvil, primer toque en una carta de la mano: su información en un panel encima de la mano
+      const ok = payOk(V().cards[iid] || c);
+      const hint = `<p class="pk-h ${ok ? '' : 'no'}">${ok ? `Toca otra vez o arrastra para ${land ? 'jugarla' : 'lanzarla'}` : 'Puede que no tengas maná suficiente'}</p>`;
+      const pacts = `<div class="zv-acts">${cast}<button class="btn" data-a="zoomMenu" data-i="${esc(iid)}">Acciones</button><button class="btn" data-a="peekClose">Cerrar</button></div>`;
+      el.innerHTML = `<div class="pk"><div class="zv-box">${big}</div><div class="pk-t">${hint}${tr}</div>${pacts}</div>`;
+      return;
+    }
     el.innerHTML = `<div class="zv-box"><div class="zv-shadow" aria-hidden="true"></div>${big}</div>${flip}${pay}${acts}${tr}`;
   };
   el.addEventListener('click', (e) => {
@@ -1659,8 +1710,47 @@ function showZoom(iid, { pc = pcView() } = {}) {
   document.body.appendChild(el);
   zoomEl = el;
   if (pc) placePcZoom(el, iid);
+  if (peek) placePeek(el, iid);
   paintPayHi();
 }
+// El panel del primer toque (móvil): encima de la mano y sin tapar la carta elevada. Si encima de la mano no hay
+// sitio (móvil en horizontal), al lado contrario de la carta, también por encima de la mano.
+function placePeek(el, iid) {
+  const vw = innerWidth;
+  const top = (document.querySelector('#app .hud, #app .g-top')?.getBoundingClientRect().bottom || 0) + 6;
+  const cards = [...document.querySelectorAll('#app .hand .hslot:not(.sel) .hcard')].map((x) => x.getBoundingClientRect()).filter((r) => r.height);
+  const handTop = cards.length ? Math.min(...cards.map((r) => r.top)) : innerHeight - 160;
+  // Dónde queda la carta ya elevada (la animación aún no ha terminado): su sitio sin girar, 1,3× desde abajo y un 30 % más arriba
+  const slot = document.querySelector(`#app .hand .hslot[data-hs="${CSS.escape(iid)}"]`);
+  const hr = slot?.offsetParent?.getBoundingClientRect();
+  let lifted = null;
+  if (slot && hr) {
+    const w = slot.offsetWidth;
+    const h = slot.offsetHeight;
+    const cx = hr.left + slot.offsetLeft + w / 2;
+    const bottom = hr.top + slot.offsetTop + h - 0.3 * h;
+    lifted = { left: cx - 0.65 * w, right: cx + 0.65 * w, top: bottom - 1.3 * h, width: 1.3 * w };
+    // En vertical la mano se desplaza de lado y recorta lo que sobresale por arriba
+    const hand = slot.closest('.hand');
+    if (hand && getComputedStyle(hand).overflowY !== 'visible') lifted.top = Math.max(lifted.top, hand.getBoundingClientRect().top);
+  }
+  const rp = document.querySelector('#app .game.arena > .rp')?.getBoundingClientRect();
+  const maxR = rp && rp.width && rp.left > vw / 2 ? rp.left - 6 : vw - 8;
+  const box = { left: 8, right: maxR, top, bottom: handTop - 6 };
+  if (lifted && lifted.top < box.bottom) {
+    // La carta elevada sube por encima de la mano: o el panel acaba encima de ella, o va a su lado
+    if (lifted.top - 6 - top >= 150) box.bottom = lifted.top - 6;
+    else if (lifted.left + lifted.width / 2 < vw / 2) box.left = lifted.right + 8;
+    else box.right = lifted.left - 8;
+  }
+  const w = Math.max(160, Math.min(box.right - box.left, 460));
+  const h = Math.max(110, Math.min(box.bottom - box.top, 300));
+  const left = Math.max(4, Math.min(vw - w - 4, box.left + (box.right - box.left - w) / 2));
+  Object.assign(el.style, { left: `${Math.round(left)}px`, top: `${Math.round(Math.max(top, box.bottom - h))}px`, width: `${Math.round(w)}px`, height: `${Math.round(h)}px` });
+  // Estrecho (móvil en horizontal): sin la imagen, que ya se ve en grande en la propia carta elevada
+  el.classList.toggle('narrow', w < 330);
+}
+A.peekClose = () => A.handSelect(null);
 // En el PC la carta ampliada va a la izquierda, por encima de la mesa (con el modo zurdo, a la derecha). Si así tapara
 // la carta en la que se ha hecho clic, se pone al otro lado de la mesa: un segundo clic en esa carta tiene que poder
 // ocultarla.
@@ -1708,7 +1798,7 @@ function refreshCardText() {
   if (box && S.inspect) box.innerHTML = inspectHtml();
 }
 document.addEventListener('mesa:tr', () => S.screen === 'game' && refreshCardText());
-escClosers.push({ p: 1, fn: () => (zoomEl ? (closeZoom(), true) : false) }, { p: 5, fn: () => S.screen === 'game' && closeDrawer() });
+escClosers.push({ p: 1, fn: () => (zoomEl ? (zoomEl.classList.contains('peek') ? A.handSelect(null) : closeZoom(), true) : false) }, { p: 5, fn: () => S.screen === 'game' && closeDrawer() });
 afterRender.push(() => S.screen !== 'game' && closeZoom());
 
 function sheetCard() {

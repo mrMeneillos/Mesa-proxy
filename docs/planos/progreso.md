@@ -1,6 +1,6 @@
 # Rediseño de la interfaz de partida · progreso
 
-**TERMINADO** (3 de diciembre de 2026). Falta probarlo en móviles y PC reales (ver al final).
+Primera tarea (bloques 1 a 14): **TERMINADO** (3 de diciembre de 2026), ya en `main`. Tarea de continuación (puntos 17, 15, 18 y 16): en marcha, ver la segunda tabla.
 
 Rama: `rediseno-interfaz` (nunca a `main`). Planos: `docs/planos/planos-interfaz.html`. Encargo: `docs/planos/prompt-interfaz.md`.
 
@@ -22,6 +22,16 @@ Estados: **pendiente** · **hecho** · **con problemas**.
 | 12 | 12. Reversos de carta personalizados | hecho | Ajustes > Mesa: «Reverso de mis cartas» (color del jugador, 5 diseños CSS —runas, noche estrellada, escamas, vidriera, bosque— o subir imagen) y «Ver reversos personalizados de otros jugadores». Imagen: JPG/PNG/WebP ≤ 10 MB, recorte 63:88 que se mueve y amplía, 300 × 418 WebP ≤ ~60 KB (baja la calidad hasta que cabe), en IndexedDB, con botón para borrarla. Red (añadido, sin tocar lo demás): el invitado manda `{t:'back'}` al conectar y al cambiar; el anfitrión (`setBack`) lo guarda y lo reenvía a los demás; al entrar, recibe los de todos (`{t:'backs'}`). Los diseños viajan por id. `js/reversos.js` limpia el mensaje (solo `{k:'d',id}` o `{k:'img',data}`; nada de cartas). La imagen va en una regla CSS por jugador sobre el reverso de color (si falla o tarda, se ve el color). |
 | 13 | 13. Requisitos | hecho | Zona táctil ≥ 44 px (comprobado con un script en 640 × 360, 1280 × 720 y 360 × 780: solo queda la vida del tapete, que mide 44 px pero se ve más baja por la inclinación); sin desbordes en 640 × 360 ni en 1280 × 720 (el panel ampliado se reparte en dos columnas). Vertical como antes con los mismos iconos (barra de abajo y ? arriba). Esc: carta ampliada → hojas/ajustes → ayuda → música → menú. `sw.js` v61 con los archivos nuevos (sin `docs/planos/`). README: Tabler Icons citado y estructura actualizada. |
 | 14 | 14. Pruebas | hecho | **npm test** (199): lista de música (id de YouTube en todos los formatos, no válidos, repetidos, máximo 50), pista aleatoria (nunca repite la anterior, lista vacía = sin música, salta las que fallan), textos de la ayuda de las fases y mensaje del reverso (`tests/music.test.js`, `tests/interfaz.test.js`); avisos fuera de fase y efectos globales ya estaban (`tests/avisos.test.js`, `tests/globalfx.test.js`). El cálculo de maná (`js/mana.js`) no ha cambiado: siguen sus pruebas. **Chrome:** `run.py` puesto al día con la interfaz nueva y ampliado: lanza también `traduccion.py` (PC 1920 × 1080 y móvil 640 × 360, las tres fuentes) e `interfaz.py` (nueva: partida a 3, ver el README). `learn.py`, `partec.py`, `mesa3d.py`, `sim.py` y `rules.py` también, al día (sin quitar comprobaciones; solo lo que ha cambiado a propósito). Ayudas comunes en `tests/e2e/ui.py` (la mano solapada se toca en la parte que se ve). YouTube simulado responde también a oEmbed. |
+
+
+### Tarea de continuación (orden: 17, 15, 18, 16)
+
+| Orden | Punto | Estado | Notas |
+|---|---|---|---|
+| 15 | 17. Mesa completa, capas superpuestas y elevación de cartas | hecho | La mesa ocupa toda la pantalla; barras, paneles y mano son capas transparentes (pointer-events solo en lo que se toca). PC: hover exacto por geometría (sube, crece, se endereza, vecinas se apartan). Móvil: primer toque eleva la carta y abre un panel de información con «Lanzar» que no tapa la carta ni la mano. Pruebas en `interfaz.py` (run_layers, run_hand) y `mesa3d.py`. |
+| 16 | 15. Símbolos para acciones de carta, contadores y estados | pendiente | |
+| 17 | 18. Botones rápidos: crear fichas y añadir contadores | pendiente | |
+| 18 | 16. Repartir el daño de combate entre varios bloqueadores | pendiente | |
 
 ## Arreglos que han salido al pasar las pruebas (bloque 14)
 

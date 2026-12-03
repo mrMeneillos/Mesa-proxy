@@ -51,18 +51,15 @@ window.addEventListener(
         play(iid);
         return;
       }
-      if (A.handPayable && !A.handPayable(iid)) {
-        A.handSelect?.(null);
-        A.handHint?.('Puede que no tengas maná suficiente', 1800);
-        return;
-      }
-      if (store.settings().oneTap) {
+      // Primer toque: la carta se eleva y se ve su información (si no se puede pagar, el panel lo avisa y no se
+      // ilumina nada; aun así, el segundo toque o arrastrarla la lanzan: las reglas se avisan, no se bloquean)
+      if (store.settings().oneTap && (!A.handPayable || A.handPayable(iid))) {
         navigator.vibrate?.(10);
         play(iid);
         return;
       }
+      A.handHint?.('');
       A.handSelect?.(iid);
-      A.handHint?.('Toca otra vez o arrastra para lanzar', 2600);
       return;
     }
     if (tap && tap.iid === iid) {

@@ -460,8 +460,9 @@ def hover_and_tap(a, b):
     a.wait_for_selector('.zoomv')
     a.locator('.zoomv').click(position={'x': 5, 'y': 5})
     a.wait_for_selector('.zoomv', state='detached')
-    # Tocar fuera la suelta
-    a.locator('.g-top .g-title').tap()
+    # Tocar fuera (el campo) la suelta
+    sb = a.locator('#app .mesa-slot').bounding_box()
+    a.touchscreen.tap(sb['x'] + 3, sb['y'] + sb['height'] / 2)
     until(lambda: a.locator('.hand .hslot.sel').count() == 0 and a.locator('.hand .hcard.lift').count() == 0, 3, 'tocar fuera la suelta')
     # Segundo toque: la lanza (se abre la hoja para elegir el objetivo)
     bolt.tap()
@@ -473,17 +474,19 @@ def hover_and_tap(a, b):
     assert a.locator('.pchip.tgt-ok').count() >= 1, 'las fichas de los objetivos válidos se resaltan'
     shot(a, 'tap-02-lanzar')
     close_sheets(a)
-    # Una que no se puede pagar: no se eleva ni ilumina nada y avisa «Puede que no tengas maná suficiente»; tocarla otra
-    # vez tampoco la lanza (arrastrándola, sí: las reglas se avisan, no se bloquean)
+    # Una que no se puede pagar: se eleva y enseña su información (que avisa «Puede que no tengas maná suficiente»),
+    # sin iluminar nada; el segundo toque la lanza igualmente (se explica qué falta: las reglas se avisan)
     x, y = hand_point(a, 'Serra Angel')
     a.touchscreen.tap(x, y)
-    until(lambda: 'Puede que no tengas maná suficiente' in (a.evaluate("document.getElementById('handHint')?.textContent") or ''), 3, 'aviso de maná')
-    assert a.locator('.hand .hslot.sel').count() == 0 and a.locator('.hand .hcard.lift').count() == 0 and a.locator('#app .board .cd.pay-hi').count() == 0
+    a.wait_for_selector('.zoomv.peek', timeout=3000)
+    until(lambda: a.locator('.hand .hslot.sel img[alt="Serra Angel"]').count() == 1, 3, 'el Ángel se elige')
+    assert a.locator('.hand .hcard.lift').count() == 0 and a.locator('#app .board .cd.pay-hi').count() == 0
+    assert 'Puede que no tengas maná suficiente' in a.inner_text('.zoomv.peek .pk-h')
     shot(a, 'tap-03-sin-mana')
     time.sleep(0.3)
-    a.touchscreen.tap(x, y)
-    time.sleep(0.5)
-    assert not a.locator('#sheet.open').count(), 'tocarla otra vez no la lanza'
+    a.touchscreen.tap(*hand_point(a, 'Serra Angel'))
+    a.wait_for_selector('#sheet.open .nomana', timeout=5000)
+    close_sheets(a)
 
 
 def touch_path(p, pts):

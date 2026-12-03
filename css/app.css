@@ -1582,3 +1582,80 @@ body[data-layout='wide'] #sheet .sheet.up.gfx-sheet .sheet-b { display: grid; ov
 /* el circulito de la música: 46 px con el borde (la zona táctil, 44 px por dentro) */
 #music { width: 46px; height: 46px; }
 .game.tall .music-slot { width: 46px; height: 46px; }
+
+/* ==========================================================================
+   Punto 17: el campo ocupa toda la pantalla y lo demás son capas superpuestas (sin «barreras invisibles»)
+   - .g-main (el campo) va de borde a borde (inset 0). Sus márgenes interiores dejan el tapete entero a la vista
+     entre la barra de arriba, el panel derecho y la mano, pero lo que hay alrededor también es campo.
+   - La barra de arriba, el panel derecho, la pastilla de preguntas y la mano son capas transparentes con
+     pointer-events: none: solo los botones y las cartas reciben toques; un toque en un hueco llega al campo.
+   ========================================================================== */
+.game.arena { --padb: calc(var(--handh) + var(--gap-b) - 6px); }
+.game.arena > .g-main { top: 0; bottom: 0; left: 0; right: 0; padding: var(--top) calc(var(--rpw) + var(--safe-r)) var(--padb) calc(var(--safe-l) + 4px); transition: padding 0.25s; }
+.game.arena.lefty > .g-main { left: 0; right: 0; padding-left: calc(var(--rpw) + var(--safe-l)); padding-right: calc(var(--safe-r) + 4px); }
+/* Con varios rivales en el PC, los asientos de los lados llegan hasta abajo (la mano solo ocupa el centro) */
+.game.arena.split > .g-main:has(> .table.has-l, > .table.has-r) { padding-bottom: 6px; }
+.game.arena.split > .g-main > .table:is(.has-l, .has-r) > .seat.sm { padding-bottom: calc(var(--padb) - 6px); }
+.game.arena > :is(.hud, .hud-r, .ask, .rp, .hand) { pointer-events: none; background: none; }
+.game.arena > :is(.hud, .hud-r) > *, .game.arena > .ask > * > *, .game.arena .rp .g-bar > *, .game.arena.rp-max .rp-ex > *, .game.arena > .hand > .hslot { pointer-events: auto; }
+.game.arena > .ask > :is(.mull, .over, .bar-pill) { pointer-events: auto; }
+/* Cada botón lleva su propio fondo semitransparente (sin franjas a todo el ancho) */
+.game.arena .rp .ib, .game.arena .rp .btn:not(.primary) { background: rgba(10, 20, 48, 0.78); }
+
+/* ---------- Elevar cartas de la mano en el PC: la carta bajo el ratón sube, se endereza y queda por encima ----------
+   La decide game.js con el sitio de cada carta sin elevar (.hov), para que la elevada no robe el ratón a sus
+   vecinas. Si se puede pagar, además se iluminan sus fuentes (.lift); si no, sube igual, algo apagada. */
+.game.arena .hand.fan .hslot.hov { z-index: 60; }
+.game.arena .hand.fan .hslot.hov .hcard > :is(img, .txtcard) { translate: 0 -30px; scale: 1.15; rotate: calc(-1 * var(--fa, 0deg)); transition: translate 0.12s, scale 0.12s, rotate 0.12s, box-shadow 0.12s; }
+.game.arena .hand.fan .hslot.hov ~ .hslot .hcard > :is(img, .txtcard) { translate: 16px 0; }
+.game.arena .hand.fan .hslot:has(~ .hslot.hov) .hcard > :is(img, .txtcard) { translate: -16px 0; }
+.game.arena .hand.fan .hslot.hov .hcard.np > :is(img, .txtcard) { filter: brightness(0.78) grayscale(0.35); }
+
+/* ---------- Móvil: el primer toque eleva la carta (1,3×, por delante de las demás) y enseña su información ---------- */
+.game .hand.fan .hslot.sel .hcard > :is(img, .txtcard),
+.game .hand.fan .hslot.sel .hcard.lift > :is(img, .txtcard),
+.game .hand.fan .hslot.sel .hcard.ok > :is(img, .txtcard) { translate: 0 -30%; scale: 1.3; rotate: calc(-1 * var(--fa, 0deg)); box-shadow: 0 0 0 2px #7fb0ff, 0 16px 28px rgba(0, 0, 0, 0.7); }
+.game .hand.fan .hslot.sel .hcard.np > :is(img, .txtcard) { filter: brightness(0.8) grayscale(0.3); }
+/* Panel de información (la carta ampliada en pequeño): encima de la mano, sin tapar la carta elevada */
+.zoomv.peek { inset: auto; display: block; padding: 0; background: none; -webkit-backdrop-filter: none; backdrop-filter: none; overflow: visible; z-index: 46; pointer-events: none; animation: none; }
+.zoomv.peek .pk { pointer-events: auto; display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; gap: 6px 10px; height: 100%; padding: 8px; border-radius: 12px; background: rgba(9, 18, 42, 0.96); border: 1px solid #7fb0ff; box-shadow: 0 12px 30px rgba(0, 0, 0, 0.6); }
+.zoomv.peek .zv-box { grid-row: 1 / 3; align-self: start; height: 100%; max-height: 100%; }
+.zoomv.peek .zv-card { width: auto; height: 100%; max-height: 100%; aspect-ratio: 488 / 680; box-shadow: 0 6px 16px rgba(0, 0, 0, 0.6); }
+.zoomv.peek .zv-shadow { display: none; }
+.zoomv.peek .pk-t { min-height: 0; overflow-y: auto; display: grid; align-content: start; gap: 4px; font-size: 13px; scrollbar-width: thin; }
+.zoomv.peek .pk-t .cinfo, .zoomv.peek .pk-t .zv-tr { width: auto; padding: 0; border: 0; background: none; font-size: 13px; }
+.zoomv.peek .pk-h { margin: 0; font-size: 13px; color: #ffe08a; }
+.zoomv.peek .pk-h.no { color: #ffb4a8; }
+.zoomv.peek .zv-acts { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-start; }
+.zoomv.peek .zv-acts .btn { min-height: 44px; padding: 4px 12px; }
+.zoomv.peek .zv-pay { display: none; }
+.zoomv.peek.narrow .pk { grid-template-columns: minmax(0, 1fr); }
+.zoomv.peek.narrow .zv-box { display: none; }
+.game .hand.fan :is(.hslot.sel, .hslot.hov) .hcard { opacity: 1; }
+
+/* Punto 17 en vertical: la mesa va de borde a borde por detrás; las barras (arriba, fase, maná, mano y botones) son
+   capas transparentes por encima, sin franjas de fondo y sin bloquear los toques en sus huecos. El tapete se coloca
+   en el hueco que dejan (.mesa-slot, medido en fitTall) para que se vea entero. */
+.game.tall { position: relative; }
+.game.tall > .mesa3d { position: absolute; inset: 0; z-index: 0; flex: none; padding: var(--ft, 0px) 4px var(--fb, 0px); }
+.game.tall > .mesa-slot { flex: 1 1 0; min-height: 0; pointer-events: none; }
+.game.tall > :not(.mesa3d) { position: relative; z-index: 1; }
+.game.tall > :is(.g-top, .players, .pbar, .stackp, .mull, .guide, .rival, .mebar, .hand, .g-bar, .netwarn, .over) { pointer-events: none; }
+.game.tall > :is(.g-top, .pbar, .mebar, .hand, .g-bar) { background: none; border-color: transparent; }
+.game.tall > :not(.mesa3d) :is(button, a, input, select, summary, [role='button'], [data-a], .hslot, .manabar, .stackp li, .guide) { pointer-events: auto; }
+.game.tall > .mull, .game.tall > .over, .game.tall > .stackp, .game.tall > .guide { pointer-events: auto; }
+.game.tall .g-top .icon-btn { background: rgba(10, 20, 48, 0.7); border-radius: 50%; }
+.game.tall .g-top .g-title { visibility: hidden; }
+.game.tall .pbar .phase, .game.tall .pbar :is(button, .btn) { background: rgba(10, 20, 48, 0.7); border-radius: 10px; }
+.game.tall .mebar .manabar { background: rgba(10, 20, 48, 0.78); }
+.game.tall .g-bar .btn:not(.primary) { background: rgba(10, 20, 48, 0.78); }
+/* En horizontal y en el PC la carta elegida ya se endereza entera (su sitio deja de girar): sin contragiro */
+.game.arena .hand.fan .hslot.sel .hcard > :is(img, .txtcard) { rotate: none; }
+/* La pila, la guía del aprendiz y los avisos de conexión son capas encima del campo: no le quitan alto al tapete
+   (si ocuparan sitio en la columna, el tapete se encogería y se vería cortado) */
+.game.arena > .g-main > :is(.stackp, .guide, .netwarn) { position: absolute; z-index: 15; top: var(--top); margin: 0; }
+.game.arena > .g-main > .stackp { right: calc(var(--rpw) + var(--safe-r) + 4px); width: min(440px, 58%); max-height: min(46dvh, 360px); }
+.game.arena > .g-main > .guide { left: calc(var(--safe-l) + 8px); width: min(400px, 44%); max-height: 46dvh; overflow-y: auto; }
+.game.arena > .g-main > .netwarn { left: 50%; transform: translateX(-50%); }
+.game.arena.lefty > .g-main > .stackp { right: auto; left: calc(var(--rpw) + var(--safe-l) + 4px); }
+.game.arena.lefty > .g-main > .guide { left: auto; right: calc(var(--safe-r) + 8px); }

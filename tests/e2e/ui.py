@@ -46,6 +46,10 @@ def hand_click(p, name, nth=0, button='left', click_count=1):
     for k in range(6):
         loc = hand_loc(p, name, nth)
         try:
+            # Con el ratón encima de otra carta, esa está elevada y tapa a sus vecinas: primero, fuera de la mano
+            if p.locator('#app .hand .hslot.hov').count():
+                p.mouse.move(2, p.viewport_size['height'] // 3)
+                time.sleep(0.15)
             loc.wait_for(state='visible', timeout=5000)
             loc.scroll_into_view_if_needed(timeout=3000)  # en vertical la mano puede desplazarse de lado
             iid = loc.get_attribute('data-i')

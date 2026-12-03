@@ -37,7 +37,7 @@ _cwd = os.getcwd()
 os.chdir(HERE)
 exec(open(os.path.join(HERE, 'rules.py'), encoding='utf-8').read().split('\nwith sync_playwright() as pw:')[0])
 os.chdir(_cwd)
-from ui import hand_loc, hand_click, hand_point, touch_hold, arena, open_drawer, close_drawer, open_settings, no_overlap  # noqa: E402
+from ui import VISIBLE_JS, hand_loc, hand_click, hand_point, touch_hold, arena, open_drawer, close_drawer, open_settings, no_overlap  # noqa: E402
 
 SHOTS = '/tmp/shots-interfaz'
 os.makedirs(SHOTS, exist_ok=True)
@@ -492,26 +492,81 @@ def run_ui(browser):
     return ana, luis, marta, code
 
 
+def run_layers(ana, luis, marta):
+    """Punto 17: el campo ocupa toda la pantalla y las barras, el panel y la mano son capas transparentes."""
+    step('Capas: el tapete se ve entero, los huecos de la barra y de la mano son campo, y una carta del campo junto a la mano se toca')
+    for p in (ana, luis):
+        vw, vh = p.viewport_size['width'], p.viewport_size['height']
+        g = box(p, '#app .g-main')
+        assert g['x'] <= 1 and g['y'] <= 1 and g['width'] >= vw - 2 and g['height'] >= vh - 2, f'el campo ocupa toda la pantalla: {g}'
+        pl = box(p, '#app .mesa3d .side.mine')
+        assert pl['x'] >= 0 and pl['y'] >= 0 and pl['x'] + pl['width'] <= vw + 1 and pl['y'] + pl['height'] <= vh + 1, f'tu tapete entero: {pl}'
+        bgs = p.evaluate("[...document.querySelectorAll('#app .game > :is(.hud, .hud-r, .rp, .hand, .ask)')].map((e) => [e.className, getComputedStyle(e).backgroundColor, getComputedStyle(e).backgroundImage, getComputedStyle(e).pointerEvents])")
+        for cls, bc, bi, pe in bgs:
+            assert bc in ('rgba(0, 0, 0, 0)', 'transparent') and bi == 'none' and pe == 'none', (cls, bc, bi, pe)
+        # Un hueco entre los botones de arriba y otro junto a la mano: llegan al campo
+        hb, rb = box(p, '#app .hud'), box(p, '#app .hud-r')
+        gaps = [((hb['x'] + hb['width'] + rb['x']) / 2, hb['y'] + hb['height'] / 2), (rb['x'] + 46, rb['y'] + 22)]
+        hc = box(p, '#app .hand')
+        cards = p.evaluate("[...document.querySelectorAll('#app .hand .hcard')].map((e) => e.getBoundingClientRect().toJSON())")
+        left = min(c['x'] for c in cards)
+        gaps.append((max(hc['x'] + 4, left - 30), hc['y'] + hc['height'] - 30))
+        for x, y in gaps:
+            hit = p.evaluate("([x, y]) => { const e = document.elementFromPoint(x, y); return [e?.closest('#app .g-main') ? 'campo' : (e?.getAttribute('class') || e?.tagName), (e?.getAttribute('class') || '').slice(0, 30)]; }", [x, y])
+            assert hit[0] == 'campo', f'{p.name}: el punto {x:.0f},{y:.0f} no llega al campo: {hit}'
+    # En el PC, con rivales a los lados, sus campos llegan hasta abajo: una carta de Luis junto a la mano se toca
+    hc = box(ana, '#app .hand')
+    under = ana.evaluate("""(hc) => { const cards = [...document.querySelectorAll('#app .hand .hcard')].map((e) => e.getBoundingClientRect());
+      for (const el of document.querySelectorAll('#app .seat-b .board .cd')) { const r = el.getBoundingClientRect();
+        const x = r.left + r.width / 2, y = r.top + r.height / 2;
+        if (y >= hc.y && !cards.some((c) => x >= c.left && x <= c.right && y >= c.top && y <= c.bottom) && document.elementFromPoint(x, y)?.closest('.cd') === el) return { x, y, i: el.dataset.i }; }
+      return null; }""", hc)
+    if under:
+        ana.mouse.click(under['x'], under['y'])
+        ana.wait_for_selector(f'.zoomv.pcv[data-i="{under["i"]}"]', timeout=4000)
+        ana.keyboard.press('Escape')
+        ana.wait_for_selector('.zoomv', state='detached')
+    else:
+        # En el móvil girado los rivales son fichas: la de tu campo más baja se toca en un hueco de la mano
+        print('    (ninguna carta de un rival queda a la altura de la mano en el PC)', flush=True)
+    for p, tag in ((luis, '640x360'), (ana, '1920x1080')):
+        shot(p, f'capas-{tag}')
+
+
 def run_hand(ana, luis, marta):
     host = ana
-    step('PC: pasar el ratón por una carta pagable la eleva e ilumina sus fuentes; con una no pagable no pasa nada')
+    step('PC: la carta bajo el ratón sube, se endereza y queda por encima de todas; si se puede pagar, ilumina sus fuentes')
     # Ana tiene una Montaña sin girar: puede pagar el Rayo, no el Ángel
-    until(lambda: ana.locator('#app .board .cd:has(img[alt="Mountain"]):not(.tapped)').count() >= 1 or ana.locator('#app .board .slot:not(.tapped) img[alt="Mountain"]').count() >= 1, 5, 'la Montaña sin girar')
+    until(lambda: ana.locator('#app .board .slot:not(.tapped) img[alt="Mountain"]').count() >= 1, 5, 'la Montaña sin girar')
+    ana.mouse.move(900, 400)
+    # El punto de una vecina del Rayo, medido antes de elevar nada (para ver que la elevada no le roba el ratón)
+    slots = ana.evaluate("[...document.querySelectorAll('#app .hand .hslot')].map((s) => s.querySelector('img')?.alt)")
+    kb = slots.index('Lightning Bolt')
+    kn = kb - 1 if kb > 0 else kb + 1
+    npt = ana.locator('#app .hand .hcard').nth(kn).evaluate(VISIBLE_JS)
     x, y = hand_point(ana, 'Lightning Bolt')
     ana.mouse.move(x, y)
-    until(lambda: ana.locator('#app .hand .hcard.lift').count() == 1, 3, 'el Rayo se eleva')
-    assert ana.locator('#app .hand .hcard.lift img').get_attribute('alt') == 'Lightning Bolt'
+    until(lambda: ana.locator('#app .hand .hslot.hov img[alt="Lightning Bolt"]').count() == 1, 3, 'el Rayo se eleva')
+    assert ana.locator('#app .hand .hcard.lift img').get_attribute('alt') == 'Lightning Bolt', 'se puede pagar'
     assert ana.locator('#app .board .cd.pay-hi img[alt="Mountain"]').count() == 1, 'se ilumina la Montaña'
+    st = ana.evaluate("""(() => { const zs = [...document.querySelectorAll('#app .hand .hslot')].map((s) => +getComputedStyle(s).zIndex || 0);
+      const h = document.querySelector('#app .hand .hslot.hov'); const img = h.querySelector('.hcard > img');
+      return { z: +getComputedStyle(h).zIndex, max: Math.max(...zs), tr: getComputedStyle(img).translate, sc: getComputedStyle(img).scale }; })()""")
+    assert st['z'] == st['max'] and st['z'] > 0, f'queda por encima de todas: {st}'
+    assert '-30px' in st['tr'] and st['sc'].startswith('1.15'), f'sube y se amplía: {st}'
     shot(ana, 'pc-05-raton-pagable')
-    # (antes fuera de la mano: la carta elevada tapa el borde de la de al lado)
+    # Al pasar a la vecina (aunque la elevada la tape en parte), se eleva la vecina
+    ana.mouse.move(npt['x'], npt['y'], steps=4)
+    until(lambda: ana.locator('#app .hand .hslot.hov').count() == 1 and ana.locator('#app .hand .hslot.hov .hcard').get_attribute('data-i') == ana.locator('#app .hand .hcard').nth(kn).get_attribute('data-i'), 3, 'la vecina se eleva (la elevada no le roba el ratón)')
+    # Al quitar el ratón, todo vuelve a su sitio
     ana.mouse.move(900, 400)
-    until(lambda: ana.locator('#app .hand .hcard.lift').count() == 0, 3, 'al salir, el Rayo baja')
+    until(lambda: ana.locator('#app .hand .hslot.hov').count() == 0 and ana.locator('#app .hand .hcard.lift').count() == 0, 3, 'al salir, baja')
+    # Una que no se puede pagar sube igual (para leerla), algo apagada y sin iluminar nada
     x, y = hand_point(ana, 'Serra Angel')
     ana.mouse.move(x, y)
-    until(lambda: ana.locator('#app .hand .hcard:hover img[alt="Serra Angel"]').count() == 1, 3, 'el ratón sobre el Ángel')
-    time.sleep(0.4)
-    assert ana.locator('#app .hand .hcard.lift').count() == 0, 'el Ángel no se eleva'
-    assert ana.locator('#app .board .cd.pay-hi').count() == 0
+    until(lambda: ana.locator('#app .hand .hslot.hov img[alt="Serra Angel"]').count() == 1, 3, 'el Ángel sube')
+    time.sleep(0.3)
+    assert ana.locator('#app .hand .hcard.lift').count() == 0 and ana.locator('#app .board .cd.pay-hi').count() == 0, 'sin iluminar nada'
     assert 'np' in hand_loc(ana, 'Serra Angel').get_attribute('class'), 'se ve un poco apagada'
     ana.mouse.move(900, 400)
 
@@ -557,7 +612,7 @@ def run_hand(ana, luis, marta):
     luis.wait_for_selector('#app .drawer:not(.on)', state='attached')
     assert not luis.locator('#dialog.open').count(), luis.inner_text('#dialog')
 
-    step('Móvil: el primer toque eleva la carta pagable e ilumina sus fuentes; el segundo la lanza (un instantáneo no avisa)')
+    step('Móvil: el primer toque eleva la carta y enseña su información (en castellano) sin tapar la carta; el segundo la lanza')
     # Luis tiene prioridad tras pasar Ana: Niebla ({G}) con su Bosque
     reset_toasts(ana, luis, marta)
     do(ana, {'type': 'pass'})
@@ -565,49 +620,50 @@ def run_hand(ana, luis, marta):
     time.sleep(0.4)
     x, y = hand_point(luis, 'Fog')
     luis.touchscreen.tap(x, y)
-    try:
-        until(lambda: luis.locator('#app .hand .hslot.sel .hcard.lift').count() == 1, 3, 'primer toque: se eleva')
-    except AssertionError:
-        shot(luis, 'FALLO-primer-toque')
-        print('DEBUG', x, y, luis.evaluate(f"(() => {{ const e = document.elementFromPoint({x}, {y}); return [e?.outerHTML?.slice(0, 200), window.__mesa.S.handSel, document.getElementById('handHint')?.textContent]; }})()"), flush=True)
-        raise
+    until(lambda: luis.locator('#app .hand .hslot.sel .hcard.lift').count() == 1, 3, 'primer toque: se eleva')
     assert luis.locator('#app .hand .hslot.sel .hcard.lift img').get_attribute('alt') == 'Fog'
     assert luis.locator('#app .board .cd.pay-hi img[alt="Forest"]').count() == 1, 'se ilumina el Bosque'
-    assert 'Toca otra vez o arrastra para lanzar' in luis.inner_text('#handHint')
-    sc = luis.evaluate("(() => { const e = document.querySelector('#app .hand .hcard.lift'); const t = getComputedStyle(e).transform; const s = getComputedStyle(e).scale; return [t, s, getComputedStyle(e.closest('.hslot')).zIndex]; })()")
+    # Su información, en un panel que no tapa la carta elevada ni la mano
+    luis.wait_for_selector('.zoomv.peek .cinfo', timeout=4000)
+    assert 'Toca otra vez o arrastra para lanzarla' in luis.inner_text('.zoomv.peek .pk-h')
+    assert luis.locator('.zoomv.peek [data-a=zoomCast]').inner_text() == 'Lanzar', 'se puede pagar: «Lanzar»'
+    time.sleep(0.4)  # la carta termina de subir
+    pk = box(luis, '.zoomv.peek .pk')
+    lb = box(luis, '#app .hand .hslot.sel .hcard > img')
+    others = luis.evaluate("[...document.querySelectorAll('#app .hand .hslot:not(.sel) .hcard')].map((e) => e.getBoundingClientRect().toJSON())")
+    for r in [lb] + [{'x': o['x'], 'y': o['y'], 'width': o['width'], 'height': o['height']} for o in others]:
+        assert not (r['x'] < pk['x'] + pk['width'] - 1 and pk['x'] < r['x'] + r['width'] - 1 and r['y'] < pk['y'] + pk['height'] - 1 and pk['y'] < r['y'] + r['height'] - 1), f'el panel tapa una carta: {pk} {r}'
+    assert pk['x'] >= 0 and pk['x'] + pk['width'] <= 640 and pk['y'] >= 0, pk
+    sc = luis.evaluate("getComputedStyle(document.querySelector('#app .hand .hslot.sel .hcard > img')).scale")
+    assert sc.startswith('1.3'), sc
     shot(luis, 'movil-08-primer-toque')
     assert not luis.locator('#sheet.open').count(), 'el primer toque no lanza'
-    tap_center(luis, luis.locator('#app .hand .hcard.lift'))
+    tap_center(luis, luis.locator('#app .hand .hslot.sel .hcard > img'))
     finish_cast(luis, lambda: G(host)['stack'] == 3, 'segundo toque: la Niebla se lanza')
+    luis.wait_for_selector('.zoomv.peek', state='detached', timeout=3000)
     time.sleep(0.8)
     for p in (ana, marta):
         assert not any('⚠' in t and 'Fog' in t for t in toasts(p)), (p.name, toasts(p))
-    print('    escala al elevar:', sc, flush=True)
 
-    step('Móvil: con una carta que no se puede pagar no se eleva nada; mantenerla pulsada la enseña en grande')
+    step('Móvil: una carta que no se puede pagar también sube y enseña su información, sin iluminar nada; tocar fuera lo cierra')
     close_sheets(luis)
     x, y = hand_point(luis, 'Serra Angel')
     luis.touchscreen.tap(x, y)
-    time.sleep(0.4)
+    luis.wait_for_selector('.zoomv.peek', timeout=3000)
+    until(lambda: luis.locator('#app .hand .hslot.sel img[alt="Serra Angel"]').count() == 1, 3, 'el Ángel sube')
     assert luis.locator('#app .hand .hcard.lift').count() == 0 and luis.locator('#app .board .cd.pay-hi').count() == 0
-    assert 'Puede que no tengas maná suficiente' in luis.inner_text('#handHint')
-    luis.evaluate("window.__evlog = []; for (const t of ['pointerdown','pointerup','click','contextmenu','pointercancel']) document.addEventListener(t, (e) => window.__evlog.push(t + ':' + Math.round(performance.now()) + ':' + (e.target.closest?.('[data-i]')?.dataset.i || e.target.className)), true)")
-    touch_hold(luis, x, y, 700)
-    try:
-        luis.wait_for_selector('.zoomv:not(.pcv) img.zv-card[alt="Serra Angel"]', timeout=3000)
-    except Exception:
-        shot(luis, 'FALLO-pulsacion')
-        print('DEBUG', luis.evaluate('window.__evlog'), luis.evaluate("document.querySelector('.zoomv')?.outerHTML?.slice(0, 300)"), luis.evaluate(f"document.elementFromPoint({x}, {y})?.closest('[data-i]')?.outerHTML?.slice(0, 200)"))
-        raise
-    zb = box(luis, '.zoomv .zv-card')
-    assert abs((zb['x'] + zb['width'] / 2) - 320) < 60, f'centrada: {zb}'
-    shot(luis, 'movil-09-carta-ampliada')
-    luis.locator('.zoomv [data-a=zoomClose]').click()
-    luis.wait_for_selector('.zoomv', state='detached')
-    touch_hold(luis, x, y, 650)
-    luis.wait_for_selector('.zoomv')
-    luis.touchscreen.tap(20, 180)
-    luis.wait_for_selector('.zoomv', state='detached')
+    assert 'Puede que no tengas maná suficiente' in luis.inner_text('.zoomv.peek .pk-h')
+    assert luis.locator('.zoomv.peek [data-a=zoomCast]').count() == 0
+    shot(luis, 'movil-09-sin-mana')
+    # Tocar otra carta cambia la selección
+    x2, y2 = hand_point(luis, 'Forest')
+    luis.touchscreen.tap(x2, y2)
+    until(lambda: luis.locator('#app .hand .hslot.sel img[alt="Forest"]').count() == 1 and 'Forest' in luis.inner_text('.zoomv.peek'), 3, 'cambia a la otra carta')
+    # Tocar el campo lo cierra todo
+    hb, rb = box(luis, '#app .hud'), box(luis, '#app .hud-r')
+    luis.touchscreen.tap((hb['x'] + hb['width'] + rb['x']) / 2, 28)
+    luis.wait_for_selector('.zoomv.peek', state='detached', timeout=3000)
+    until(lambda: luis.locator('#app .hand .hslot.sel').count() == 0, 3, 'la carta vuelve a su sitio')
 
     step('Ninguna carta de la mano queda en los 20 px de abajo (640 × 360)')
     for p in (luis, marta):
@@ -832,6 +888,7 @@ def run_shots(ana, luis):
 def run(browser):
     """Lo lanza run.py (o este archivo solo). Devuelve los errores de consola."""
     ana, luis, marta, code = run_ui(browser)
+    run_layers(ana, luis, marta)
     run_hand(ana, luis, marta)
     run_global(ana, luis, marta)
     run_backs(ana, luis, marta)

@@ -11,7 +11,7 @@ INSTRUCCIONES DE LA SESIÓN (léelas antes que el prompt)
 
 ══════════════════════════════════════════════════════════════
 
-ORDEN: haz primero el punto 10 (error de traducción en PC); después, del 1 al 9 y del 11 al 12; y por último, los puntos 13 y 14.
+ORDEN: haz primero el punto 10 (error de traducción en PC); después, del 1 al 9 y del 11 al 12; y por último, los puntos 13 y 14. (Hecho.) Después, la tarea de continuación del final: 17, 15, 18 y 16.
 
 Tarea: rediseñar la pantalla de partida de Mesa Proxy en móvil horizontal y en PC para que sea más limpia: menús laterales minimizados, botones de acción con iconos, mesa más grande, mano solapada al estilo MTG Arena con animaciones, carta ampliada con clic, música en un circulito siempre visible con lista editable y ajustes por secciones. Además, cambiar el icono de ajustes de la página principal por un engranaje.
 
@@ -210,6 +210,182 @@ Lista de música editable (en Ajustes > Sonido)
 - La app no incluye el dorso oficial de Magic entre los diseños.
 - Si una imagen falla o tarda, se usa el reverso de color.
 
+━━━━━━━━━━ 15. SÍMBOLOS PARA ACCIONES DE CARTA Y CONTADORES ━━━━━━━━━━
+
+- Objetivo: identificar de un vistazo los contadores y las acciones sobre las cartas, sin leer texto. Usa los mismos SVG en línea de js/ui/iconos.js (punto 2), con aria-label y el nombre como tooltip en PC o al mantener pulsado en móvil.
+
+Menú de acciones de una carta
+- Al tocar o hacer clic en un permanente propio aparece una barra o rueda de iconos alrededor de la carta (no una lista de texto), con las acciones más usadas primero:
+  · Girar / Enderezar: flecha curva de 90°.
+  · Atacar: espadas cruzadas. Bloquear: escudo.
+  · Añadir contador: círculo con «+».
+  · Voltear (cartas de dos caras): flecha circular doble.
+  · Boca abajo: ojo tachado. Revelar: ojo.
+  · Ampliar: lupa.
+  · Copiar / crear ficha: dos cuadrados.
+  · Al cementerio: lápida. Exiliar: remolino. A la mano: mano. A la biblioteca: pila de cartas con flecha (arriba o abajo).
+  · Sacrificar: puñal. Destruir: explosión.
+- Las acciones menos usadas van tras un icono «más» (tres puntos). En móvil, cada icono tiene 44 px de zona táctil como mínimo y la barra no puede salirse de la pantalla.
+- Si la app ya tiene este menú con texto, conviértelo a iconos sin cambiar lo que hace cada acción ni sus eventos data-a.
+
+Contadores en las cartas
+- Cada tipo de contador se ve sobre la carta como una insignia con su símbolo, su color y el número. Nunca solo color, para que se distingan también sin ver colores:
+  · +1/+1: verde con «+1».
+  · −1/−1: rojo con «−1».
+  · Lealtad: escudo con el número (planeswalkers).
+  · Veneno: gota.
+  · Energía: rayo.
+  · Experiencia: estrella.
+  · Carga: batería.
+  · Tiempo: reloj de arena.
+  · Escudo: escudo pequeño.
+  · Cualquier otro: círculo con las iniciales del nombre libre.
+- Si una carta tiene muchos tipos de contadores, se apilan en una columna y, a partir de 3, se agrupan en una insignia «+N» que se despliega al tocarla.
+- Tocar una insignia suma 1, mantenerla pulsada o hacer clic derecho resta 1, y al llegar a 0 la insignia desaparece. Todo pasa por el motor y se puede deshacer.
+- Los +1/+1 y −1/−1 se anulan entre sí (regla de Magic), y la fuerza y resistencia resultantes se muestran en una esquina de la carta, en verde si suben y en rojo si bajan.
+- Los contadores de jugador (veneno, energía, experiencia y daño de comandante) usan los mismos símbolos junto a su vida y en las fichas de rival.
+
+Estados de la carta
+- Girada: además de rotar 90°, un pequeño símbolo de flecha curva en la esquina.
+- Mareada (entró este turno, sin prisa): un pequeño «zZ».
+- Atacando: espadas. Bloqueando: escudo. Boca abajo: ojo tachado.
+
+Coherencia
+- El historial, las notificaciones y los avisos usan los mismos símbolos delante del texto (por ejemplo, «[espadas] Luis ataca con…»).
+- El panel de ayuda «?» (punto 8) incluye una leyenda de todos los símbolos.
+
+Pruebas de este punto
+- e2e: añadir y quitar contadores con las insignias (tocar suma, mantener resta, a 0 desaparece) y comprobar que el motor guarda el valor.
+- Unitaria: los +1/+1 y −1/−1 se anulan.
+- e2e: el menú de acciones muestra iconos con aria-label, cabe en 640 × 360 y girar o enderezar funciona desde él.
+- Capturas para revisar que las insignias no tapan el nombre ni la fuerza y resistencia de la carta.
+
+━━━━━━━━━━ 18. BOTONES RÁPIDOS: CREAR FICHAS Y AÑADIR CONTADORES ━━━━━━━━━━
+
+- En la fila de iconos del menú lateral izquierdo, añade dos botones SIN texto, solo con símbolo (SVG de js/ui/iconos.js), con aria-label y el nombre como tooltip en PC o al mantener pulsado en móvil:
+  · «Crear ficha»: una carta con un «+» o una moneda/ficha con «+».
+  · «Añadir contadores»: el círculo con «+» de los contadores del punto 15.
+- Al pulsar cualquiera de los dos, el menú se cierra solo para dejar ver la mesa.
+
+Añadir contadores
+1) Entra en modo selección: una pastilla arriba dice «Elige una carta o un jugador» con un botón ✕ para cancelar (también se cancela con Esc o tocando el botón otra vez). Los objetivos válidos se resaltan: permanentes de cualquier jugador y los retratos o fichas de los jugadores (para veneno, energía y experiencia).
+2) Al tocar el objetivo se abre un panel compacto junto a él (en móvil, una hoja que sube desde abajo sin tapar la carta) con:
+  · una fila por tipo de contador con su símbolo del punto 15 (+1/+1, −1/−1, lealtad, veneno, energía, experiencia, carga, tiempo, escudo y los que ya tenga la carta);
+  · botones «−» y «+» de 44 px y el número actual;
+  · «Otro contador…» para escribir un nombre libre;
+  · los más usados para ese tipo de objetivo, arriba (por ejemplo, +1/+1 en criaturas, lealtad en planeswalkers, veneno en jugadores).
+3) Los cambios se aplican al momento a través del motor (cada pulsación es una acción que se puede deshacer, pero las pulsaciones seguidas sobre el mismo contador se agrupan en una sola entrada del historial). El botón «Listo» cierra el panel.
+- Opción «Seguir añadiendo»: si está activada, tras cerrar el panel vuelve al modo selección para elegir otra carta.
+
+Crear fichas
+1) Se abre un panel con:
+  · Fichas frecuentes, en una cuadrícula de iconos con su nombre corto: Tesoro, Pista, Comida, Sangre, Soldado 1/1 blanco, Zombi 2/2 negro, Espíritu 1/1 blanco con vuela, Goblin 1/1 rojo, Elfo guerrero 1/1 verde, Bestia 3/3 verde, Ángel 4/4 blanco con vuela y Copia (de un permanente; pide elegirlo).
+  · «Fichas de las cartas de esta partida»: las fichas que crean las cartas de los mazos en juego, sacadas de Scryfall (all_parts con component «token»). Va primero si hay alguna.
+  · «Buscar ficha»: busca en Scryfall (t:token), respetando el límite de 10 peticiones por segundo y con caché.
+  · «Ficha personalizada»: nombre, fuerza/resistencia, colores (con los símbolos de maná), tipos y habilidades en texto libre.
+2) Opciones antes de crear: cantidad (− / + de 1 en 1), «entra girada» y «entra atacando» (esta última solo en combate).
+3) Al confirmar, el motor crea las fichas en el campo de quien las crea, con la animación de entrada (escalonadas si son varias) y una entrada en el historial («[ficha] Toni crea 3 Soldado 1/1»). Se puede deshacer como una sola acción.
+- Las fichas se ven con la imagen de Scryfall si existe (sin recortar copyright ni artista) o con un diseño propio con su nombre, tipo y fuerza/resistencia. Llevan una pequeña marca de «ficha».
+- Si una ficha sale del campo de batalla, desaparece (no va al cementerio, ni al exilio ni a la mano), con una animación de desvanecerse.
+- Recuerda en cada jugador las 6 últimas fichas creadas, en localStorage, como accesos rápidos al principio del panel.
+
+Pruebas de este punto
+- e2e:
+  · los dos botones están en el menú, sin texto, con aria-label;
+  · añadir contadores: elegir una criatura, +3 en +1/+1, la insignia muestra +3 y la fuerza y resistencia se actualizan; «Deshacer» lo revierte; poner veneno a un jugador funciona;
+  · crear 3 fichas de Soldado 1/1: aparecen 3 en el campo de quien las crea y en el historial; todos los jugadores las ven;
+  · una ficha destruida desaparece y no va al cementerio;
+  · el panel cabe en 640 × 360 y en 360 px de ancho.
+- Unitarias del motor: crear N fichas, ficha que sale del campo deja de existir, contadores de jugador.
+
+━━━━━━━━━━ 16. REPARTIR EL DAÑO DE COMBATE ENTRE VARIOS BLOQUEADORES ━━━━━━━━━━
+
+Regla (reglas actuales, sin «orden de asignación de daño» desde Magic Foundations): si una criatura atacante es bloqueada por dos o más criaturas, su controlador reparte su daño de combate como quiera entre los bloqueadores. Además:
+- Arrollar: para asignar daño al jugador o planeswalker defensor, primero debe asignar daño letal a todos los bloqueadores (contando el daño que ya tengan marcado), y el resto puede ir al defensor.
+- Toque mortal: 1 punto de daño cuenta como letal.
+- Si una criatura bloquea a varias atacantes, su controlador reparte igual su daño entre ellas.
+- Con daño de primer golpe y daño normal, el reparto se hace en cada uno de los dos pasos de daño.
+
+Implementación
+- Si la app ya tiene algo parecido, revísalo y complétalo con lo de abajo, sin duplicarlo.
+- En el paso de daño de combate, por cada atacante bloqueada por 2 o más criaturas (o con arrollar), y por cada bloqueadora que bloquee a varias atacantes, se abre para su controlador un panel «Repartir daño» con:
+  · arriba: la carta que hace el daño y su fuerza (por ejemplo, «Daño por repartir: 6»), con un contador de lo que queda por repartir;
+  · una fila por cada criatura que recibe daño: miniatura, nombre, resistencia, daño ya marcado, un indicador «letal» cuando se llega al daño letal (teniendo en cuenta toque mortal), y botones «−» y «+» de 44 px para asignar de 1 en 1 (mantener pulsado avanza más deprisa);
+  · con arrollar: una fila más para el jugador o planeswalker defensor;
+  · el botón «Repartir automático», que asigna daño letal a cada bloqueador en el orden en que aparecen y pone el resto en el último, o en el defensor si hay arrollar;
+  · el botón «Confirmar».
+- Avisos (no bloquean: las reglas se avisan, no se bloquean):
+  · si el total asignado no coincide con la fuerza: «Faltan/sobran N puntos por asignar»;
+  · con arrollar, si asignas daño al defensor sin haber asignado daño letal a todos los bloqueadores: aviso;
+  · si el daño de un bloqueador es menor que el letal y pones daño en otro, no hace falta avisar (ya no existe el orden de asignación).
+- En móvil, el panel es una hoja que sube desde abajo, cabe en 640 × 360 y 360 px de ancho, y no tapa la carta atacante.
+- Se usan los iconos del rediseño (espadas, escudo, llama del daño) y las insignias de contadores del punto 15 si ya existen.
+- El anfitrión (js/engine.js) aplica todo el daño de combate a la vez al confirmar. Después, las comprobaciones de estado mandan al cementerio a las criaturas con daño letal, como ya haga la app.
+- Los demás jugadores ven el reparto en el historial («[espadas] Luis reparte 6 de daño: 3 a Oso, 3 a Elfo») y en una notificación. Con el panel de reparto abierto, los demás ven el aviso «Luis está repartiendo el daño…».
+- Se puede deshacer con «Deshacer» como una sola acción.
+- Si el controlador no reparte en 60 segundos, o se desconecta, no se aplica nada automáticamente: la partida espera, y el anfitrión tiene un botón para aplicar «Repartir automático» en su lugar.
+
+Pruebas de este punto
+- Unitarias del motor:
+  · atacante 5/5 bloqueada por un 2/2 y un 3/3, repartiendo 2 y 3: mueren las dos;
+  · repartir 4 y 1: muere solo la 2/2 (que recibe 4);
+  · arrollar 6/6 contra un 2/2: hasta 4 al defensor; asignar al defensor sin dar daño letal al bloqueador genera aviso;
+  · toque mortal 3/3 contra tres bloqueadores: 1 a cada uno basta como letal;
+  · una bloqueadora que bloquea a dos atacantes reparte su daño;
+  · con primer golpe, el reparto se pide en cada paso de daño;
+  · «Repartir automático» da el resultado esperado;
+  · un solo «Deshacer» revierte todo el daño del paso.
+- e2e con 2 y 3 jugadores: el panel aparece solo al controlador que reparte, los demás ven «está repartiendo el daño», y el resultado y el historial coinciden en todos. Cabe en 640 × 360 y 360 px de ancho.
+
+━━━━━━━━━━ 17. CORRECCIÓN: MESA COMPLETA, CAPAS SUPERPUESTAS Y ELEVACIÓN DE CARTAS ━━━━━━━━━━
+
+━━━━━━━━━━ PROBLEMA ━━━━━━━━━━
+
+En móvil, la barra superior (header) y el contenedor de la mano tapan parte del campo de batalla: el tapete se ve cortado. Además, esos contenedores ocupan espacio y bloquean los toques aunque estén vacíos («barreras invisibles»).
+
+━━━━━━━━━━ 1. CAPAS: EL CAMPO OCUPA TODA LA PANTALLA ━━━━━━━━━━
+
+- El campo de batalla (con el tapete y la perspectiva 3D) ocupa TODA la pantalla: position fixed o absolute con inset: 0, y se dimensiona para que el tapete se vea entero en 640 × 360, en 360 px de ancho en vertical y en PC.
+- La barra superior, los botones de las esquinas, el panel derecho y la mano dejan de ocupar espacio en el flujo de la página: son capas independientes superpuestas al campo (position absolute o fixed, con su z-index).
+  · Sus contenedores son transparentes (sin fondo), con pointer-events: none.
+  · Solo los elementos interactivos tienen pointer-events: auto: cada botón, cada carta de la mano, la etiqueta de la fase y los paneles abiertos.
+  · Así, un toque en un hueco entre botones o entre cartas llega al campo que hay debajo.
+- Revisa que ningún otro contenedor (envoltorios de la mano, la barra superior, el panel derecho, las fichas de rival, los avisos) tenga fondo opaco, alto fijo o márgenes que tapen o reserven espacio sobre el campo.
+- Para que se lean los botones y textos sobre cualquier tapete, cada botón lleva su propio fondo semitransparente (por ejemplo, rgba(10, 20, 48, 0.7)) y, si hace falta, un borde. Nada de franjas de fondo a todo el ancho.
+- Respeta las zonas seguras: las capas usan env(safe-area-inset-*), pero el tapete sí puede verse por debajo de ellas.
+- Ten en cuenta que transform, filter y opacity crean contextos de apilamiento: comprueba que los z-index quedan como se espera (cartas de la mano por encima del campo, paneles y diálogos por encima de todo).
+
+━━━━━━━━━━ 2. ELEVAR CARTAS DE LA MANO (AL ESTILO MTG ARENA) ━━━━━━━━━━
+
+PC
+- Al pasar el ratón por encima de una carta de la mano, esa carta sube (translateY de unos −30 px y scale 1,15), se endereza (rotate 0) y queda POR ENCIMA de todas las demás (z-index mayor), en unos 120 ms. Las vecinas se separan un poco hacia los lados para dejarla ver.
+- Si se puede pagar, se iluminan las fuentes de maná que la pagarían. Si no, la carta sube igual para poder leerla, pero sin iluminar nada y algo apagada.
+- Al quitar el ratón, todo vuelve a su sitio.
+- El clic sigue mostrando la carta ampliada (con un segundo clic se oculta), y el doble clic, el botón «Lanzar» o arrastrarla la lanzan.
+- Asegúrate de que el hover funciona aunque las cartas estén solapadas: la carta bajo el ratón es la que se eleva, no la de al lado. Usa el área real de cada carta y que la elevada no «robe» el hover a sus vecinas al moverse.
+
+Móvil
+- Primer toque en una carta de la mano: la carta se eleva por encima de las demás (mismo efecto que el hover de PC, un poco mayor: scale 1,3) Y se muestra su información: la carta ampliada con el texto en castellano.
+  · La información sale en un panel que NO tapa la carta elevada ni la mano: encima de la mano, centrado o al lado contrario, según el espacio. Debe caber en 640 × 360 y en 360 px de ancho.
+  · Si se puede pagar, se iluminan las fuentes de maná y aparece el botón «Lanzar».
+- Segundo toque en la misma carta, el botón «Lanzar» o arrastrarla al campo: se lanza.
+- Tocar otra carta: cambia la selección a esa. Tocar el campo o fuera: se cierra todo y la carta vuelve a su sitio.
+- Esto sustituye a la pulsación larga para ver la carta en la mano. La pulsación larga se mantiene solo para los nombres de los botones de icono y para ver cartas del campo.
+
+Común
+- Animaciones solo con transform y opacity. Respeta prefers-reduced-motion y el interruptor «Animaciones» (sin animación, la carta cambia de posición directamente).
+
+━━━━━━━━━━ PRUEBAS ━━━━━━━━━━
+
+- e2e en 640 × 360, en 360 × 740 (vertical) y en 1920 × 1080:
+  · el tapete se ve completo: su rectángulo está dentro de la pantalla y no lo tapa ningún contenedor opaco;
+  · con document.elementFromPoint, un punto en el hueco entre dos botones de la barra superior y otro en un hueco junto a la mano devuelven un elemento del campo, no un contenedor de la barra o de la mano;
+  · tocar una carta del campo que queda por debajo de la zona de la mano (en un hueco sin cartas) la selecciona;
+  · PC: al pasar el ratón por una carta de la mano, tiene el mayor z-index de la mano y está desplazada hacia arriba; al quitarlo, vuelve;
+  · móvil: el primer toque eleva la carta y muestra su información en castellano sin tapar la carta; el segundo toque la lanza; tocar el campo lo cierra.
+- Capturas en los tres tamaños para comparar con los planos.
+- npm test y tests/e2e/run.py completos. Arregla lo que falle.
+
 ━━━━━━━━━━ 13. REQUISITOS ━━━━━━━━━━
 
 - Todos los botones miden como mínimo 44 px de zona táctil, aunque se vean más pequeños. Todo cabe sin desbordes en un móvil horizontal de 640 × 360 y en PC desde 1280 × 720. La vista vertical sigue como en la tarea de multijugador, pero con los mismos iconos.
@@ -248,3 +424,29 @@ Lista de música editable (en Ajustes > Sonido)
 - Haz capturas en 640 × 360 y 1920 × 1080 y compáralas con los planos para revisar que no hay solapes. Arregla lo que falle.
 
 No subas a main hasta que yo lo diga. Al terminar, resúmeme qué ha cambiado y qué falta probar en móviles y PC reales: el gesto del borde inferior en iPhone y Android, la pulsación larga en cartas y botones, el arrastre al campo, la sombra de la carta ampliada y añadir enlaces de YouTube desde el móvil.
+
+══════════════════════════════════════════════════════════════
+
+TAREA DE CONTINUACIÓN (3 de diciembre de 2026)
+
+Tarea de continuación (puntos 17, 15, 18 y 16): corrección de la mesa en móvil, símbolos para acciones y contadores, botones rápidos de fichas y contadores, y reparto del daño de combate.
+
+- Trabaja en la rama «rediseno-interfaz», sobre lo que ya está hecho. Si estás en una sesión nueva: añade el repo mrMeneillos/Mesa-proxy con permiso de escritura, clónalo, lee el README, haz checkout de la rama y lee docs/planos/progreso.md.
+- ORDEN:
+  1. Punto 17, la corrección de capas y mano, porque afecta a toda la pantalla de partida.
+  2. Punto 15, los símbolos, porque los siguientes puntos los usan.
+  3. Punto 18, los botones rápidos.
+  4. Punto 16, el reparto del daño.
+  Si alguno ya está hecho (míralo en progreso.md y en el código), revísalo, completa lo que falte y sigue.
+- Añade estos puntos a docs/planos/progreso.md y a docs/planos/prompt-interfaz.md.
+- Al terminar CADA punto: npm test, actualiza progreso.md, haz commit en castellano y git push a origin rediseno-interfaz.
+
+(Los puntos 17, 15, 18 y 16 están arriba.)
+
+━━━━━━━━━━ NORMAS Y CIERRE ━━━━━━━━━━
+
+- Interfaz en castellano, 44 px de zona táctil como mínimo, sin desbordes a 360 px, y nunca enviar a un jugador cartas ocultas de otro.
+- Sube VERSION en sw.js y añade a SHELL los archivos nuevos.
+- Al final: npm test y tests/e2e/run.py completos, y capturas en 640 × 360, 360 × 740 y 1920 × 1080. Arregla lo que falle.
+- Último commit y push a origin rediseno-interfaz. Nunca subas nada a main.
+- Dame un resumen breve de qué ha cambiado y qué falta probar en móviles y PC reales: tocar cartas del campo junto a la mano, el hover con cartas solapadas, el primer toque en móvil y el panel de reparto del daño en pantallas pequeñas.
