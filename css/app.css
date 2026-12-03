@@ -1272,3 +1272,106 @@ body.no-anim .rvc .rvf, body.no-anim .rvc .rvb { animation: none !important; tra
    profundidad con su contenedor y pierde el toque. Tocar un hueco vacío desplaza el tapete, como siempre. */
 .plane, .plane :is(.side, .sgrid, .board, .brow, .slot, .piles, .strip, .incoming, .board-empty, .pstack, .pcap) { pointer-events: none; }
 .plane :is(.cd, .zone, .avatar, .pchip, button, [role='button'], [data-a]) { pointer-events: auto; }
+
+/* ==========================================================================
+   Rediseño de la partida en el móvil en horizontal y en el PC (planos: docs/planos/planos-interfaz.html).
+   Sin columnas fijas: arriba a la izquierda ☰, la música y la fase; arriba a la derecha la ayuda y el panel;
+   la mesa ocupa casi todo, la mano abajo (por encima de la zona del gesto del sistema) y, a la derecha, un panel
+   estrecho de botones que se amplía. El menú ☰ se desliza por encima de la mesa.
+   ========================================================================== */
+.game.arena { position: relative; display: block; height: calc(100dvh - var(--safe-t)); overflow: hidden;
+  --top: 56px; --rpw: 150px; --gap-b: calc(var(--safe-b) + 24px); --handh: calc(var(--hw) * 1.396 + 22px); }
+.game.arena.rp-max { --rpw: 156px; }
+.game.arena.wide { --hw: clamp(46px, 15.5dvh, 92px); --cw: clamp(40px, 14dvh, 84px); --ch: calc(var(--cw) * 1.396); }
+.game.arena.split { --hw: clamp(64px, 11.5dvh, 132px); --cw: clamp(52px, 9dvh, 116px); --ch: calc(var(--cw) * 1.396); --rpw: 200px; }
+.game.arena.split.rp-max { --rpw: 176px; }
+.game.arena.hand-s { --hw: clamp(40px, 12dvh, 100px); }
+.game.arena.split.hand-s { --hw: clamp(54px, 9dvh, 108px); }
+.game.arena.hand-l { --hw: clamp(52px, 19dvh, 116px); }
+.game.arena.split.hand-l { --hw: clamp(76px, 14dvh, 156px); }
+.game.arena > .g-main { position: absolute; top: var(--top); left: calc(var(--safe-l) + 4px); right: calc(var(--rpw) + var(--safe-r)); bottom: calc(var(--handh) + var(--gap-b) - 6px); display: flex; flex-direction: column; min-height: 0; transition: right 0.25s, left 0.25s; }
+.game.arena > .hand { position: absolute; left: calc(var(--safe-l) + 8px); right: calc(var(--rpw) + var(--safe-r)); bottom: 0; height: calc(var(--handh) + var(--gap-b)); min-height: 0; padding: 14px 8px var(--gap-b); border: 0; background: none; transition: right 0.25s, left 0.25s; }
+
+/* barra superior izquierda: ☰, música y fase */
+.rbtn { display: grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0; border-radius: 50%; border: 1px solid var(--line); background: rgba(13, 27, 61, 0.92); color: var(--ink); cursor: pointer; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4); }
+.rbtn .ic { width: 22px; height: 22px; }
+.rbtn:active, .ib:active { filter: brightness(1.25); }
+.rbtn.sm { width: 40px; height: 40px; position: relative; }
+.rbtn.sm::before { content: ''; position: absolute; inset: -2px; }
+.hud { position: absolute; z-index: 22; top: 6px; left: calc(var(--safe-l) + 8px); display: flex; align-items: center; gap: 8px; }
+.game.arena .music-slot { width: 44px; height: 44px; }
+.hud-phase.phase { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 2px 12px 2px 6px; border-radius: 22px; border: 1px solid var(--line); background: rgba(13, 27, 61, 0.92); color: var(--ink); font-size: 14px; white-space: nowrap; }
+.hud-phase.mine { border-color: rgba(58, 160, 255, 0.6); }
+.hud-phase b { font-size: 15px; }
+.hud-phase em { color: var(--ink); }
+.hud-phase small { color: var(--muted); font-size: 12px; max-width: 9em; overflow: hidden; text-overflow: ellipsis; }
+.hud-phase .sep { color: var(--muted); }
+.pi { position: relative; display: grid; place-items: center; width: 28px; height: 28px; flex: none; }
+.pi .ic { width: 20px; height: 20px; }
+.pi .bd, .ib .bd { position: absolute; right: -4px; bottom: -3px; min-width: 15px; padding: 0 3px; border-radius: 8px; border: 1px solid currentColor; background: #0b1430; font: 700 10px/13px system-ui, sans-serif; text-align: center; }
+
+/* preguntas de la partida: pastilla compacta arriba (centrada en el PC; en el móvil, a la derecha) */
+.game.arena > .ask { position: absolute; z-index: 21; top: 6px; left: 50%; transform: translateX(-50%); max-width: calc(100% - 420px); display: flex; flex-direction: column; gap: 4px; }
+.game.arena.wide > .ask { left: auto; right: calc(var(--safe-r) + 112px); transform: none; max-width: calc(100% - 330px); }
+.ask > .mull, .ask > .over, .ask > .bar-pill { margin: 0; display: flex; align-items: center; gap: 6px; padding: 4px 4px 4px 12px; border-radius: 22px; background: rgba(13, 27, 61, 0.95); border: 1px solid rgba(58, 160, 255, 0.55); font-size: 14px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5); }
+.ask > .mull span, .ask > .over b, .ask > .bar-pill span { flex: 1 1 auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ask > .bar-pill { padding-right: 12px; color: var(--muted); }
+.ask .btn { min-height: 36px; padding: 4px 12px; border-radius: 18px; position: relative; }
+.ask .btn::before { content: ''; position: absolute; inset: -4px 0; }
+
+/* menú ☰: panel que se desliza (220 px, 250 ms) con una capa oscura detrás */
+.drawer-scrim { position: fixed; inset: 0; z-index: 27; background: rgba(0, 0, 0, 0.5); opacity: 0; pointer-events: none; transition: opacity 0.25s; }
+.drawer-scrim.on { opacity: 1; pointer-events: auto; }
+.drawer { position: fixed; z-index: 28; top: 0; bottom: 0; left: 0; width: calc(228px + var(--safe-l)); display: flex; flex-direction: column; gap: 10px; padding: 8px 12px calc(10px + var(--safe-b)) calc(12px + var(--safe-l)); background: var(--panel2); border-right: 1px solid var(--line); box-shadow: 8px 0 24px rgba(0, 0, 0, 0.5); transform: translateX(-100%); transition: transform 0.25s; overflow-y: auto; }
+.drawer.on { transform: none; }
+.drawer header { display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding-left: 104px; }
+.drawer header b { font-size: 16px; }
+.drow { display: flex; gap: 6px; flex-wrap: wrap; }
+.drow .ib { width: 44px; height: 44px; }
+.dcard { padding: 8px 10px; border-radius: 10px; background: rgba(255, 255, 255, 0.05); border: 1px solid var(--line); font-size: 14px; }
+.dcard p { margin: 0; }
+.dcard b { color: var(--brass); }
+.dcard .mu { color: var(--muted); }
+.dspace { flex: 1 1 auto; min-height: 8px; }
+.drawer .btn.block { justify-content: flex-start; gap: 8px; min-height: 44px; }
+.drawer .btn.danger { background: #501313; border-color: #e24b4a; color: #f7c1c1; }
+
+/* botones de icono (panel derecho, menú, música) */
+.ib { position: relative; display: grid; place-items: center; flex: none; width: 48px; height: 46px; padding: 0; border-radius: 12px; border: 1px solid var(--line); background: rgba(13, 27, 61, 0.92); color: var(--ink); cursor: pointer; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35); }
+.ib .ic { width: 24px; height: 24px; }
+.ib .bd { right: 3px; bottom: 2px; }
+.ib .ch { position: absolute; right: 5px; top: 1px; font: 700 14px/1 system-ui, sans-serif; }
+.ib.off { opacity: 0.45; }
+.ib .nm { display: none; }
+.names .ib .nm { display: block; position: absolute; top: calc(100% + 1px); left: 50%; transform: translateX(-50%); font-size: 10px; line-height: 1.1; color: var(--muted); white-space: nowrap; pointer-events: none; }
+.ib.primary, .btn.primary.ib { background: linear-gradient(180deg, #3d8bff, #1d5fd1); border-color: #7fb0ff; color: #fff; }
+
+/* nombres de los botones: tooltip en el PC al pasar el ratón; en el móvil, al mantener pulsado (tips.js) */
+[data-tip] { position: relative; }
+@media (hover: hover) and (pointer: fine) {
+  [data-tip]:hover::after { content: attr(data-tip); }
+}
+[data-tip].tipon::after { content: attr(data-tip); }
+[data-tip]:hover::after, [data-tip].tipon::after { position: absolute; z-index: 60; right: calc(100% + 8px); top: 50%; transform: translateY(-50%); padding: 3px 8px; border-radius: 6px; border: 1px solid var(--line); background: rgba(0, 0, 0, 0.88); color: #fff; font: 500 12px/1.3 system-ui, sans-serif; white-space: nowrap; pointer-events: none; }
+:is(.hud, .drawer, .hud-r, #musicPop) [data-tip]:hover::after, :is(.hud, .drawer, .hud-r, #musicPop) [data-tip].tipon::after { right: auto; left: 50%; top: calc(100% + 6px); transform: translateX(-50%); }
+.hud-r [data-tip]:hover::after, .hud-r [data-tip].tipon::after { left: auto; right: 0; transform: none; }
+
+/* música: el circulito es el propio reproductor (el vídeo se ve recortado dentro, nunca tapado) */
+#music { z-index: 29; }
+#music.free { top: calc(6px + var(--safe-t)); left: calc(60px + var(--safe-l, 0px)); }
+#music .music-tap { background: transparent; display: block; }
+#music .music-tap .music-note { position: absolute; right: 3px; bottom: 3px; width: 13px; height: 13px; color: #fff; filter: drop-shadow(0 0 2px #000) drop-shadow(0 0 1px #000); }
+#music.silent .music-tap { background: rgba(2, 8, 24, 0.9); }
+#music.silent .music-tap .music-note { inset: 0; margin: auto; width: 22px; height: 22px; }
+#music.open { box-shadow: 0 0 0 3px #378add, 0 0 14px rgba(58, 160, 255, 0.7); }
+#music.blocked .music-tap .music-note { animation: music-pulse 1.2s ease-in-out infinite; }
+#musicPop { position: fixed; z-index: 29; width: 236px; display: grid; gap: 8px; padding: 10px; border-radius: 12px; background: var(--panel2); border: 1px solid #378add; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55); }
+#musicPop p { margin: 0; }
+.mp-now { display: grid; }
+.mp-now small { color: var(--muted); font-size: 12px; }
+.mp-now b { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mp-row { display: flex; gap: 6px; justify-content: space-between; align-items: center; }
+.mp-row .ib { width: 48px; height: 44px; }
+.mp-v { flex: 1; text-align: center; font-weight: 700; font-variant-numeric: tabular-nums; }
+.mp-manage { min-height: 44px; gap: 8px; }
+.game.arena > .g-act { position: absolute; z-index: 20; top: var(--top); bottom: 0; right: 0; width: calc(var(--rpw) + var(--safe-r)); border: 0; background: none; padding: 0 calc(8px + var(--safe-r)) calc(8px + var(--safe-b)) 4px; overflow: visible; }

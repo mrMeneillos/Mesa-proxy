@@ -7,7 +7,7 @@ Estados: **pendiente** · **hecho** · **con problemas**.
 | Orden | Bloque | Estado | Notas |
 |---|---|---|---|
 | 1 | 10. Error: la traducción no funciona en partida en PC | hecho | Causa: en el PC el clic abría el menú de la carta (hoja `gcard`), que pintaba el texto en inglés con `faceHtml` y nunca llamaba a `spanishFor`; la traducción solo existía en el zoom del móvil y tras pulsar un botón. Solución: `js/ui/cardview.js` (un único componente para móvil y PC, en el zoom, el menú de la carta y la pila), traducción automática al enseñar la carta (con «Cartas en castellano») y glosario sin conexión (`js/glosario.js`). Pruebas: `tests/glosario.test.js` y `tests/e2e/traduccion.py` (1920 × 1080 y 640 × 360). |
-| 2 | 1. Barra superior y menú izquierdo (oculto por defecto) + música en circulito | pendiente | |
+| 2 | 1. Barra superior y menú izquierdo (oculto por defecto) + música en circulito | hecho | Sin columna izquierda en horizontal y PC: ☰, circulito de la música y fase arriba (`hudHtml`); menú ☰ deslizante con deshacer, historial, pantalla completa (PC), ajustes, tarjeta del jugador, «Más acciones» (la hoja de siempre), Rendirse y Salir con confirmación; preguntas en pastilla (`askHtml`). Música: el circulito es el reproductor (vídeo recortado, sin capa encima), siempre visible (también con el menú abierto, por encima de él) y con panel flotante (anterior, pausa, siguiente, aleatoria, volumen ±1 %, gestionar lista). Esc por prioridades (`escClosers` en core.js). Tooltip/pulsación larga: `js/ui/tips.js`. |
 | 3 | 2. Panel derecho minimizable y botones con iconos | pendiente | |
 | 4 | 3. Mesa | pendiente | |
 | 5 | 4. Mano al estilo MTG Arena | pendiente | |

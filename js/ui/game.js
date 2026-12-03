@@ -4,7 +4,7 @@ import * as store from '../store.js';
 import { PHASES, ZONE_NAMES, phaseIndex, manaBack } from '../engine.js';
 import { cardById, searchTokens, tokenFor } from '../scryfall.js';
 import { imgOf, nameOf, face, boardRow, ptOf, isLand, isCreature, hasKw, abilityLines, typeOf, creatureNow, typeNow, crewOf, PT_COUNTER } from '../cardinfo.js';
-import { S, SCREENS, SHEETS, A, go, render, renderSheet, toast, openSheet, closeSheet, topSheet, ask, confirmDlg, icon, symText, afterRender, lastPointer } from './core.js';
+import { S, SCREENS, SHEETS, A, go, render, renderSheet, toast, openSheet, closeSheet, topSheet, ask, confirmDlg, icon, symText, afterRender, lastPointer, escClosers } from './core.js';
 import { opponentsInOrder, seatPlan, teamGroups, cardTilt, pileLayers, cmdLevel } from '../layout.js';
 import { PALETTE, colorIndex } from '../colors.js';
 import { matHtml, matFor } from './mats.js';
@@ -19,6 +19,7 @@ import { MANA, parseCost, manaCostOf, manaSources, planPayment, costText, manaOp
 import { combatPreview, rulesOn, fieldStatics, charsOf, sourceOf, canTarget, blockIssue, spellCost, colorsOf, landIssues, castTiming, abilityTiming, attackIssues, tapIssues, maxHand } from '../rules.js';
 import { guideTips, cardHelp, PHASE_HELP, KW_HELP, TYPE_HELP } from '../guide.js';
 import { cardTextHtml, requestTr } from './cardview.js';
+import { ico, iconBtn, phaseIco, PHASE_UI } from './iconos.js';
 
 const R = () => S.room;
 const V = () => S.room?.view;
@@ -736,7 +737,7 @@ const fsOk = () => !!(document.fullscreenEnabled || document.webkitFullscreenEna
 const standalone = () => matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || navigator.standalone === true;
 const touchDevice = () => matchMedia('(pointer: coarse)').matches;
 // Hueco en la cabecera donde music.js coloca la nota ♪ (así nunca tapa la mesa)
-const musicSlot = () => (musicSettings().on ? '<span class="music-slot" aria-hidden="true"></span>' : '');
+const musicSlot = () => '<span class="music-slot" aria-hidden="true"></span>';
 
 function fsBtn() {
   if (!fsOk()) return '';
@@ -777,6 +778,92 @@ const onFsChange = () => {
 };
 document.addEventListener('fullscreenchange', onFsChange);
 document.addEventListener('webkitfullscreenchange', onFsChange);
+
+// ---------- barra superior, menú ☰ y panel derecho (móvil en horizontal y PC) ----------
+// Ajustes de la interfaz de cada jugador (Ajustes > Interfaz): modo zurdo, tamaño de la mano, nombres bajo los iconos
+const ui = () => store.settings();
+function uiCls() {
+  const s = ui();
+  return [s.lefty ? 'lefty' : '', `hand-${['s', 'm', 'l'].includes(s.handSize) ? s.handSize : 'm'}`, s.iconNames ? 'names' : ''].join(' ');
+}
+// El panel derecho empieza minimizado; si así lo indica el ajuste, se recuerda cómo se dejó
+function rpMax() {
+  if (S.rpMax == null) S.rpMax = ui().rememberPanel !== false ? !!ui().rpMax : false;
+  return S.rpMax;
+}
+
+// Arriba a la izquierda, siempre visibles: ☰, el circulito de la música (lo pone music.js sobre .music-slot) y la fase
+function hudHtml() {
+  const v = V();
+  const ph = PHASES[v.turn.phase];
+  const mine = v.turn.active === v.me;
+  const who = mine ? 'tu turno' : `turno de ${pl(v.turn.active)?.name || 'otro jugador'}`;
+  return `<div class="hud">
+      <button class="rbtn" data-a="gDrawer" aria-label="Menú" data-tip="Menú" aria-expanded="${!!S.drawer}">${ico('menu')}</button>
+      ${musicSlot()}
+      <button class="phase hud-phase ${mine ? 'mine' : ''}" data-a="phaseSheet" aria-label="Turno ${v.turn.n} · ${esc(ph.n)} · ${esc(who)}"><span class="pi">${phaseIco(ph.k)}</span><b>T${v.turn.n}</b><span class="sep" aria-hidden="true">·</span><em>${esc(ph.n)}</em>${mine ? '' : `<small>${esc(pl(v.turn.active)?.name || '')}</small>`}</button>
+    </div>`;
+}
+
+// Las preguntas y avisos de la partida (mulligan, partida terminada, esperando a otro…): una pastilla compacta arriba
+function askHtml(...parts) {
+  const html = parts.filter(Boolean).join('');
+  return html ? `<div class="ask" role="status">${html}</div>` : '';
+}
+
+// Menú ☰: un panel de unos 220 px que se desliza por encima de la mesa, con una capa oscura detrás
+function drawerHtml() {
+  const v = V();
+  const P = me();
+  const z = v.zones[v.me];
+  const mine = v.turn.active === v.me;
+  const pc = !touchDevice();
+  return `<div class="drawer-scrim ${S.drawer ? 'on' : ''}" data-a="gDrawer" data-close="1"></div>
+    <aside class="drawer ${S.drawer ? 'on' : ''}" aria-label="Menú de la partida" ${S.drawer ? '' : 'inert'}>
+      <header><b>Menú</b><button class="rbtn sm" data-a="gDrawer" data-close="1" aria-label="Cerrar el menú" data-tip="Cerrar">${ico('x')}</button></header>
+      <div class="drow">
+        ${iconBtn('undo', v.undo ? `Deshacer: ${v.undo}` : 'Deshacer', 'data-a="gUndo"', { cls: v.undo ? '' : 'off' })}
+        ${iconBtn('history', 'Historial', 'data-a="logSheet"')}
+        ${pc && fsOk() ? iconBtn(fsEl() ? 'minimize' : 'maximize', fsEl() ? 'Salir de pantalla completa' : 'Pantalla completa', 'data-a="fullscreen"') : ''}
+        ${iconBtn('gear', 'Ajustes', 'data-a="gSettings"')}
+      </div>
+      <div class="dcard"><p><b>T${v.turn.n}</b> ${esc(mine ? 'Tu turno' : `Turno de ${pl(v.turn.active)?.name || ''}`)} · ${P?.life ?? 0} vida${P?.life === 1 ? '' : 's'}</p>
+        <p class="mu">Mano ${z.handN} · Biblioteca ${z.lib}${P?.poison ? ` · ${P.poison} veneno` : ''}</p></div>
+      <button class="btn block dmore" data-a="gMenu">${ico('more')} Más acciones</button>
+      <div class="dspace"></div>
+      ${P && !P.out && !v.over ? `<button class="btn danger block" data-a="concede">${ico('flag')} Rendirse</button>` : ''}
+      <button class="btn block" data-a="gLeave">${ico('logout')} Salir de la partida</button>
+    </aside>`;
+}
+// Abrir y cerrar el menú sin repintar la pantalla (para que se deslice)
+A.gDrawer = (ds) => {
+  S.drawer = ds?.close ? false : !S.drawer;
+  const on = !!S.drawer;
+  document.querySelector('#app .drawer')?.classList.toggle('on', on);
+  document.querySelector('#app .drawer')?.toggleAttribute('inert', !on);
+  document.querySelector('#app .drawer-scrim')?.classList.toggle('on', on);
+  document.querySelector('#app .hud [data-a=gDrawer]')?.setAttribute('aria-expanded', String(on));
+};
+export function closeDrawer() {
+  if (!S.drawer) return false;
+  A.gDrawer({ close: 1 });
+  return true;
+}
+// Ajustes (el engranaje): la ventana de ajustes por secciones (settings.js); si no, el menú de la partida
+A.gSettings = () => {
+  closeDrawer();
+  if (A.openSettings) A.openSettings({});
+  else openSheet('gmenu');
+};
+
+// Panel derecho (bloque 2: minimizable y con iconos)
+function rpHtml() {
+  return `<div class="g-act" data-keep="act">
+        ${learnOn() ? '' : `<button class="btn small learn-on" data-a="learnToggle">${icon('cap')} Aprendiz</button>`}
+        ${manaBarHtml(true)}
+        <footer class="g-bar">${barHtml()}</footer>
+      </div>`;
+}
 
 // ---------- vista ampliada (PC y tableta en horizontal) ----------
 // Al pasar el ratón (o tocar) una carta se ve en grande en la columna de la izquierda
@@ -877,28 +964,21 @@ SCREENS.game = {
     if (focus) table = `<div class="players opps mini">${oppTokens(S.viewPid, true)}</div>${rivalHtml(focus)}${mesaHtml([focus, v.me])}`;
     else if (split && n === 1) table = `<div class="ohand-row">${oppHandHtml(opps[0])}</div>${mesaHtml([opps[0], v.me])}`;
     else table = `<div class="table seats-${n} ${plan.left.length ? 'has-l' : ''} ${plan.top.length ? 'has-t' : ''} ${plan.right.length ? 'has-r' : ''}">${side(plan.left, 'l')}${side(plan.top, 't')}${side(plan.right, 'r')}<div class="seat sm">${mesaHtml([v.me])}</div></div>`;
-    return `<div class="game ${S.layout} ${focus ? 'focus' : ''}">
-      <aside class="g-side" data-keep="side">
-        <header class="g-top">${menuBtn}${undoBtn}${musicSlot()}${fsBtn()}${logBtn}</header>
-        ${phase}
-        <div class="players">${meChip()}</div>
-        ${split ? `<div class="inspect" id="inspect">${inspectHtml()}</div>` : ''}
-      </aside>
+    // Planos (docs/planos): la columna izquierda desaparece. Arriba a la izquierda, el menú ☰, el circulito de la música
+    // y la fase; las preguntas de la partida, en una pastilla arriba; la mesa ocupa casi todo; la mano abajo; a la
+    // derecha, el panel de botones. El menú ☰ es un panel que se desliza por encima de la mesa.
+    return `<div class="game ${S.layout} arena ${rpMax() ? 'rp-max' : ''} ${uiCls()} ${focus ? 'focus' : ''}">
       <div class="g-main">
         ${status}
-        ${over}
-        ${split ? '' : stackHtml()}
-        ${mull}
+        ${stackHtml()}
         ${guideHtml()}
         ${table}
       </div>
       <div class="hand fan" data-keep="hand">${handHtml()}</div>
-      <div class="g-act" data-keep="act">
-        ${learnOn() ? '' : `<button class="btn small learn-on" data-a="learnToggle">${icon('cap')} Aprendiz</button>`}
-        ${manaBarHtml(true)}
-        ${split ? stackHtml() : ''}
-        <footer class="g-bar">${barHtml()}</footer>
-      </div>
+      ${rpHtml()}
+      ${hudHtml()}
+      ${askHtml(over, mull)}
+      ${drawerHtml()}
     </div>`;
   },
   after() {
@@ -1057,8 +1137,15 @@ A.rematch = async () => {
     if (e) toast(e, 'err');
   }
 };
+// Salir de la partida: un invitado puede volver a entrar con el mismo código (la reconexión de siempre); si sale el
+// anfitrión, la sala se cierra para todos
 A.gLeave = async () => {
-  if (await leaveRoom()) go('home');
+  closeDrawer();
+  const r = R();
+  const host = r?.isHost && !r.offline;
+  const text = r?.offline ? 'Se acaba esta partida en solitario.' : host ? 'Eres el anfitrión: si sales, la partida se cerrará para todos.' : 'Saldrás de la sala. Podrás volver a entrar con el mismo código mientras la partida siga.';
+  if (!(await confirmDlg('¿Salir de la partida?', text, 'Salir', true))) return;
+  if (await leaveRoom(true)) go('home');
 };
 
 // Toque rápido en tus tierras: gira una para añadir su maná (o endereza una si están todas giradas)
@@ -1384,7 +1471,7 @@ function refreshCardText() {
   if (box && S.inspect) box.innerHTML = inspectHtml();
 }
 document.addEventListener('mesa:tr', () => S.screen === 'game' && refreshCardText());
-document.addEventListener('keydown', (e) => e.key === 'Escape' && closeZoom());
+escClosers.push({ p: 1, fn: () => (zoomEl ? (closeZoom(), true) : false) }, { p: 5, fn: () => S.screen === 'game' && closeDrawer() });
 afterRender.push(() => S.screen !== 'game' && closeZoom());
 
 function sheetCard() {
@@ -3003,7 +3090,8 @@ A.revealHand = () => {
   openSheet('revealOpts', {});
 };
 A.concede = async () => {
-  if (await confirmDlg('¿Rendirte?', 'Dejarás de jugar esta partida.', 'Rendirme', true)) doClose({ type: 'concede' });
+  closeDrawer();
+  if (await confirmDlg('¿Rendirte?', 'Pierdes la partida. Los demás jugadores seguirán jugando.', 'Rendirse', true)) doClose({ type: 'concede' });
 };
 A.chat = async () => {
   const r = await ask({ title: 'Mensaje para la mesa', fields: [{ k: 't', label: 'Mensaje', placeholder: '¿Respondes?' }] });

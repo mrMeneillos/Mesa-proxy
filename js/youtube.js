@@ -53,3 +53,48 @@ export function trackFor(choice, last, rnd = Math.random) {
   if (TRACKS.some((t) => t.id === choice)) return choice;
   return pickTrack(last, rnd);
 }
+
+// ---------- lista de música editable (Ajustes > Sonido) ----------
+// Es de cada jugador (localStorage) y no se sincroniza. Empieza con la música por defecto y las otras seis pistas.
+export const MAX_TRACKS = 50;
+export const defaultList = () => TRACKS.map((t) => ({ id: t.id, name: t.name }));
+
+// El id de 11 caracteres de un enlace de vídeo (watch?v=, youtu.be/, /shorts/, /embed/, music.youtube.com…).
+// Las listas (list, index, start_radio) se ignoran; un enlace solo de lista no vale.
+export function videoId(url) {
+  const p = parseYouTube(url);
+  return p?.id || null;
+}
+
+// Lista limpia: ids válidos, sin repetidos y como mucho 50
+export function normList(list) {
+  if (!Array.isArray(list)) return defaultList();
+  const seen = new Set();
+  const out = [];
+  for (const t of list) {
+    const id = String(t?.id || '');
+    if (!/^[\w-]{11}$/.test(id) || seen.has(id)) continue;
+    seen.add(id);
+    out.push({ id, name: String(t.name || '').slice(0, 80) || `Pista ${out.length + 1}`, ...(t.bad ? { bad: String(t.bad).slice(0, 80) } : {}) });
+    if (out.length >= MAX_TRACKS) break;
+  }
+  return out;
+}
+
+// Añade un enlace. Devuelve { list, id } o { error: 'invalid' | 'dup' | 'full' }
+export function addTrack(list, url, name = '') {
+  const id = videoId(url);
+  if (!id) return { error: 'invalid' };
+  if (list.some((t) => t.id === id)) return { error: 'dup', id };
+  if (list.length >= MAX_TRACKS) return { error: 'full' };
+  return { id, list: [...list, { id, name: name || `Pista ${list.length + 1}` }] };
+}
+
+// Pista al azar de la lista, sin repetir la anterior y evitando las que no se pueden reproducir (si quedan otras).
+// Con la lista vacía, ninguna (no suena música).
+export function pickFromList(list, last, rnd = Math.random) {
+  const ok = list.filter((t) => !t.bad);
+  const pool = ok.length ? ok : list;
+  if (!pool.length) return null;
+  return pickTrack(last, rnd, pool.map((t) => t.id));
+}

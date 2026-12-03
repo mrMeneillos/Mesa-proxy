@@ -3,6 +3,7 @@ import { esc } from '../util.js';
 import { symbolUrl, shownText } from '../cardinfo.js';
 import { layoutFor } from '../layout.js';
 import { refreshArrows } from './arrows.js';
+import { P as TI } from './iconos.js';
 
 export const S = {
   screen: 'home',
@@ -186,6 +187,11 @@ let suppressClick = false;
 // Con qué se tocó lo último: 'mouse' (ordenador) o 'touch'/'pen' (móvil): un clic y un toque hacen cosas distintas
 let lastPtr = 'touch';
 export const lastPointer = () => lastPtr;
+// El clic que llega justo después de una pulsación larga no debe activar el botón (ver tips.js)
+export function swallowClick(ms = 600) {
+  suppressClick = true;
+  setTimeout(() => (suppressClick = false), ms);
+}
 let lp = null;
 
 export function initEvents() {
@@ -275,12 +281,22 @@ export function initEvents() {
       scr?.resized?.();
     }, 120);
   });
+  // Esc cierra una sola cosa cada vez, por este orden: la carta ampliada, las hojas y los ajustes, el panel de ayuda,
+  // el de la música y el menú ☰ (cada módulo se apunta en escClosers con su prioridad)
   window.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && $('#dialog').className !== 'open' && topSheet()) closeSheet();
+    if (e.key !== 'Escape' || $('#dialog').className === 'open') return;
+    for (const c of [...escClosers].sort((a, b) => a.p - b.p)) {
+      if (c.fn()) {
+        e.preventDefault();
+        return;
+      }
+    }
   });
 }
 
 A.sheetClose = () => closeSheet();
+// p: 1 carta ampliada · 2 hojas y ajustes · 3 ayuda de la fase · 4 música · 5 menú ☰
+export const escClosers = [{ p: 2, fn: () => (topSheet() ? (closeSheet(), true) : false) }];
 A.go = (ds) => go(ds.to, ds.id ? { id: ds.id } : {});
 
 // ---------- piezas comunes ----------
@@ -311,6 +327,8 @@ const ICONS = {
   shrink: '<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>',
   cap: '<path d="M2 9l10-5 10 5-10 5z"/><path d="M6 11v5c3 2.5 9 2.5 12 0v-5M22 9v6"/>',
 };
+// Los de la partida y la portada son los mismos dibujos que js/ui/iconos.js (Tabler Icons)
+Object.assign(ICONS, { menu: TI.menu, undo: TI.undo, gear: TI.gear, cap: TI.school, expand: TI.maximize, shrink: TI.minimize, help: TI.help, history: TI.history, x: TI.x });
 export const icon = (n, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || ''}</svg>`;
 
 // Texto con símbolos de maná {R}{2} como imágenes

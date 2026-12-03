@@ -21,7 +21,17 @@ export function playSfx(src = SFX_CMD) {
     if (!audio || !audio.src.endsWith(src)) audio = new Audio(src);
     audio.volume = vol / 100;
     audio.currentTime = 0;
-    audio.play()?.catch?.(() => {});
+    // La música se calla mientras suena (music.js escucha «mesa:sfx»)
+    const a = audio;
+    const done = () => {
+      clearTimeout(a._t);
+      document.dispatchEvent(new CustomEvent('mesa:sfx', { detail: { on: false } }));
+    };
+    a.onended = a.onerror = a.onpause = done;
+    clearTimeout(a._t);
+    a._t = setTimeout(done, 15000);
+    document.dispatchEvent(new CustomEvent('mesa:sfx', { detail: { on: true } }));
+    audio.play()?.catch?.(done);
   } catch {}
 }
 
