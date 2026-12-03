@@ -9,9 +9,6 @@ import { S, SCREENS, SHEETS, A, go, render, toast, openSheet, closeSheet, ask, c
 import { hostRoom, joinRoom, restoreHost, leaveRoom, deckPayload } from './room.js';
 import { importText, relangDecks, localized } from './importer.js';
 import { preconList, ensurePrecons, addPrecon, GROUPS as PRECON_GROUPS } from './precons.js';
-import { musicSettings, trackSelect, setMusicChoice } from './music.js';
-import { sfxVol } from './sfx.js';
-import { matSettingsHtml } from './mats.js';
 
 const fmtOptions = (sel) =>
   Object.entries(FORMATS)
@@ -520,15 +517,8 @@ SCREENS.settings = {
         <label class="field"><span>Tu nombre en las partidas</span><input name="name" value="${esc(s.name)}" maxlength="24" placeholder="Por ejemplo, Toni"></label>
         <div><label class="check-l"><input type="checkbox" name="cardLang" ${s.cardLang !== 'en' ? 'checked' : ''}> Cartas en castellano cuando existan</label>
         <p class="hint">Al importar o añadir cartas se usa su versión en castellano si Scryfall la tiene; si no, la inglesa. Las reglas se leen siempre del texto oficial en inglés.</p></div>
-        <label class="check-l"><input type="checkbox" name="anim" ${s.anim !== false ? 'checked' : ''}> Animaciones en la partida (cartas que vuelan, giros, vidas que suben y bajan)</label>
-        <label class="check-l"><input type="checkbox" name="prioTimer" ${s.prioTimer !== false ? 'checked' : ''}> Pasar la prioridad sola si tardo más de 20 s (a los 10 s sale una cuenta atrás)</label>
-        <fieldset class="music-set"><legend>Música y sonido</legend>
-          <label class="field"><span>Música de fondo en la partida</span>${trackSelect('name="musicTrack"')}</label>
-          <p class="hint">«Aleatoria»: en cada partida suena una distinta (sin repetir la anterior). Es de YouTube y suena en su reproductor, pequeño en una esquina. Solo en tu móvil. En la pantalla de inicio no suena nada.</p>
-          <label class="field"><span>Volumen de la música: <b class="music-vol">${musicSettings().vol}%</b></span><input type="range" name="musicVol" min="0" max="100" step="5" value="${musicSettings().vol}" data-in="musicVolLabel"></label>
-          <label class="field"><span>Efectos de sonido: <b class="sfx-vol">${sfxVol()}%</b></span><input type="range" name="sfxVol" min="0" max="100" step="5" value="${sfxVol()}" data-in="sfxVolLabel" aria-label="Volumen de los efectos de sonido"></label>
-          <p class="hint">Por ejemplo, el sonido cuando entra un comandante en el campo. A 0 %, en silencio.</p>
-        </fieldset>
+        <button type="button" class="btn block" data-a="openSettings">${icon('gear')} Sonido, mesa, juego e interfaz</button>
+        <p class="hint">Música y su lista, tapete, animaciones, modo Aprendiz, tamaño de la mano… (también desde el engranaje de la partida).</p>
         <details><summary>Conexión avanzada</summary>
           <p class="hint">Por defecto se usa el servidor gratuito de PeerJS solo para presentar a los jugadores; la partida va directa entre móviles. Si alguna vez no conectáis por internet (algunas redes móviles lo impiden), añade un servidor TURN.</p>
           <label class="field"><span>Servidor PeerJS propio (host)</span><input name="peerHost" value="${esc(s.peerHost)}" placeholder="vacío = servidor público"></label>
@@ -541,7 +531,6 @@ SCREENS.settings = {
         </details>
         <button class="btn primary block">Guardar</button>
       </form>
-      ${matSettingsHtml()}
       <h3 class="sec">Datos</h3>
       <button class="btn block" data-a="relang">${s.cardLang !== 'en' ? 'Pasar a castellano los mazos que ya tengo' : 'Pasar al inglés los mazos que ya tengo'}</button>
       <button class="btn block" data-a="pruneCache">Limpiar cartas que no usa ningún mazo</button>
@@ -556,10 +545,6 @@ A.saveSettings = async (f) => {
   // Se guardan junto a lo demás (combate visual, aprendiz…), sin borrarlo
   store.saveSettings({
     ...store.settings(),
-    prioTimer: e.prioTimer.checked,
-    anim: e.anim.checked,
-    musicVol: +e.musicVol.value,
-    sfxVol: +e.sfxVol.value,
     name: e.name.value.trim().slice(0, 24),
     cardLang,
     peerHost: e.peerHost.value.trim(),
@@ -570,7 +555,6 @@ A.saveSettings = async (f) => {
     turnUser: e.turnUser.value.trim(),
     turnPass: e.turnPass.value,
   });
-  setMusicChoice(e.musicTrack.value);
   toast('Ajustes guardados');
   if (cardLang !== before && store.listDecks().length) {
     const ok = await confirmDlg(

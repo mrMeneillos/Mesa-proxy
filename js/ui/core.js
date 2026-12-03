@@ -124,7 +124,7 @@ function paintSheet(opts) {
   // Si la hoja tiene campos de texto y la actualización viene de la red, no la redibujamos
   if (opts.fromNet && def.form && box.dataset.type === sh.type && box.firstChild) return;
   keepScroll(box, () => {
-    box.innerHTML = `<div class="scrim" data-a="sheetClose"></div><section class="sheet ${def.wide ? 'wide' : ''}" role="dialog" aria-modal="true">
+    box.innerHTML = `<div class="scrim" data-a="sheetClose"></div><section class="sheet ${def.wide ? 'wide' : ''} ${def.cls || ''}" role="dialog" aria-modal="true">
       <header class="sheet-h"><h2>${def.title ? esc(def.title(sh)) : ''}</h2><button class="icon-btn" data-a="sheetClose" aria-label="Cerrar">${icon('x')}</button></header>
       <div class="sheet-b" data-keep="sheet-${sh.type}">${def.html(sh)}</div></section>`;
   });

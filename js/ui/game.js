@@ -969,6 +969,7 @@ export function closeDrawer() {
 // Ajustes (el engranaje): la ventana de ajustes por secciones (settings.js); si no, el menú de la partida
 A.gSettings = () => {
   closeDrawer();
+  closeSheet(true);
   if (A.openSettings) A.openSettings({});
   else openSheet('gmenu');
 };
@@ -3251,8 +3252,7 @@ SHEETS.gmenu = {
       ${B('Dado de 20', 'roll', { s: 20 })}${B('Enderezar lo mío', 'untapAll')}
       ${B('Crear ficha', 'gTokensFree')}${B('Efecto a la pila', 'gAbilFree')}
       ${V()?.undo ? B('Deshacer mi última acción', 'gUndo') : ''}${B('Revelar mi mano', 'revealHand')}${r.isHost ? B('Revancha', 'rematch') : ''}
-      ${B(fxOn() ? 'Quitar el combate visual' : 'Poner el combate visual', 'fxMenu')}${B('Música', 'musicSheet')}
-      ${B(learnOn() ? 'Quitar el modo aprendiz' : 'Modo aprendiz', 'learnToggle')}
+      ${B(`${icon('gear')} Ajustes`, 'gSettings')}
       ${fsOk() ? B(fsEl() ? 'Salir de pantalla completa' : touchDevice() ? 'Pantalla completa en horizontal' : 'Pantalla completa', 'fullscreen') : ''}
     </div>
     ${!fsOk() && touchDevice() && !standalone() ? '<p class="hint">Para jugar sin barras en iPhone: en Safari pulsa Compartir › «Añadir a pantalla de inicio», abre Mesa Proxy desde ese icono y gira el móvil.</p>' : ''}

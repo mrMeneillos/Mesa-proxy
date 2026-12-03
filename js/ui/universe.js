@@ -66,7 +66,9 @@ function sync() {
     return;
   }
   if (!box) build();
-  box.hidden = false;
+  // Ajustes > Mesa > Fondo «Liso»: sin estrellas ni nebulosas
+  box.hidden = store.settings().bg === 'plain';
+  if (box.hidden) return;
   const still = store.settings().anim === false || matchMedia('(prefers-reduced-motion: reduce)').matches;
   box.classList.toggle('still', still);
   draw();
