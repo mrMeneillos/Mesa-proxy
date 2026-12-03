@@ -163,7 +163,7 @@ data/booster-sets.json                     ediciones con sobres para Sellado
 tools/booster-sets.py                      genera data/booster-sets.json
 tests/
   *.test.js       pruebas del lector de listas, la validación, el motor y las reglas (npm test)
-  e2e/            prueba completa en Chrome con dos jugadores conectados por WebRTC
+  e2e/            prueba completa en Chrome con dos y tres jugadores conectados por WebRTC (ui.py: ayudas comunes)
 ```
 
 ## Pruebas
@@ -173,7 +173,9 @@ npm install
 npm test                       # lector de listas, validación de formatos y motor de juego
 node tests/e2e/peerserver.cjs  # servidor PeerJS local (en otra terminal)
 python3 -m http.server 8080   # (en otra terminal)
-python3 tests/e2e/run.py       # requiere Playwright: pip install playwright
+python3 tests/e2e/run.py       # requiere Playwright: pip install playwright (lanza también traduccion.py e interfaz.py)
+python3 tests/e2e/interfaz.py  # pantalla de partida rediseñada con tres jugadores (PC 1920 × 1080 y móvil 640 × 360)
+python3 tests/e2e/traduccion.py # texto de las cartas en castellano durante la partida (PC y móvil girado)
 python3 tests/e2e/learn.py     # modo aprendiz: consejos, cartas que brillan, guía y que no desborde a 360 px ni en horizontal
 python3 tests/e2e/rules.py     # partidas con las reglas: a dos (jugando el anfitrión y el invitado), Commander, sin reglas y a seis
 python3 tests/e2e/mesa3d.py    # mesa 3D con 2, 4 y 6 jugadores en vertical, horizontal y PC
@@ -186,7 +188,9 @@ python3 tests/e2e/partec.py    # reverso de color, música, sonido del comandant
 
 `tests/e2e/sim.py` simula tres partidas a dos. La primera se centra en deshacer (un hechizo en la pila, un «pasar», el turno del otro, un dado que no se deshace) y en el combate visual (atacar, deshacer el ataque, bloquear tocando las cartas, con sus flechas). La segunda juega con el modo aprendiz junto a todo lo demás: consejos y brillos al jugar y deshacer una tierra, la guía al atacar y al bloquear con el combate visual, el turno rival sin revelar cartas ocultas y que todo quepa a 360 px. La tercera es una partida de Commander: quien empieza cambia de fase sin decidir el mulligan (se queda la mano), el aviso de que no roba, Command Tower con los colores del comandante, tripular un vehículo, Duplicant y Oblivion Ring (exiliar «con» una carta y devolverla), el comandante que brilla cuando te llega el maná, tierras de dolor y City of Brass que cuentan para pagar y restan la vida, tierras iguales agrupadas, el mareo en el centro de la carta y la fuerza/resistencia que baja con el daño. Se lanza igual que rules.py.
 
-Las pruebas en Chrome simulan también YouTube (`tests/e2e/mock_youtube.py`): no hay que tener conexión y se comprueba lo que la app pide al reproductor (volumen, vídeo, apagar).
+Las pruebas en Chrome simulan también YouTube (`tests/e2e/mock_youtube.py`): no hay que tener conexión y se comprueba lo que la app pide al reproductor (volumen, vídeo, apagar), y oEmbed (el título de las pistas que se añaden a la lista).
+
+`interfaz.py` juega una partida a tres (Ana en el PC, Luis y Marta en el móvil girado) y comprueba la pantalla de los planos: el menú ☰ (empieza oculto; se cierra con Esc, tocando fuera y con ✕), rendirse y salir con su confirmación (y volver a entrar con el código), el circulito de la música siempre visible, el panel derecho minimizado (Robar y la acción principal funcionan) y ampliado, el icono de la siguiente fase en el botón principal, el nombre de los iconos (tooltip y pulsación larga sin activarlos), la pregunta del mulligan en una pastilla, la mano (ratón: elevar las pagables, clic para verla en grande y doble clic para lanzar; dedo: primer toque, segundo toque y pulsación larga; nada en los 20 px de abajo), la ayuda de la fase, los avisos de acciones fuera de fase a los otros dos jugadores, un efecto global con un solo «Deshacer», los reversos personalizados, el orden de Esc y que no se solapan las esquinas en 640 × 360, 1280 × 720 y 1920 × 1080 (capturas en `/tmp/shots-interfaz`). La mano va en abanico solapado: las pruebas tocan cada carta en la parte que se ve (`ui.py`).
 
 La prueba completa simula la API de Scryfall, importa mazos (y los pasa del castellano al inglés y al revés), juega una partida en solitario (con la música: volumen, enlace propio, apagarla y que no tape la mesa) y otra a dos jugadores (pila, prioridad, vidas, reconexión del invitado y recuperación del anfitrión). También gira la pantalla a horizontal y la pone en tamaño de ordenador para comprobar la mesa en tres columnas, la vista ampliada, el clic derecho, la barra espaciadora y la pantalla completa.
 

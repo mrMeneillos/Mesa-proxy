@@ -1526,6 +1526,11 @@ body[data-screen='game'] #sheet .sheet.modal { top: calc(50% + 26px); max-height
 
 /* efecto global: ventana en tres pasos (en el móvil vertical, una hoja desde abajo) */
 #sheet .sheet.modal.gfx-sheet { width: min(720px, calc(100vw - 24px)); }
+/* Efecto global en el móvil girado: una hoja que sube desde abajo (como en vertical), casi de lado a lado y por debajo de
+   la barra de arriba (el circulito de la música no se tapa ni la tapa) */
+body[data-layout='wide'] #sheet .sheet.up { top: auto; bottom: 0; left: calc(var(--safe-l, 0px) + 8px); right: calc(var(--safe-r, 0px) + 8px); width: auto; max-width: none; max-height: calc(100dvh - 58px - var(--safe-t, 0px)); border-radius: 18px 18px 0 0; border-left: 0; border-top: 1px solid var(--line); box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.5); padding-right: 0; }
+body[data-layout='wide'] #sheet .sheet.up.gfx-sheet .sheet-b { display: grid; overflow-y: auto; padding: 10px 14px; align-content: start; gap: 8px; }
+@media (prefers-reduced-motion: no-preference) { body[data-layout='wide'] #sheet .sheet.up { animation: up 0.2s ease-out; } }
 #sheet .sheet.modal.gfx-sheet .sheet-b { display: grid; overflow-y: auto; padding: 12px 14px; align-content: start; gap: 10px; }
 .gfx-quick { display: flex; flex-wrap: wrap; gap: 6px; }
 .gfx-steps { display: flex; gap: 6px; margin: 0; padding: 0; list-style: none; counter-reset: s; }

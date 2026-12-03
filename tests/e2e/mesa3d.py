@@ -16,6 +16,7 @@ from playwright.sync_api import sync_playwright
 sys.path.insert(0, os.path.dirname(__file__))
 from mock_scryfall import handle
 from mock_youtube import mock_youtube
+from ui import hand_point, hand_click
 
 BASE = 'http://localhost:8080/'
 SHOTS = '/tmp/shots-mesa3d'
@@ -161,6 +162,7 @@ def no_overflow(p, tag):
     assert w <= vw, f'{tag}: desborda ({w} > {vw})'
     # Nada se sale por la derecha de la pantalla (las filas con scroll propio no cuentan)
     bad = p.evaluate("""(vw) => [...document.querySelectorAll('#app .game > *, #app .g-main > *, #app .myarea, #app .mebar, #app .pbar, #app .g-bar')]
+        .filter((el) => !el.closest('[inert]'))  // el menú ☰ cerrado espera fuera de la pantalla (y está inerte)
         .filter((el) => { const r = el.getBoundingClientRect(); return r.width && (r.right > vw + 1 || r.left < -1); }).map((el) => el.className)""", vw)
     assert not bad, f'{tag}: se sale de la pantalla: {bad}'
 
@@ -471,18 +473,17 @@ def hover_and_tap(a, b):
     assert a.locator('.pchip.tgt-ok').count() >= 1, 'las fichas de los objetivos válidos se resaltan'
     shot(a, 'tap-02-lanzar')
     close_sheets(a)
-    # Una que no se puede pagar: se selecciona sin elevarse; el segundo toque avisa
-    angel = a.locator('.hand .hcard:has(img[alt="Serra Angel"])').first
-    angel.scroll_into_view_if_needed()
-    angel.tap()
-    until(lambda: a.locator('.hand .hslot.sel').count() == 1, 3, 'el Ángel se selecciona')
-    assert a.locator('.hand .hcard.lift').count() == 0 and a.locator('#app .board .cd.pay-hi').count() == 0
-    time.sleep(0.3)
-    angel.tap()
-    a.wait_for_selector('#sheet.open', timeout=5000)
-    assert 'Puede que no tengas maná suficiente' in a.inner_text('#sheet'), a.inner_text('#sheet')[:200]
+    # Una que no se puede pagar: no se eleva ni ilumina nada y avisa «Puede que no tengas maná suficiente»; tocarla otra
+    # vez tampoco la lanza (arrastrándola, sí: las reglas se avisan, no se bloquean)
+    x, y = hand_point(a, 'Serra Angel')
+    a.touchscreen.tap(x, y)
+    until(lambda: 'Puede que no tengas maná suficiente' in (a.evaluate("document.getElementById('handHint')?.textContent") or ''), 3, 'aviso de maná')
+    assert a.locator('.hand .hslot.sel').count() == 0 and a.locator('.hand .hcard.lift').count() == 0 and a.locator('#app .board .cd.pay-hi').count() == 0
     shot(a, 'tap-03-sin-mana')
-    close_sheets(a)
+    time.sleep(0.3)
+    a.touchscreen.tap(x, y)
+    time.sleep(0.5)
+    assert not a.locator('#sheet.open').count(), 'tocarla otra vez no la lanza'
 
 
 def touch_path(p, pts):

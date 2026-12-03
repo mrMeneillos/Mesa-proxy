@@ -127,7 +127,10 @@ with sync_playwright() as pw:
     set_settings(c, musicTrack='off')
     b.goto(BASE)
     b.locator('[data-to=settings]').click()
-    b.wait_for_selector('.mat-set')
+    # El tapete está en Ajustes por secciones (el engranaje) > Mesa
+    b.locator('[data-a=openSettings]').click()
+    b.locator('#sheet .set-tab[data-tab=mesa]').click()
+    b.wait_for_selector('#sheet .mat-set')
     b.locator('.mat-set input[data-ch=matFile]').set_input_files(files=[{'name': 'mi-tapete.png', 'mimeType': 'image/png', 'buffer': png()}])
     b.wait_for_selector('.mat-preview img')
     shot(b, '01-vista-previa-tapete')
@@ -169,7 +172,8 @@ with sync_playwright() as pw:
     tb = b.evaluate("JSON.parse(localStorage.getItem('mtgprox.lastTrack'))")
     assert tb in TRACKS and tb != 'B_OB2ExizMM' and tb in b.evaluate('window.__yt.src'), tb
     time.sleep(1)
-    assert not c.locator('#music').count() and (c.evaluate('window.__yt?.players || 0') == 0), 'Marta eligió «Sin música»'
+    # Sin música no hay reproductor, pero el circulito sigue ahí (siempre visible, para abrir sus opciones)
+    assert c.locator('#music.silent').count() == 1 and not c.locator('#music iframe').count() and (c.evaluate('window.__yt?.players || 0') == 0), 'Marta eligió «Sin música»'
     # La música es local: no viaja por la red
     for p in ps:
         assert 'youtube' not in rx_all(p).lower() and 'musicTrack' not in rx_all(p)

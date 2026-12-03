@@ -151,7 +151,8 @@ const num = (k, cur, label, min = 0, max = 99) => `<label class="field small-n">
 SHEETS.gfx = {
   form: true,
   wide: true,
-  cls: () => (S.layout === 'tall' ? 'gfx-sheet' : 'modal gfx-sheet'),
+  // En el móvil (vertical u horizontal), una hoja que sube desde abajo; en el PC, una ventana centrada
+  cls: () => (S.layout === 'tall' ? 'gfx-sheet' : S.layout === 'wide' ? 'gfx-sheet up' : 'modal gfx-sheet'),
   title: (sh) => `Efecto global · ${sh.f.step === 1 ? '1 de 3: a qué' : sh.f.step === 2 ? '2 de 3: qué hacer' : '3 de 3: confirmar'}`,
   html(sh) {
     const f = sh.f;

@@ -685,6 +685,23 @@ def run_global(ana, luis, marta):
     dialog(ana, True)
     until(lambda: len([c for c in cards(host, z='battlefield') if 'Creature' in c['type']]) == len(before), 6, 'un solo «Deshacer» devuelve todas')
     close_drawer(ana)
+    # En el móvil, la ventana del efecto global es una hoja que sube desde abajo (también se abre desde el panel ampliado)
+    open_drawer(luis)
+    luis.locator('#app .drawer [data-a=gGlobal]').click()
+    luis.wait_for_selector('#sheet.open .gfx-quick')
+    # (sube en 200 ms; en Chrome sin pantalla los fotogramas pueden tardar algo más)
+    until(lambda: abs(box(luis, '#sheet .sheet')['y'] + box(luis, '#sheet .sheet')['height'] - 360) <= 1, 3, f'hoja desde abajo: {box(luis, "#sheet .sheet")}')
+    assert box(luis, '#sheet .sheet')['width'] >= 600
+    assert box(luis, '#sheet .sheet')['y'] >= box(luis, '#music')['y'] + box(luis, '#music')['height'], 'la hoja no se mete debajo del circulito de la música'
+    assert luis.evaluate('document.documentElement.scrollWidth') <= 640
+    shot(luis, 'movil-10-efecto-global')
+    close_sheets(luis)
+    close_drawer(luis)
+    luis.locator('#app .hud-r .rp-tog').click()
+    luis.wait_for_selector('#app .game.rp-max')
+    assert luis.locator('#app .rp-ex [data-a=gGlobal]').count() == 1
+    luis.locator('#app .hud-r .rp-tog').click()
+    luis.wait_for_selector('#app .game:not(.rp-max)')
 
 
 def run_backs(ana, luis, marta):

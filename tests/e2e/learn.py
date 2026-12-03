@@ -149,9 +149,11 @@ with sync_playwright() as pw:
     no_overflow(p, 'horizontal')
     shot(p, 'learn-05-wide')
 
-    # Se quita desde el menú y se recuerda
-    p.locator('[data-a=gMenu]').first.click()
-    sheet_btn(p, 'Quitar el modo aprendiz')
+    # Se quita con el birrete del panel derecho (ampliado) y se recuerda
+    p.locator('#app .hud-r .rp-tog').click()
+    p.wait_for_selector('#app .game.rp-max')
+    time.sleep(0.4)
+    p.locator('#app .rp-ex [data-a=learnToggle]').click()
     time.sleep(0.3)
     assert not p.locator('.guide').count()
     assert p.locator('.g-act [data-a=learnToggle]').count()

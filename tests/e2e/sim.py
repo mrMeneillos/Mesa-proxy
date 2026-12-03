@@ -38,21 +38,23 @@ DECK_PAIN = """Deck
 
 
 
+from ui import VISIBLE_JS, hand_click  # noqa: E402
+
+
 def hand_point(p, alt, timeout=4):
-    """Centro de una carta de la mano cuando ya está quieta y es ella la que queda bajo el puntero."""
-    sel = f'.hand .hcard:has(img[alt="{alt}"])'
-    loc = p.locator(sel).first
+    """Un punto de una carta de la mano que se ve (la mano va en abanico solapado y las cartas van giradas), cuando
+    ya está quieta y es ella la que queda bajo el puntero."""
+    loc = p.locator(f'.hand .hcard:has(img[alt="{alt}"])').first
     loc.scroll_into_view_if_needed()
     end = time.time() + timeout
     last = None
     while time.time() < end:
-        hb = loc.bounding_box()
-        if hb:
-            x, y = hb['x'] + hb['width'] / 2, hb['y'] + hb['height'] / 2
-            hit = p.evaluate("([x, y, alt]) => { const el = document.elementFromPoint(x, y)?.closest('.hand .hcard'); return !!el && el.querySelector('img')?.alt === alt && !document.getAnimations().some((a) => a.playState === 'running' && a.effect?.target?.closest?.('.hand, .fly')); }", [x, y, alt])
-            if hit and last and abs(last[0] - x) < 1 and abs(last[1] - y) < 1:
-                return x, y
-            last = (x, y)
+        pt = loc.evaluate(VISIBLE_JS)
+        x, y = pt['x'], pt['y']
+        hit = p.evaluate("([x, y, alt]) => { const el = document.elementFromPoint(x, y)?.closest('.hand .hcard'); return !!el && el.querySelector('img')?.alt === alt && !document.getAnimations().some((a) => a.playState === 'running' && a.effect?.target?.closest?.('.hand, .fly')); }", [x, y, alt])
+        if hit and last and abs(last[0] - x) < 1 and abs(last[1] - y) < 1:
+            return x, y
+        last = (x, y)
         time.sleep(0.15)
     raise AssertionError(f'la carta {alt} no queda quieta bajo el puntero')
 
@@ -110,7 +112,7 @@ with sync_playwright() as pw:
     # En el móvil, el primer toque en la carta de la mano solo la selecciona (se eleva: se puede pagar); la lupa la
     # enseña en grande, sola; el botón de debajo la traduce
     close_sheets(a)
-    a.locator('.hand .hcard:has(img[alt="Lightning Bolt"])').first.tap()
+    a.touchscreen.tap(*hand_point(a, 'Lightning Bolt'))
     a.wait_for_selector('.hand .hslot.sel .hcard.lift', timeout=3000)
     assert not sheet_open(a), 'un toque no abre las acciones'
     a.locator('.hand .hslot.sel .hzoom').tap()
@@ -130,22 +132,29 @@ with sync_playwright() as pw:
     a.mouse.click(10, 10)
     until(lambda: a.locator('.zoomv').count() == 0, 3, 'el zoom se cierra al tocar fuera')
     assert a.locator('.pay-hi').count() == 0, 'al cerrar se apaga'
-    # Con el ratón (ordenador), el clic abre las acciones como antes, y también se ilumina lo que pagaría
+    # Con el ratón (ordenador): el clic enseña la carta en grande y se ilumina lo que la pagaría; otro clic la oculta; el
+    # clic derecho abre sus acciones
     a.set_viewport_size({'width': 1280, 'height': 800})
     a.wait_for_selector('.game.split .half.mine', timeout=5000)
     # Al pasar el ratón por la carta ya se ilumina lo que la pagaría; al salir, se apaga
-    a.locator('.hand .hcard:has(img[alt="Lightning Bolt"])').first.hover()
+    a.mouse.move(*hand_point(a, 'Lightning Bolt'))
     until(lambda: a.locator('#app .board .cd.pay-hi').count() == 1, 3, 'pasar el ratón ilumina la montaña')
     shot(a, 'sim-00-pc-hover')
     mb = a.locator('#app .half.mine .board').first.bounding_box()
     a.mouse.move(mb['x'] + mb['width'] - 20, mb['y'] + mb['height'] - 20)
     until(lambda: a.locator('.pay-hi').count() == 0, 3, 'al quitar el ratón se apaga')
-    a.locator('.hand .hcard:has(img[alt="Lightning Bolt"])').first.click()
-    a.wait_for_selector('#sheet.open .card-detail', timeout=3000)
-    assert a.locator('.zoomv').count() == 0
+    hand_click(a, 'Lightning Bolt')
+    a.wait_for_selector('.zoomv.pcv .zv-card', timeout=3000)
+    assert not sheet_open(a), 'el clic no abre las acciones'
     assert a.locator('#app .board .cd.pay-hi').count() == 1
     shot(a, 'sim-00-pc-paga')
+    hand_click(a, 'Lightning Bolt')
+    a.wait_for_selector('.zoomv', state='detached', timeout=3000)
+    hand_click(a, 'Lightning Bolt', button='right')
+    a.wait_for_selector('#sheet.open .card-detail', timeout=3000)
+    assert a.locator('#app .board .cd.pay-hi').count() == 1
     close_sheets(a)
+    a.mouse.move(5, 400)
     until(lambda: a.locator('.pay-hi').count() == 0, 3, 'al cerrar el menú se apaga')
     # Arrastrar con el ratón desde la mano hasta tu campo (abajo, con el del rival encima) lanza la carta
     x0, y0 = hand_point(a, 'Lightning Bolt')
@@ -698,7 +707,7 @@ with sync_playwright() as pw:
 
     n0 = nbf()
     close_sheets(b)
-    b.locator('.hand .hcard:has(img[alt="Grizzly Bears"])').first.dblclick()
+    hand_click(b, 'Grizzly Bears', click_count=2)
     finish_cast(n0 + 1, 'doble toque: el oso se lanza')
     # Arrastrar la otra hacia arriba hasta el campo
     close_sheets(b)
@@ -745,7 +754,7 @@ with sync_playwright() as pw:
     # sale con clic derecho (o pulsación larga)
     fetch(b, [('Forest', 'A la mano')])
     close_sheets(b)
-    b.locator('.hand .hcard:has(img[alt="Forest"])').first.tap()
+    b.touchscreen.tap(*hand_point(b, 'Forest'))
     b.wait_for_selector('.hand .hslot.sel', timeout=3000)
     assert b.locator('.hand .hcard.lift').count() == 0, 'una tierra no se eleva'
     b.locator('.hand .hslot.sel .hzoom').tap()
@@ -754,7 +763,7 @@ with sync_playwright() as pw:
     assert b.locator('.pay-hi').count() == 0 and b.locator('.zoomv .zv-pay').count() == 0, 'una tierra no se paga'
     b.mouse.click(10, 10)
     until(lambda: b.locator('.zoomv').count() == 0, 3, 'se cierra al tocar fuera')
-    b.locator('.hand .hcard:has(img[alt="Forest"])').first.click(button='right')
+    hand_click(b, 'Forest', button='right')
     b.wait_for_selector('#sheet .card-detail', timeout=3000)
     close_sheets(b)
     # En el campo igual: un toque en una carta en inglés la amplía y el botón la traduce

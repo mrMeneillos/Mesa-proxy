@@ -1,5 +1,7 @@
 # Rediseño de la interfaz de partida · progreso
 
+**TERMINADO** (3 de diciembre de 2026). Falta probarlo en móviles y PC reales (ver al final).
+
 Rama: `rediseno-interfaz` (nunca a `main`). Planos: `docs/planos/planos-interfaz.html`. Encargo: `docs/planos/prompt-interfaz.md`.
 
 Estados: **pendiente** · **hecho** · **con problemas**.
@@ -19,7 +21,33 @@ Estados: **pendiente** · **hecho** · **con problemas**.
 | 11 | 11. Efectos globales sobre el campo | hecho | Botón «Efecto global» (explosión) en el panel derecho ampliado y en la fila del menú ☰ (en vertical, en «Más acciones»). `js/ui/globalfx.js`: ventana (en vertical, hoja desde abajo) en 3 pasos con accesos rápidos; tipo, de quién y filtros (color, fichas, giradas, fuerza y valor de maná ≤/≥ N); 10 efectos; confirmación con miniaturas y casillas (indestructible, protección, antimaleficio o regenerar, desmarcadas si el efecto las perjudica) y aviso si toca permanentes de otros. Motor: acción `globalFx` (una sola acción → un solo «Deshacer»), registro «Ana: destruir todas las criaturas (7)», notificación a todos (`gfx`), acciones basadas en estado tras ±X/±X o daño, animaciones escalonadas 60 ms. Solo el campo de batalla. Pruebas: `tests/globalfx.test.js` (incluye el «Deshacer» con el anfitrión de verdad). |
 | 12 | 12. Reversos de carta personalizados | hecho | Ajustes > Mesa: «Reverso de mis cartas» (color del jugador, 5 diseños CSS —runas, noche estrellada, escamas, vidriera, bosque— o subir imagen) y «Ver reversos personalizados de otros jugadores». Imagen: JPG/PNG/WebP ≤ 10 MB, recorte 63:88 que se mueve y amplía, 300 × 418 WebP ≤ ~60 KB (baja la calidad hasta que cabe), en IndexedDB, con botón para borrarla. Red (añadido, sin tocar lo demás): el invitado manda `{t:'back'}` al conectar y al cambiar; el anfitrión (`setBack`) lo guarda y lo reenvía a los demás; al entrar, recibe los de todos (`{t:'backs'}`). Los diseños viajan por id. `js/reversos.js` limpia el mensaje (solo `{k:'d',id}` o `{k:'img',data}`; nada de cartas). La imagen va en una regla CSS por jugador sobre el reverso de color (si falla o tarda, se ve el color). |
 | 13 | 13. Requisitos | hecho | Zona táctil ≥ 44 px (comprobado con un script en 640 × 360, 1280 × 720 y 360 × 780: solo queda la vida del tapete, que mide 44 px pero se ve más baja por la inclinación); sin desbordes en 640 × 360 ni en 1280 × 720 (el panel ampliado se reparte en dos columnas). Vertical como antes con los mismos iconos (barra de abajo y ? arriba). Esc: carta ampliada → hojas/ajustes → ayuda → música → menú. `sw.js` v61 con los archivos nuevos (sin `docs/planos/`). README: Tabler Icons citado y estructura actualizada. |
-| 14 | 14. Pruebas | pendiente | |
+| 14 | 14. Pruebas | hecho | **npm test** (199): lista de música (id de YouTube en todos los formatos, no válidos, repetidos, máximo 50), pista aleatoria (nunca repite la anterior, lista vacía = sin música, salta las que fallan), textos de la ayuda de las fases y mensaje del reverso (`tests/music.test.js`, `tests/interfaz.test.js`); avisos fuera de fase y efectos globales ya estaban (`tests/avisos.test.js`, `tests/globalfx.test.js`). El cálculo de maná (`js/mana.js`) no ha cambiado: siguen sus pruebas. **Chrome:** `run.py` puesto al día con la interfaz nueva y ampliado: lanza también `traduccion.py` (PC 1920 × 1080 y móvil 640 × 360, las tres fuentes) e `interfaz.py` (nueva: partida a 3, ver el README). `learn.py`, `partec.py`, `mesa3d.py`, `sim.py` y `rules.py` también, al día (sin quitar comprobaciones; solo lo que ha cambiado a propósito). Ayudas comunes en `tests/e2e/ui.py` (la mano solapada se toca en la parte que se ve). YouTube simulado responde también a oEmbed. |
+
+## Arreglos que han salido al pasar las pruebas (bloque 14)
+
+- **Pulsación larga en una carta (móvil):** si se mantenía más de ~1 s, al soltar el dedo se tocaba lo que había aparecido debajo (por ejemplo, «Lanzar» de la carta ampliada) y se lanzaba la carta. Ahora el clic que llega al soltar no cuenta, se mantenga lo que se mantenga (`core.js`, en la captura).
+- **Nombre de los botones de icono (móvil):** lo mismo: soltar tarde activaba el botón (`tips.js`).
+- **Carta ampliada en el PC:** a la izquierda tapaba la carta del campo en la que se había hecho clic y no se podía volver a hacer clic para ocultarla. Si la tapa, se pone al otro lado de la mesa (con el modo zurdo, al revés).
+- **Pastilla de preguntas (móvil):** tapaba el botón de ayuda (?) que se añadió en el bloque 8; ahora queda a su izquierda. En el modo zurdo del PC la pastilla se salía de la pantalla.
+- **Fichas de los rivales en el móvil girado:** el círculo de la vida tapaba la mano y la biblioteca; ahora van debajo.
+- **Efecto global en el móvil girado:** ahora es una hoja que sube desde abajo (antes, una ventana centrada), por debajo de la barra de arriba.
+
+## Comprobación final de lo que dependía de lo movido
+
+- Eventos `data-a`/`data-lp` de la lista: todos siguen definidos en el objeto A y se usan en la pantalla (comprobado uno por uno). `musicSheet` (la hoja antigua de música) se queda por compatibilidad, pero ya no se abre desde ningún sitio: la sustituye el panel del circulito.
+- Claves de `localStorage`: las mismas (`mtgprox.settings` con todas sus claves, `lastTrack`, `tr.*`, `hostSave`, `lastDeck`, `lastBg`, `manaCheck`, `rulesCheck`, `smoothHand`, `preconCmd`, `sealed`, `sets2`, `tok.*`, `cards`, `decks`). Migración: `music: false` → «Sin música»; `musicUrl` (enlace propio) → se añade al final de la lista como «Mi enlace»; `musicTrack` con una pista concreta sigue sonando si está en la lista. Nuevas: `musicList` y, dentro de `settings`, `bg`, `ruleWarn`, `oneTap`, `rememberPanel`, `rpMax`, `lefty`, `handSize`, `iconNames`, `cardBack`, `seeBacks`.
+- Selectores de las pruebas: puestos al día y las siete pruebas en Chrome pasan (`run.py`, `interfaz.py`, `traduccion.py`, `learn.py`, `partec.py`, `mesa3d.py`, `sim.py`, `rules.py`).
+- Reproductor de YouTube: el circulito es el propio reproductor (iframe de 46 px recortado en el círculo, visible, sin opacidad 0), siempre a la derecha de ☰ y encima de su hueco; `run.py` lo comprueba.
+
+## Falta probar en móviles y PC reales
+
+- El gesto del borde inferior en iPhone y Android (que ninguna carta quede en su zona; con y sin barra de navegación).
+- La pulsación larga en cartas y en botones de icono (450 ms, sin activarlos, y la vibración).
+- Arrastrar una carta al campo con el dedo y con el ratón.
+- La sombra de la carta ampliada sobre los distintos tapetes.
+- Añadir enlaces de YouTube desde el móvil (pegar desde la app de YouTube, `youtu.be` y `music.youtube.com`) y que el título llegue con oEmbed.
+- Que los vídeos con «insertado desactivado» se salten y se marquen en la lista (en las pruebas solo se simula).
+- El modo zurdo y el tamaño de la mano en un móvil de verdad.
 
 ## Lo que depende de lo que se va a mover (comprobar al final, una por una)
 
