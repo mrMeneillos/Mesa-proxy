@@ -1,0 +1,49 @@
+# Rediseño de la interfaz de partida · progreso
+
+Rama: `rediseno-interfaz` (nunca a `main`). Planos: `docs/planos/planos-interfaz.html`. Encargo: `docs/planos/prompt-interfaz.md`.
+
+Estados: **pendiente** · **hecho** · **con problemas**.
+
+| Orden | Bloque | Estado | Notas |
+|---|---|---|---|
+| 1 | 10. Error: la traducción no funciona en partida en PC | pendiente | |
+| 2 | 1. Barra superior y menú izquierdo (oculto por defecto) + música en circulito | pendiente | |
+| 3 | 2. Panel derecho minimizable y botones con iconos | pendiente | |
+| 4 | 3. Mesa | pendiente | |
+| 5 | 4. Mano al estilo MTG Arena | pendiente | |
+| 6 | 5. Carta ampliada | pendiente | |
+| 7 | 6. Ajustes (engranaje) y lista de música | pendiente | |
+| 8 | 7. Página principal (engranaje) | pendiente | |
+| 9 | 8. Botón de ayuda de fase | pendiente | |
+| 10 | 9. Avisos de acciones fuera de fase | pendiente | |
+| 11 | 11. Efectos globales sobre el campo | pendiente | |
+| 12 | 12. Reversos de carta personalizados | pendiente | |
+| 13 | 13. Requisitos | pendiente | |
+| 14 | 14. Pruebas | pendiente | |
+
+## Lo que depende de lo que se va a mover (comprobar al final, una por una)
+
+### Eventos `data-a` / `data-lp` del objeto A en la pantalla de partida
+- Cabecera y menú: `gMenu` (hoja «Menú de la partida»), `logSheet` (registro), `gUndo` (deshacer, `.g-top [data-a=gUndo]` en las e2e), `learnToggle` (birrete, `.g-top [data-a=learnToggle]`), `fullscreen`, `musicSheet` (nota ♪), `phaseSheet` (`.phase`, `.phase em`), `stackSheet`, `help`.
+- Barra de acciones (`.g-bar`): `gDraw`, `nextPhase`, `endTurn`, `passPrio`, `respond`, `openChoice`, `forceChoice`, `openTrig`, `openBlocks`, `fxBlkGo`, `forceNext`, `statsOpen`, `forceResolve`.
+- Mulligan (`.mull`): `mulligan`, `keep` (y la hoja `bottom`: `bottomSel`, `bottomDone`).
+- Partida terminada / rendirse / salir: `rematch`, `gLeave`, `concede`.
+- Maná: `manaSheet` (`.manabar`), `poolAdj`.
+- Cartas: `cardZoom` (toque/clic), `cardMenu` (pulsación larga / clic derecho, `data-lp`), `handZoom` (lupa `.hzoom`), `revZoom`, `stackItem`, `zone`, `pStats`, `viewP`, `exOpen`.
+- Modo aprendiz: `guideMin`, `guideSheet`.
+- Gestos de la mano (`js/ui/handgest.js`): `A.handSelect`, `A.payHint`, arrastre al campo (`.drag-ghost`, `body.hand-drag`).
+- Teclado: barra espaciadora → `.g-bar .btn.primary`; Esc → cierra la hoja de arriba y el zoom.
+
+### Claves de localStorage (prefijo `mtgprox.`)
+- `settings` (un objeto): `name`, `cardLang`, `fx`, `music` (antiguo), `musicTrack`, `musicUrl` (antiguo), `musicVol`, `sfxVol`, `prioTimer`, `anim`, `learn`, `mat`, `matDim`, `peerHost`, `peerPort`, `peerPath`, `peerSecure`, `turnUrl`, `turnUser`, `turnPass`.
+- `lastTrack` (última pista que sonó), `tr.<oracle_id|nombre>` (traducciones guardadas), `hostSave`, `lastDeck`, `lastBg`, `manaCheck`, `rulesCheck`, `smoothHand`, `preconCmd`, `sealed`, `sets2`, `tok.*`, `cards`, `decks`.
+- IndexedDB: tapete propio (`js/ui/mats.js`).
+
+### Selectores de las pruebas en Chrome (tests/e2e/*.py)
+- Muy usados: `#sheet`, `#dialog`, `.g-bar`, `.g-bar [data-a=passPrio]`, `.g-bar .btn.primary`, `.g-top [data-a=gUndo]`, `.g-top [data-a=learnToggle]`, `.phase em`, `.mull [data-a=keep]`, `.hand .hcard`, `.hand .hcard.lift`, `.hand .hslot.sel`, `.hand .hslot.sel .hzoom`, `.zoomv`, `.zoomv .zv-tr`, `.zoomv [data-z=tr]`, `.manabar`, `#app .board .cd.pay-hi`, `.guide`, `.over`, `.rival .rclose`, `.players.opps .otok`, `.pchip`, `.stackp`, `#music`, `#payMsg`, `.drag-ghost`, `#prioTimer`, `#fxArrows`.
+- Botones por nombre: «Mando», «Robar», «Pasar prioridad», «Menú», «Mulligan», «Quedarme».
+
+### Reproductor de YouTube (`js/ui/music.js`)
+- `#music` (fijo, 44 px, redondo) con `.music-frame` (iframe del reproductor oficial) y `.music-tap` (`data-a=musicSheet`). Se coloca sobre `.music-slot` de la cabecera; con la hoja «Música» abierta pasa a `.big`.
+- El iframe no se mueve en el DOM (moverlo lo recarga). Hoja `music` con `select[data-ch=musicPick]` y volúmenes `data-in=musicVol` / `sfxVol`.
+- Pruebas: `tests/e2e/mock_youtube.py` simula la API.
