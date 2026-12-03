@@ -877,8 +877,10 @@ function hudHtml() {
 }
 
 // Las preguntas y avisos de la partida (mulligan, partida terminada, esperando a otro…): una pastilla compacta arriba
+// Lo que se está esperando (en el móvil en vertical va en la barra de abajo). «Turno de X» no: ya lo dice la fase.
 function barMsgPill() {
-  const m = V().over || me()?.out ? '' : barParts().msg;
+  const v = V();
+  const m = v.over || me()?.out || (v.turn.active !== v.me && !v.stack.length && !(v.pendingTrig || []).length && !(v.pendingChoice || []).length && !v.combat) ? '' : barParts().msg;
   return m ? `<div class="bar-pill"><span>${esc(m)}</span></div>` : '';
 }
 function askHtml(...parts) {
@@ -1072,7 +1074,8 @@ SCREENS.game = {
     // Planos (docs/planos): la columna izquierda desaparece. Arriba a la izquierda, el menú ☰, el circulito de la música
     // y la fase; las preguntas de la partida, en una pastilla arriba; la mesa ocupa casi todo; la mano abajo; a la
     // derecha, el panel de botones. El menú ☰ es un panel que se desliza por encima de la mesa.
-    return `<div class="game ${S.layout} arena ${rpMax() ? 'rp-max' : ''} ${uiCls()} ${focus ? 'focus' : ''}">
+    const askBox = askHtml(over, mull, barMsgPill());
+    return `<div class="game ${S.layout} arena ${rpMax() ? 'rp-max' : ''} ${uiCls()} ${focus ? 'focus' : ''} ${askBox ? 'asking' : ''}">
       <div class="g-main">
         ${status}
         ${stackHtml()}
@@ -1082,7 +1085,7 @@ SCREENS.game = {
       <div class="hand fan" data-keep="hand">${handHtml()}</div>
       ${rpHtml()}
       ${hudHtml()}
-      ${askHtml(over, mull, barMsgPill())}
+      ${askBox}
       ${drawerHtml()}
     </div>`;
   },
@@ -1458,11 +1461,28 @@ afterRender.push(() => {
 // márgenes negativos de la plantilla, pero medido: se sube el tapete lo que mide ese hueco.
 function fitPlanes() {
   document.querySelectorAll('#app .mesa3d > .plane').forEach((pl) => {
+    if (pl.closest('.game.arena')) return fitArena(pl);
     pl.style.setProperty('--pull', '0px');
     const box = pl.parentElement;
     const gap = pl.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - 6;
     if (gap > 2) pl.style.setProperty('--pull', `${-Math.round(gap)}px`);
   });
+}
+// Móvil en horizontal y PC: el tapete inclinado ocupa todo el alto entre la barra de arriba y la mano. Se mide cuánto
+// encoge al inclinarse y se alarga lo justo para que, ya inclinado, llene el hueco (si lo de dentro no cabe, se desliza).
+function fitArena(pl) {
+  const box = pl.parentElement;
+  const cs = getComputedStyle(box);
+  const H = box.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+  if (H <= 0) return;
+  pl.style.setProperty('--pull', '0px');
+  pl.style.minHeight = `${H}px`;
+  const real = pl.offsetHeight;
+  const proj = pl.getBoundingClientRect().height;
+  if (!real || !proj) return;
+  pl.style.minHeight = `${Math.floor(H * (real / proj)) - 1}px`;
+  const gap = pl.getBoundingClientRect().top - box.getBoundingClientRect().top - parseFloat(cs.paddingTop) + box.scrollTop;
+  if (gap > 2) pl.style.setProperty('--pull', `${-Math.round(gap)}px`);
 }
 addEventListener('resize', () => requestAnimationFrame(fitPlanes));
 afterRender.push(fitPlanes);
