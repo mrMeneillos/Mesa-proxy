@@ -107,7 +107,16 @@ def btn(p, text, exact=True):
 
 
 def sheet_btn(p, text, exact=True):
-    p.locator('#sheet').get_by_role('button', name=text, exact=exact).first.click()
+    """Pulsa un botón de la hoja abierta. Si está tras «Más acciones» (menú de una carta), lo abre antes: plegado no
+    está en el árbol de accesibilidad y get_by_role no lo encuentra."""
+    b = p.locator('#sheet').get_by_role('button', name=text, exact=exact).first
+    try:
+        b.wait_for(state='visible', timeout=1500)
+    except Exception:
+        more = p.locator('#sheet details.amore:not([open]) > summary')
+        if more.count():
+            more.first.click()
+    b.click()
 
 
 def close_sheets(p):
@@ -425,7 +434,10 @@ def hover_and_tap(a, b):
     lift = a.evaluate("getComputedStyle(document.querySelector('.hand .hcard.lift > img')).translate")
     assert lift and lift != 'none', lift
     shot(a, 'hover-01-pagable')
-    angel.hover()
+    # Al Ángel por un punto suyo que se vea (el Rayo elevado lo tapa en parte)
+    a.mouse.move(640, 300)
+    time.sleep(0.3)
+    a.mouse.move(*hand_point(a, 'Serra Angel'))
     until(lambda: a.locator('.hand .hcard.lift').count() == 0, 3, 'el Ángel no se eleva')
     assert a.locator('#app .board .cd.pay-hi').count() == 0
     shot(a, 'hover-02-no-pagable')

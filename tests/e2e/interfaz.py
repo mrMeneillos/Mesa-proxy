@@ -655,7 +655,8 @@ def run_hand(ana, luis, marta):
     assert 'Puede que no tengas maná suficiente' in luis.inner_text('.zoomv.peek .pk-h')
     assert luis.locator('.zoomv.peek [data-a=zoomCast]').count() == 0
     shot(luis, 'movil-09-sin-mana')
-    # Tocar otra carta cambia la selección
+    # Tocar otra carta cambia la selección (se mide cuando el Ángel ha terminado de subir: si no, al crecer la tapa)
+    time.sleep(0.5)
     x2, y2 = hand_point(luis, 'Forest')
     luis.touchscreen.tap(x2, y2)
     until(lambda: luis.locator('#app .hand .hslot.sel img[alt="Forest"]').count() == 1 and 'Forest' in luis.inner_text('.zoomv.peek'), 3, 'cambia a la otra carta')
@@ -758,6 +759,104 @@ def run_global(ana, luis, marta):
     assert luis.locator('#app .rp-ex [data-a=gGlobal]').count() == 1
     luis.locator('#app .hud-r .rp-tog').click()
     luis.wait_for_selector('#app .game:not(.rp-max)')
+
+
+def run_symbols(ana, luis, marta):
+    """Punto 15: contadores con su símbolo, estados con icono y menú de una carta con iconos."""
+    host = ana
+    step('Símbolos: contadores con icono; toque +1, pulsación larga o clic derecho −1; +1/+1 y −1/−1 se anulan')
+    for p in (ana, luis):
+        close_sheets(p)
+    iid = put(host, 'Luis', 'Grizzly Bears', 'battlefield')
+    cd = f'#app .board .cd[data-i="{iid}"]'
+    luis.wait_for_selector(cd)
+    do(luis, {'type': 'counter', 'iid': iid, 'k': '+1/+1', 'd': 1})
+    badge = f'{cd} .cb.mas'
+    until(lambda: luis.locator(badge).count() == 1, 5, 'marca verde de +1/+1')
+    assert luis.locator(f'{badge} b').inner_text() == '1' and luis.locator(f'{badge} svg').count() == 1
+    assert 'up' in luis.locator(f'{cd} .pt').get_attribute('class'), 'la F/R sube en verde'
+    tap_center(luis, luis.locator(badge))
+    until(lambda: GF(host)['cards'][iid]['ctr'].get('+1/+1') == 2, 5, 'tocar la marca suma 1')
+    b = luis.locator(badge).bounding_box()
+    touch_hold(luis, b['x'] + b['width'] / 2, b['y'] + b['height'] / 2)
+    until(lambda: GF(host)['cards'][iid]['ctr'].get('+1/+1') == 1, 5, 'la pulsación larga quita 1')
+    time.sleep(0.4)
+    assert not luis.locator('#sheet.open').count(), 'la pulsación larga en la marca no abre el menú de la carta'
+    do(luis, {'type': 'counter', 'iid': iid, 'k': '-1/-1', 'd': 2})
+    until(lambda: GF(host)['cards'][iid]['ctr'] == {'-1/-1': 1}, 5, '+1/+1 y −1/−1 se anulan')
+    until(lambda: luis.locator(f'{cd} .cb.menos').count() == 1 and luis.locator(f'{cd} .cb.mas').count() == 0, 5, 'queda la marca roja')
+    assert 'down' in luis.locator(f'{cd} .pt').get_attribute('class'), 'la F/R baja en rojo'
+    # Los demás la ven, pero no la pueden tocar
+    until(lambda: ana.locator(f'#app .cd[data-i="{iid}"] .cb.menos').count() >= 1, 5, 'Ana ve la marca de Luis')
+    assert ana.locator(f'#app .cd[data-i="{iid}"] .cb[data-a]').count() == 0
+    # Con cuatro tipos: dos marcas y «+2»
+    for k in ('carga', 'tiempo', 'ingenio'):
+        do(luis, {'type': 'counter', 'iid': iid, 'k': k, 'd': 1})
+    until(lambda: luis.locator(f'{cd} .cb.more').inner_text() == '+2' if luis.locator(f'{cd} .cb.more').count() else False, 5, 'agrupa como «+2»')
+    assert luis.locator(f'{cd} .cb').count() == 3
+    shot(luis, 'movil-15-contadores')
+    # En el PC: clic derecho en la marca quita uno
+    mine = put(host, 'Ana', 'Grizzly Bears', 'battlefield')
+    do(ana, {'type': 'counter', 'iid': mine, 'k': 'carga', 'd': 2})
+    ab = f'#app .board .cd[data-i="{mine}"] .cb.carga'
+    ana.wait_for_selector(ab)
+    assert ana.locator(f'{ab} svg').count() == 1, 'la carga lleva su dibujo (batería)'
+    ana.locator(ab).click(button='right')
+    until(lambda: GF(host)['cards'][mine]['ctr'].get('carga') == 1, 5, 'clic derecho quita 1')
+    ana.locator(ab).click()
+    until(lambda: GF(host)['cards'][mine]['ctr'].get('carga') == 2, 5, 'clic suma 1')
+    assert not ana.locator('#sheet.open').count() and not ana.locator('.zoomv').count(), 'la marca no abre la carta'
+    # Estados con icono: mareo de invocación «zZ»
+    assert luis.locator(f'{cd} .st-sick').inner_text() == 'zZ'
+
+    step('Menú de una carta con iconos: cabe en 640 × 360, «Más acciones» y tocar «Girar»')
+    cb = luis.locator(cd).bounding_box()
+    touch_hold(luis, cb['x'] + cb['width'] * 0.75, cb['y'] + cb['height'] * 0.85)  # lejos de las marcas de contadores
+    luis.wait_for_selector('#sheet.open .ibar')
+    time.sleep(0.5)
+    sh = box(luis, '#sheet .sheet')
+    tiles = luis.locator('#sheet .ibar .ia:visible')
+    assert tiles.count() >= 4, tiles.count()
+    for i in range(tiles.count()):
+        t = tiles.nth(i).bounding_box()
+        assert t['width'] >= 44 and t['height'] >= 44, t
+        assert t['x'] >= sh['x'] - 1 and t['x'] + t['width'] <= sh['x'] + sh['width'] + 1, (t, sh)
+    assert luis.locator('#sheet .ibar .ia[data-a=gTap] svg').count() == 1
+    assert luis.locator('#sheet details.amore:not([open])').count() == 1, '«Más acciones» empieza plegado'
+    assert luis.evaluate('document.documentElement.scrollWidth') <= 640
+    shot(luis, 'movil-15-menu-iconos')
+    more = luis.locator('#sheet details.amore > summary')
+    more.scroll_into_view_if_needed()
+    tap_center(luis, more)
+    until(lambda: luis.locator('#sheet details.amore[open] .ia').count() >= 3, 3, 'se abre «Más acciones»')
+    assert luis.locator('#sheet details.amore .ia[data-a=gMove][data-to=graveyard]').count() == 1
+    shot(luis, 'movil-15-menu-mas')
+    t = luis.locator('#sheet .ibar .ia[data-a=gTap]')
+    t.scroll_into_view_if_needed()
+    tap_center(luis, t)
+    until(lambda: GF(host)['cards'][iid]['tapped'], 5, 'el icono «Girar» gira la carta')
+    until(lambda: luis.locator(f'{cd} .st-tapped svg').count() == 1, 5, 'icono de girada en la esquina')
+    close_sheets(luis)
+
+    step('Historial y avisos con símbolos; leyenda en la ayuda')
+    open_drawer(ana)
+    ana.locator('#app .drawer [data-a=logSheet]').click()
+    ana.wait_for_selector('#sheet.open .log')
+    assert ana.locator('#sheet .log .li-ic svg').count() >= 5
+    assert ana.locator('#sheet .log .li-arrowDown, #sheet .log .li-arrowUp').count() >= 1, 'los contadores con su símbolo'
+    shot(ana, 'pc-15-historial')
+    close_sheets(ana)
+    close_drawer(ana)
+    # Desde el «?» de arriba: «Qué significa cada símbolo» abre la ayuda en la leyenda
+    ana.locator('#app .hud-r .ph-help').click()
+    ana.locator('#phaseHelp [data-a=symHelp]').click()
+    ana.wait_for_selector('#sheet.open .helpbox details[open]')
+    assert 'Símbolos de la mesa' in ana.inner_text('#sheet .helpbox details[open] summary')
+    assert ana.locator('#sheet .helpbox details[open] .lg-ic svg').count() >= 12
+    shot(ana, 'pc-15-leyenda')
+    close_sheets(ana)
+    for i in (iid, mine):
+        do(luis if i == iid else ana, {'type': 'move', 'iid': i, 'to': 'graveyard'})
 
 
 def run_backs(ana, luis, marta):
@@ -891,6 +990,7 @@ def run(browser):
     run_layers(ana, luis, marta)
     run_hand(ana, luis, marta)
     run_global(ana, luis, marta)
+    run_symbols(ana, luis, marta)
     run_backs(ana, luis, marta)
     run_esc(ana)
     run_shots(ana, luis)

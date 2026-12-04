@@ -21,6 +21,7 @@ import { guideTips, cardHelp, PHASE_HELP, KW_HELP, TYPE_HELP } from '../guide.js
 import { cardTextHtml, requestTr } from './cardview.js';
 import { ico, iconBtn, phaseIco, PHASE_UI } from './iconos.js';
 import { backCls } from './backs.js';
+import { ctrBadges, ctrGlyph, ctrInfo, ptTrend, stateMark, logIcon } from './simbolos.js';
 
 const R = () => S.room;
 const V = () => S.room?.view;
@@ -85,29 +86,34 @@ function cardFace(c, size = 'small') {
   const body = src
     ? `<img src="${esc(src)}" alt="${esc(nm)}" loading="lazy" draggable="false">`
     : `<span class="txtcard"><b>${esc(nm)}</b><i>${esc(typeNow(d, c))}</i>${pt ? `<em>${esc(pt.p)}/${esc(pt.t)}</em>` : ''}</span>`;
-  return body + (c.down ? '<span class="downmark">Boca abajo</span>' : '');
+  return body + (c.down ? `<span class="downmark">${stateMark('down')}</span>` : '');
 }
 
 function badges(c) {
   const d = def(c.def);
-  const out = [];
-  for (const [k, v] of Object.entries(c.ctr || {})) {
-    if (PT_COUNTER.test(k)) continue; // los de fuerza/resistencia ya se ven en la F/R de la carta
-    out.push(`<b class="ctr ${k === 'loyalty' ? 'loy' : ''}">${k === 'loyalty' ? v : `${esc(k)} ${v}`}</b>`);
-  }
+  // Contadores con su símbolo: tu carta, toca para sumar uno y mantén pulsado (o clic derecho) para quitarlo
+  const mineC = c.z === 'battlefield' && c.ctrl === V().me;
+  const out = ctrBadges(c.ctr, {
+    attrs: (k) => (mineC ? `data-a="ctrUp" data-lp="ctrDown" data-i="${esc(c.iid)}" data-k="${esc(k)}" role="button"` : ''),
+    moreAttrs: mineC ? `data-a="ctrSheet" data-i="${esc(c.iid)}" role="button"` : '',
+  });
   const ch = c.z === 'battlefield' && d ? chars(c) : null;
   const pt = ch && creatureNow(d, c) && ch.p != null ? ch : null;
   let extra = '';
   // Fuerza/resistencia de ahora: con efectos o contadores, y con el daño recibido restado de la resistencia
   const hurt = pt && c.dmg > 0 && Number.isFinite(parseInt(pt.t, 10)) ? Math.max(0, parseInt(pt.t, 10) - c.dmg) : null;
-  if (hurt != null) extra += `<b class="pt hurt" title="${esc(`${pt.p}/${pt.t} con ${c.dmg} de daño`)}">${esc(pt.p)}/${hurt}</b>`;
-  else if (pt?.changed) extra += `<b class="pt">${esc(pt.p)}/${esc(pt.t)}</b>`;
-  if (c.sick && d && creatureNow(d, c) && !ch?.kw.has('haste') && c.z === 'battlefield') extra += '<b class="sick" title="Mareo de invocación">zz</b>';
+  // F/R de ahora: verde si ha subido, roja si ha bajado (contadores, efectos o daño)
+  const f0 = pt && face(d, c.face || 0);
+  const trend = f0 ? ptTrend(pt, { p: f0.power, t: f0.toughness }) : '';
+  if (hurt != null) extra += `<b class="pt hurt down" title="${esc(`${pt.p}/${pt.t} con ${c.dmg} de daño`)}">${esc(pt.p)}/${hurt}</b>`;
+  else if (pt?.changed) extra += `<b class="pt ${trend}">${esc(pt.p)}/${esc(pt.t)}</b>`;
+  if (c.sick && d && creatureNow(d, c) && !ch?.kw.has('haste') && c.z === 'battlefield') extra += stateMark('sick');
   const host = c.attach && V().cards[c.attach];
   if (host) extra += `<b class="on">→ ${esc(host.def && !(host.down && host.ctrl !== V().me) ? nameOf(def(host.def), host.face) : 'boca abajo')}</b>`;
-  if (c.att) extra += '<b class="flag att">Ataca</b>';
-  if (c.blk) extra += '<b class="flag blk">Bloquea</b>';
-  if (c.tok) extra += '<b class="flag tok">Ficha</b>';
+  if (c.att) extra += stateMark('att', 'flag att');
+  if (c.blk) extra += stateMark('blk', 'flag blk');
+  if (c.tok) extra += stateMark('tok', 'flag tok');
+  if (c.tapped && c.z === 'battlefield') extra += stateMark('tapped');
   const exN = c.z === 'battlefield' ? exiledWith(c).length : 0;
   if (exN) extra += `<b class="flag exw" title="Ha exiliado ${exN} carta${exN === 1 ? '' : 's'}">Exilió ${exN}</b>`;
   if (c.crew && c.z === 'battlefield') extra += `<b class="flag crew" title="${esc(`Tripulado por ${c.crew.by.map((i) => nameOf(def(V().cards[i]?.def), V().cards[i]?.face || 0)).join(', ')}`)}">Tripulado</b>`;
@@ -115,7 +121,7 @@ function badges(c) {
   if (c.dbl && c.z === 'battlefield') extra += '<b class="flag dbl" title="Hace el doble de daño hasta el final del turno">×2</b>';
   if (c.note) extra += `<b class="note">${esc(c.note)}</b>`;
   if (c.dmg && c.z === 'battlefield' && hurt == null) extra += `<b class="dmg">${c.dmg} daño</b>`;
-  return `${out.length ? `<span class="ctrs">${out.join('')}</span>` : ''}${extra}`;
+  return `${out}${extra}`;
 }
 
 // Un toque: la carta en grande (con su traducción si está en inglés); pulsación larga o clic derecho: sus acciones.
@@ -208,11 +214,11 @@ function cmdToMe(pid) {
 // Veneno, monarca, iniciativa y demás marcadores de un jugador
 function marksHtml(p) {
   return [
-    p.poison ? `<i class="poi" title="Veneno">☠${p.poison}</i>` : '',
-    p.monarch ? '<i class="mk" title="Monarca">♛</i>' : '',
-    p.initiative ? '<i class="mk" title="Iniciativa">⚑</i>' : '',
-    p.energy ? `<i title="Energía">⚡${p.energy}</i>` : '',
-    p.exp ? `<i title="Experiencia">Exp ${p.exp}</i>` : '',
+    p.poison ? `<i class="poi cb ven" title="Veneno: ${p.poison}">${ctrGlyph('poison')}<b>${p.poison}</b></i>` : '',
+    p.monarch ? `<i class="mk" title="Monarca">${ico('crown')}</i>` : '',
+    p.initiative ? `<i class="mk" title="Iniciativa">${ico('flag')}</i>` : '',
+    p.energy ? `<i class="cb ene" title="Energía: ${p.energy}">${ctrGlyph('energy')}<b>${p.energy}</b></i>` : '',
+    p.exp ? `<i class="cb exp" title="Experiencia: ${p.exp}">${ctrGlyph('exp')}<b>${p.exp}</b></i>` : '',
   ].join('');
 }
 // Tira mínima con los permanentes del rival: miniaturas de lo que no es tierra y cuántas tierras tiene
@@ -1834,18 +1840,20 @@ SHEETS.gcard = {
     const owner = pl(c.owner);
     const acts = [];
     const moves = [];
-    // Habilidades activadas leídas del texto de la carta: un botón por habilidad
+    // Habilidades activadas leídas del texto de la carta: un botón de texto por habilidad
     const abs = !hidden && d && z === 'battlefield' && !c.down ? activatedAbilities(d, c.face) : [];
     const abBtns = abs.map((ab, n) => B(abilityLabel(ab, nameOf(d, c.face)), 'gAct', { n }, 'left'));
-    const mv = (to, label, extra = {}) => moves.push(B(label, 'gMove', { to, ...extra }));
+    // El resto de acciones son iconos (ver actTiles): aquí solo se apuntan
+    const Bt = (label, a, data = {}, cls = '') => ({ label, a, data, cls });
+    const mv = (to, label, extra = {}) => moves.push(Bt(label, 'gMove', { to, ...extra }));
     if (z === 'hand') {
-      if (isLand(d, c.face)) acts.push(B('Jugar tierra', 'gPlay', {}, 'primary'));
-      else acts.push(B('Lanzar', 'gCast', {}, 'primary'));
-      if (d?.dfc) acts.push(B('Ver la otra cara', 'gFlip'));
+      if (isLand(d, c.face)) acts.push(Bt('Jugar tierra', 'gPlay', {}, 'primary'));
+      else acts.push(Bt('Lanzar', 'gCast', {}, 'primary'));
+      if (d?.dfc) acts.push(Bt('Ver la otra cara', 'gFlip'));
       const shownMine = myShownOf(c.iid);
-      acts.push(B(shownMine ? 'Cambiar a quién la revelas' : 'Revelar', 'gReveal'));
-      if (shownMine) acts.push(B('Ocultar', 'gUnshow'));
-      acts.push(B('Habilidad desde la mano', 'gAbil'));
+      acts.push(Bt(shownMine ? 'Cambiar a quién la revelas' : 'Revelar', 'gReveal'));
+      if (shownMine) acts.push(Bt('Ocultar', 'gUnshow'));
+      acts.push(Bt('Habilidad desde la mano', 'gAbil'));
       mv('battlefield', 'Al campo sin lanzar');
       mv('battlefield', 'Al campo boca abajo', { down: 1 });
       mv('graveyard', 'Descartar');
@@ -1858,33 +1866,33 @@ SHEETS.gcard = {
       const manaTap = mine && manaOn() && !c.tapped && abs.some((ab) => ab.mana && ab.cost.tap && !ab.cost.mana && !ab.cost.sacSelf && !ab.cost.life && !ab.cost.other.length);
       // Vehículos: tripularlos con tus criaturas (se convierten en criatura hasta el final del turno)
       const crewN = mine && !hidden && d && !c.down ? crewOf(d, c.face) : null;
-      if (crewN != null) acts.push(B(c.crew ? `Tripular otra vez (fuerza ${crewN})` : `Tripular (fuerza ${crewN})`, 'gCrew', {}, c.crew ? '' : 'primary'));
-      acts.push(B(c.tapped ? 'Enderezar' : manaTap ? 'Girar y añadir su maná' : 'Girar', 'gTap', {}, 'primary'));
-      if (manaTap) acts.push(B('Girar sin añadir maná', 'gTapPlain'));
+      if (crewN != null) acts.push(Bt(c.crew ? `Tripular otra vez (fuerza ${crewN})` : `Tripular (fuerza ${crewN})`, 'gCrew', {}, c.crew ? '' : 'primary'));
+      acts.push(Bt(c.tapped ? 'Enderezar' : manaTap ? 'Girar y añadir su maná' : 'Girar', 'gTap', {}, 'primary'));
+      if (manaTap) acts.push(Bt('Girar sin añadir maná', 'gTapPlain'));
       if (mine && creatureNow(d, c) && !c.down) {
-        if (combat || c.att) acts.push(B(c.att ? 'Retirar del ataque' : 'Atacar', 'gAttack', {}, c.att ? '' : 'warn'));
-        if (combat || c.blk) acts.push(B(c.blk ? 'No bloquear' : 'Bloquear', 'gBlock'));
+        if (combat || c.att) acts.push(Bt(c.att ? 'Retirar del ataque' : 'Atacar', 'gAttack', {}, c.att ? '' : 'warn'));
+        if (combat || c.blk) acts.push(Bt(c.blk ? 'No bloquear' : 'Bloquear', 'gBlock'));
       }
       // Efectos que la app no aplica sola (duplicar el daño, golpear otra vez...): repetir el daño que ya hizo en
       // este combate o, antes de que lo haga, duplicarlo hasta el final del turno
       const hit = v.combatFx?.turn === v.turn.n && v.combatFx.hits.some((h) => h.s === c.iid && h.n > 0);
-      if (mine && hit) acts.push(B('Repetir su daño (volver a atacar)', 'gRedamage', {}, 'warn'));
-      if (mine && !hidden && d) acts.push(B(c.dbl ? 'Dejar de duplicar su daño' : 'Duplicar su daño', 'gDouble'));
+      if (mine && hit) acts.push(Bt('Repetir su daño (volver a atacar)', 'gRedamage', {}, 'warn'));
+      if (mine && !hidden && d) acts.push(Bt(c.dbl ? 'Dejar de duplicar su daño' : 'Duplicar su daño', 'gDouble'));
       // Permanentes que exilian «con» ellos (Duplicant, Oblivion Ring...): se elige qué carta y queda enlazada
-      if (mine && !hidden && d && /\bexile/i.test(face(d, c.face)?.oracle_text || d.oracle_text || '')) acts.push(B(`Exiliar una carta con ${nameOf(d, c.face)}`, 'gExWith'));
-      if (!hidden && d && (creatureNow(d, c) || /\bPlaneswalker\b/.test(typeNow(d, c)))) acts.push(B('Hacer daño', 'gHurt'));
-      if (mine) acts.push(B('Sacrificar', 'gSac'));
-      acts.push(B('Contadores', 'gCtr'));
+      if (mine && !hidden && d && /\bexile/i.test(face(d, c.face)?.oracle_text || d.oracle_text || '')) acts.push(Bt(`Exiliar una carta con ${nameOf(d, c.face)}`, 'gExWith'));
+      if (!hidden && d && (creatureNow(d, c) || /\bPlaneswalker\b/.test(typeNow(d, c)))) acts.push(Bt('Hacer daño', 'gHurt'));
+      if (mine) acts.push(Bt('Sacrificar', 'gSac'));
+      acts.push(Bt('Contadores', 'gCtr'));
       if (mine && !hidden && /\b(Aura|Equipment)\b/.test(typeNow(d, c))) {
-        acts.push(B(c.attach ? 'Anexar a otra…' : 'Anexar a…', 'gAttach'));
-        if (c.attach) acts.push(B('Desanexar', 'gUnattach'));
+        acts.push(Bt(c.attach ? 'Anexar a otra…' : 'Anexar a…', 'gAttach'));
+        if (c.attach) acts.push(Bt('Desanexar', 'gUnattach'));
       }
-      if (!hidden && d) acts.push(B(abs.length ? 'Otra habilidad o disparo' : 'Habilidad a la pila', 'gAbil'));
-      if (!hidden && d?.faces && d.faces.length > 1) acts.push(B(d.dfc ? 'Transformar' : 'Cambiar cara', 'gFlip'));
-      acts.push(B(c.down ? 'Poner boca arriba' : 'Poner boca abajo', 'gDown'));
-      acts.push(B('Copiar (ficha)', 'gCopy'));
-      acts.push(B(c.note ? 'Cambiar nota' : 'Añadir nota', 'gNote'));
-      if (v.players.length > 1) acts.push(B('Dar el control…', 'gControl'));
+      if (!hidden && d) acts.push(Bt(abs.length ? 'Otra habilidad o disparo' : 'Habilidad a la pila', 'gAbil'));
+      if (!hidden && d?.faces && d.faces.length > 1) acts.push(Bt(d.dfc ? 'Transformar' : 'Cambiar cara', 'gFlip'));
+      acts.push(Bt(c.down ? 'Poner boca arriba' : 'Poner boca abajo', 'gDown'));
+      acts.push(Bt('Copiar (ficha)', 'gCopy'));
+      acts.push(Bt(c.note ? 'Cambiar nota' : 'Añadir nota', 'gNote'));
+      if (v.players.length > 1) acts.push(Bt('Dar el control…', 'gControl'));
       mv('hand', 'A la mano');
       mv('graveyard', c.tok ? 'Al cementerio (desaparece)' : 'Al cementerio');
       mv('exile', 'Exiliar');
@@ -1893,11 +1901,11 @@ SHEETS.gcard = {
       if (c.cmd) mv('command', 'A la zona de mando');
     } else {
       // cementerio, exilio, zona de mando
-      if (!(isLand(d, c.face) && !creatureNow(d, c))) acts.push(B(z === 'command' ? `Lanzar${taxLabel(c)}` : 'Lanzar', 'gCast', {}, 'primary'));
-      if (!hidden && d) acts.push(B('Habilidad a la pila', 'gAbil'));
-      if (z === 'exile' && c.down && (c.owner === v.me || c.ctrl === v.me)) acts.push(B('Poner boca arriba', 'gDown'));
+      if (!(isLand(d, c.face) && !creatureNow(d, c))) acts.push(Bt(z === 'command' ? `Lanzar${taxLabel(c)}` : 'Lanzar', 'gCast', {}, 'primary'));
+      if (!hidden && d) acts.push(Bt('Habilidad a la pila', 'gAbil'));
+      if (z === 'exile' && c.down && (c.owner === v.me || c.ctrl === v.me)) acts.push(Bt('Poner boca arriba', 'gDown'));
       const exSrc = z === 'exile' && v.cards[c.exBy || c.exWas];
-      if (exSrc && (exSrc.ctrl === v.me || exSrc.owner === v.me) && c.owner !== v.me) acts.push(B(`Devolver al campo de ${pl(c.owner)?.name || 'su dueño'}`, 'gUnexile', {}, 'primary'));
+      if (exSrc && (exSrc.ctrl === v.me || exSrc.owner === v.me) && c.owner !== v.me) acts.push(Bt(`Devolver al campo de ${pl(c.owner)?.name || 'su dueño'}`, 'gUnexile', {}, 'primary'));
       mv('battlefield', 'Al campo');
       mv('hand', 'A la mano');
       if (z !== 'graveyard') mv('graveyard', 'Al cementerio');
@@ -1906,7 +1914,7 @@ SHEETS.gcard = {
       mv('library', 'Fondo de la biblioteca', { pos: 'bottom' });
       if (c.cmd && z !== 'command') mv('command', 'A la zona de mando');
     }
-    if (!hidden && d?.tokens?.length) acts.push(B(`Crear sus fichas (${d.tokens.length})`, 'gTokens'));
+    if (!hidden && d?.tokens?.length) acts.push(Bt(`Crear sus fichas (${d.tokens.length})`, 'gTokens'));
     const ch = z === 'battlefield' && !hidden ? chars(c) : null;
     const ptNow = f && creatureNow(d, c) ? (ch ? (ch.p != null ? ch : null) : ptOf(c, d)) : null;
     // Lo que tiene ahora sin ponerlo en su texto (señores, equipos, auras, «hasta el final del turno»)
@@ -1936,11 +1944,80 @@ SHEETS.gcard = {
       </div>
       ${learnOn() && !hidden && d ? learnCardHtml(c, d, mine) : ''}
       ${abBtns.length ? `<h4 class="grp">Habilidades</h4><div class="actions">${abBtns.join('')}</div>` : ''}
-      <div class="actions grid2">${acts.join('')}</div>
-      <h4 class="grp">Mover</h4>
-      <div class="actions grid2">${moves.join('')}</div>
+      ${actTiles(c, acts, moves, sh)}
     </div>`;
   },
+};
+
+// ---------- menú de una carta con iconos ----------
+// Las acciones más usadas en una barra de iconos (con su nombre pequeño debajo) y el resto tras «Más acciones».
+// Mismos data-a que antes: solo cambia cómo se ven.
+const MAIN_ACTS = {
+  hand: ['gPlay', 'gCast', 'gFlip', 'gReveal', 'gUnshow', 'graveyard'],
+  battlefield: ['gCrew', 'gTap', 'gTapPlain', 'gAttack', 'gBlock', 'gRedamage', 'gHurt', 'gCtr', 'gSac'],
+  other: ['gCast', 'gUnexile', 'gDown', 'battlefield', 'hand'],
+};
+function actIcon(x, c) {
+  if (x.a === 'gMove') {
+    const t = x.data.to;
+    if (t === 'library') return x.data.pos === 'bottom' ? 'libBottom' : 'libTop';
+    if (t === 'battlefield') return x.data.down ? 'eyeOff' : 'cards';
+    return { hand: 'hand', graveyard: 'grave', exile: 'ban', command: 'crown' }[t] || 'cards';
+  }
+  if (x.a === 'gTap') return c.tapped ? 'untap' : 'tap';
+  if (x.a === 'gDown') return c.down ? 'eye' : 'eyeOff';
+  return (
+    {
+      gPlay: 'mountain',
+      gCast: 'play',
+      gFlip: 'refresh',
+      gReveal: 'eye',
+      gUnshow: 'eyeOff',
+      gAbil: 'sparkles',
+      gCrew: 'wheel',
+      gTapPlain: 'tap',
+      gAttack: 'swords',
+      gBlock: 'shield',
+      gRedamage: 'repeat',
+      gExWith: 'ban',
+      gHurt: 'flame',
+      gSac: 'skull',
+      gCtr: 'circlePlus',
+      gAttach: 'link',
+      gUnattach: 'unlink',
+      gCopy: 'copy',
+      gNote: 'edit',
+      gControl: 'transfer',
+      gTokens: 'tokenPlus',
+      gUnexile: 'transfer',
+    }[x.a] || 'dot'
+  );
+}
+function actTiles(c, acts, moves, sh) {
+  const zk = c.z === 'hand' || c.z === 'battlefield' ? c.z : 'other';
+  const main = MAIN_ACTS[zk];
+  const isMain = (x) => main.includes(x.a) || (x.a === 'gMove' && main.includes(x.data.to) && !x.data.down && !x.data.pos);
+  const tile = (x) => {
+    const glyph = x.a === 'gDouble' ? '<span class="ini">×2</span>' : ico(actIcon(x, c));
+    const data = Object.entries(x.data)
+      .map(([k, v]) => `data-${k}="${esc(v)}"`)
+      .join(' ');
+    return `<button class="ia ${x.cls}" data-a="${x.a}" ${data} aria-label="${esc(x.label)}">${glyph}<span>${esc(x.label)}</span></button>`;
+  };
+  const all = [...acts, ...moves];
+  const first = all.filter(isMain);
+  const rest = all.filter((x) => !isMain(x));
+  return `<div class="ibar" role="toolbar" aria-label="Acciones">${first.map(tile).join('')}</div>${
+    rest.length
+      ? `<details class="amore" ${sh.more ? 'open' : ''}><summary data-a="gMore" aria-label="Más acciones">${ico('more')}<span>Más acciones</span></summary><div class="ibar">${rest.map(tile).join('')}</div></details>`
+      : ''
+  }`;
+}
+A.gMore = () => {
+  const sh = topSheet();
+  if (!sh) return;
+  sh.more = !sh.more;
+  renderSheet();
 };
 
 function taxLabel(c) {
@@ -2482,6 +2559,10 @@ SHEETS.ctr = {
   },
 };
 A.ctrD = (ds) => act({ type: 'counter', iid: topSheet().iid, k: ds.k, d: parseInt(ds.d, 10) });
+// Marcas de contadores en la carta: toque +1, pulsación larga o clic derecho -1 (a 0 desaparece); «+N» abre la lista
+A.ctrUp = (ds) => act({ type: 'counter', iid: ds.i, k: ds.k, d: 1 });
+A.ctrDown = (ds) => act({ type: 'counter', iid: ds.i, k: ds.k, d: -1 });
+A.ctrSheet = (ds) => openSheet('ctr', { iid: ds.i });
 A.ctrOther = async () => {
   const iid = topSheet().iid;
   const r = await ask({ title: 'Nuevo tipo de contador', fields: [{ k: 'k', label: 'Nombre', placeholder: 'p. ej. ingenio' }, { k: 'n', label: 'Cantidad', type: 'number', value: 1 }] });
@@ -3429,7 +3510,7 @@ SHEETS.log = {
   html: () =>
     `<ol class="log">${[...(V()?.log || [])]
       .reverse()
-      .map((e) => `<li class="k-${esc(e.k)} ${e.ow ? 'k-ow' : ''}"><time>${new Date(e.t).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}</time>${e.ow ? '<b class="ow-i" aria-label="Aviso">⚠</b> ' : ''}${esc(e.m)}</li>`)
+      .map((e) => `<li class="k-${esc(e.k)} ${e.ow ? 'k-ow' : ''}"><time>${new Date(e.t).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}</time><span class="li-ic li-${logIcon(e)}" aria-hidden="true">${ico(logIcon(e))}</span>${e.ow ? '<b class="ow-i" aria-label="Aviso">⚠</b> ' : ''}${esc(e.m)}</li>`)
       .join('')}</ol>`,
 };
 

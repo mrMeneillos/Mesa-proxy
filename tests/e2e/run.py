@@ -83,7 +83,16 @@ def import_deck(p, text, tag):
 
 
 def sheet_btn(p, text, exact=True):
-    p.locator('#sheet').get_by_role('button', name=text, exact=exact).first.click()
+    """Pulsa un botón de la hoja abierta. Si está tras «Más acciones» (menú de una carta), lo abre antes: plegado no
+    está en el árbol de accesibilidad y get_by_role no lo encuentra."""
+    b = p.locator('#sheet').get_by_role('button', name=text, exact=exact).first
+    try:
+        b.wait_for(state='visible', timeout=1500)
+    except Exception:
+        more = p.locator('#sheet details.amore:not([open]) > summary')
+        if more.count():
+            more.first.click()
+    b.click()
 
 
 def to_main_if_asked(p):
@@ -444,7 +453,7 @@ with sync_playwright() as pw:
     sheet_btn(a, 'Lanzar')
     pay_or_skip(a)
     time.sleep(0.2)
-    assert a.locator('.board .ctr.loy').inner_text() == '3'
+    assert a.locator('.board .cb.leal b').inner_text() == '3'
     # habilidades de la carta: los elfos añaden maná (se giran) y Jace +2 hace robar a todos
     a.locator('.board img[alt="Llanowar Elves"]').first.click(button='right')
     a.wait_for_selector('#sheet h4.grp:has-text("Habilidades")')
@@ -471,7 +480,7 @@ with sync_playwright() as pw:
     a.locator('.board img[alt="Jace Beleren"]').first.click(button='right')
     a.locator('#sheet .btn', has_text='Cada jugador roba').first.click()
     time.sleep(0.4)
-    assert a.locator('.board .ctr.loy').inner_text() == '5'
+    assert a.locator('.board .cb.leal b').inner_text() == '5'
     assert a.locator('.hand .hcard').count() == n_hand + 1
     # fichas de Raise the Alarm: la app lee el efecto y las crea al resolverse
     hand_click(a, 'Raise the Alarm', button='right')

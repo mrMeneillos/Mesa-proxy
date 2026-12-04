@@ -454,7 +454,7 @@ with sync_playwright() as pw:
     until(lambda: '−1' in b.evaluate('window.__anim.floats'), 4, 'Luis ve su vida bajar')
 
     step('El mareo de invocación se ve en el centro de la carta')
-    sick = b.locator('.board .cd:has(img[alt="Leatherback Baloth"]) .sick')
+    sick = b.locator('.board .cd:has(img[alt="Leatherback Baloth"]) .st-sick')
     cb = b.locator('.board .cd:has(img[alt="Leatherback Baloth"])').bounding_box()
     sb = sick.bounding_box()
     assert abs((sb['x'] + sb['width'] / 2) - (cb['x'] + cb['width'] / 2)) < 3 and cb['y'] + cb['height'] * 0.2 < sb['y'] + sb['height'] / 2 < cb['y'] + cb['height'] * 0.6, (sb, cb)

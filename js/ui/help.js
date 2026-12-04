@@ -3,6 +3,8 @@
 import { SHEETS, A, openSheet, closeSheet } from './core.js';
 import { esc } from '../util.js';
 import { BACKGROUNDS, bgAuthor, REPO_ISSUES } from '../backgrounds.js';
+import { LEGEND } from './simbolos.js';
+import { ico, hasIcon } from './iconos.js';
 
 const SECTIONS = [
   [
@@ -60,11 +62,17 @@ const SECTIONS = [
     'screen',
     'Pantalla y conexión',
     [
-      'Toca a un jugador para ver su campo. Toca una carta para verla en grande; mantenla pulsada para su menú.',
+      'Toca a un jugador para ver su campo. Toca una carta para verla en grande; mantenla pulsada para su menú (los iconos más usados arriba y el resto en «Más acciones»).',
       'Gira el móvil para jugar en horizontal. En el ordenador: clic derecho para el menú de una carta y barra espaciadora para el botón principal.',
       'El anfitrión no debe cerrar la app. Si alguien se desconecta, vuelve a entrar con el mismo código; si se cierra la del anfitrión, «Recuperar partida» en la portada.',
     ],
   ],
+];
+
+// Leyenda de los símbolos de la mesa (contadores y estados)
+const legend = () => [
+  'Toca un contador de tu carta para sumar uno; mantenlo pulsado (o clic derecho) para quitarlo. A 0 desaparece.',
+  ...LEGEND.map(([k, txt]) => `<span class="lg-ic">${k && hasIcon(k) ? ico(k) : `<b>${esc(k || 'AB')}</b>`}</span>${esc(txt)}`),
 ];
 
 // Créditos de las imágenes de fondo de la mesa
@@ -76,7 +84,7 @@ const credits = () =>
 SHEETS.help = {
   title: () => 'Ayuda',
   wide: true,
-  html: (sh) => `<div class="helpbox">${[...SECTIONS, ['credits', 'Créditos de los fondos', credits()]].map(
+  html: (sh) => `<div class="helpbox">${[...SECTIONS, ['symbols', 'Símbolos de la mesa', legend()], ['credits', 'Créditos de los fondos', credits()]].map(
     ([k, title, items]) => `<details ${k === (sh.open || 'start') ? 'open' : ''}><summary>${title}</summary><ul>${items.map((x) => `<li>${x}</li>`).join('')}</ul></details>`
   ).join('')}
   <p class="hint">Mesa Proxy es gratuita y no oficial. Los datos e imágenes de las cartas vienen de Scryfall.</p></div>`,

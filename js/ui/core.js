@@ -3,7 +3,7 @@ import { esc } from '../util.js';
 import { symbolUrl, shownText } from '../cardinfo.js';
 import { layoutFor } from '../layout.js';
 import { refreshArrows } from './arrows.js';
-import { P as TI } from './iconos.js';
+import { P as TI, ico } from './iconos.js';
 
 export const S = {
   screen: 'home',
@@ -145,7 +145,9 @@ export function toast(msg, kind = '') {
   }, kind === 'err' || kind === 'ow' ? 4000 : kind === 'trig' ? 4500 : 2800);
 }
 function renderToasts() {
-  $('#toasts').innerHTML = S.toasts.map((t) => `<div class="toast ${t.kind}">${t.kind === 'trig' ? '<b>⚡ Disparo</b> ' : ''}${esc(t.msg)}</div>`).join('');
+  // Cada aviso con su símbolo: disparo (rayo), aviso de reglas (triángulo), error (aspa)
+  const sym = { trig: 'bolt', warn: 'alert', ow: 'alert', err: 'x' };
+  $('#toasts').innerHTML = S.toasts.map((t) => `<div class="toast ${t.kind}">${sym[t.kind] ? ico(sym[t.kind], 'tsym') : ''}${t.kind === 'trig' ? '<b>Disparo</b> ' : ''}${esc(t.msg)}</div>`).join('');
 }
 
 // ---------- diálogos (sustituyen a prompt/confirm) ----------

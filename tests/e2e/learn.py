@@ -29,7 +29,16 @@ def tap(p, text, exact=False):
 
 
 def sheet_btn(p, text):
-    p.locator('#sheet').get_by_role('button', name=text, exact=True).first.click()
+    """Pulsa un botón de la hoja abierta. Si está tras «Más acciones» (menú de una carta), lo abre antes: plegado no
+    está en el árbol de accesibilidad y get_by_role no lo encuentra."""
+    b = p.locator('#sheet').get_by_role('button', name=text, exact=True).first
+    try:
+        b.wait_for(state='visible', timeout=1500)
+    except Exception:
+        more = p.locator('#sheet details.amore:not([open]) > summary')
+        if more.count():
+            more.first.click()
+    b.click()
 
 
 def no_overflow(p, tag):

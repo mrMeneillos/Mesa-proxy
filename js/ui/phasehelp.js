@@ -44,7 +44,8 @@ function paint() {
     : `<span class="ph-go mu">Lo pasa ${esc(who)}</span>`;
   box.innerHTML = `<header><span class="pi">${phaseIco(ph.k)}</span><span><b>${esc(t.name)}</b><small>${mine ? 'Tu turno' : `Turno de ${esc(who)}`} · T${v.turn.n}</small></span></header>
     <p class="ph-t">${esc(t.text.replace(/\{nombre\}/g, who))}</p>
-    <p class="ph-n"><small>Siguiente paso: ${esc(nextName)}</small></p>${goBtn}`;
+    <p class="ph-n"><small>Siguiente paso: ${esc(nextName)}</small></p>${goBtn}
+    <button class="ph-sym" data-a="symHelp">${ico('circlePlus')}<span>Qué significa cada símbolo</span></button>`;
   place();
 }
 function place() {
@@ -77,6 +78,11 @@ export function close() {
   return true;
 }
 export const phaseHelpOpen = () => !!box;
+// Leyenda de los símbolos (contadores y estados), en la ayuda general
+A.symHelp = () => {
+  close();
+  A.help({ open: 'symbols' });
+};
 A.phaseHelp = () => (box && !box.classList.contains('auto') ? close() : open(false));
 
 document.addEventListener(

@@ -29,7 +29,7 @@ Estados: **pendiente** · **hecho** · **con problemas**.
 | Orden | Punto | Estado | Notas |
 |---|---|---|---|
 | 15 | 17. Mesa completa, capas superpuestas y elevación de cartas | hecho | La mesa ocupa toda la pantalla; barras, paneles y mano son capas transparentes (pointer-events solo en lo que se toca). PC: hover exacto por geometría (sube, crece, se endereza, vecinas se apartan). Móvil: primer toque eleva la carta y abre un panel de información con «Lanzar» que no tapa la carta ni la mano. Pruebas en `interfaz.py` (run_layers, run_hand) y `mesa3d.py`. |
-| 16 | 15. Símbolos para acciones de carta, contadores y estados | pendiente | |
+| 16 | 15. Símbolos para acciones de carta, contadores y estados | hecho | Marcas de contadores con símbolo, color y número (`js/ui/simbolos.js`): tocar suma 1, mantener pulsado o clic derecho resta 1; con más de 3 tipos, «+N». F/R en verde o rojo. Estados con icono (girada, zZ, ataca, bloquea, boca abajo, ficha). Menú de carta con iconos y «Más acciones». Símbolos en el historial y en los avisos; leyenda en la Ayuda (también desde el «?» de la fase). Pruebas: `tests/simbolos.test.js` e `interfaz.py` (run_symbols). |
 | 17 | 18. Botones rápidos: crear fichas y añadir contadores | pendiente | |
 | 18 | 16. Repartir el daño de combate entre varios bloqueadores | pendiente | |
 

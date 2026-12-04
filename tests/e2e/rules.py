@@ -168,7 +168,16 @@ def btn(p, text, exact=True):
 
 
 def sheet_btn(p, text, exact=True):
-    p.locator('#sheet').get_by_role('button', name=text, exact=exact).first.click()
+    """Pulsa un botón de la hoja abierta. Si está tras «Más acciones» (menú de una carta), lo abre antes: plegado no
+    está en el árbol de accesibilidad y get_by_role no lo encuentra."""
+    b = p.locator('#sheet').get_by_role('button', name=text, exact=exact).first
+    try:
+        b.wait_for(state='visible', timeout=1500)
+    except Exception:
+        more = p.locator('#sheet details.amore:not([open]) > summary')
+        if more.count():
+            more.first.click()
+    b.click()
 
 
 def sheet_open(p):
@@ -823,7 +832,7 @@ def rules_game(host, X, Y, tag):
     assert 'Se sacrifica (evocar)' in logs(host)
     # El disparo de Mulldrifter («al entrar, roba dos»): a su dueño, un aviso corto; al rival, arriba y con el
     # texto de la carta para que pueda comprobarlo (sin botones)
-    until(lambda: any(t.startswith('⚡ Disparo') and 'Mulldrifter' in t for t in X.evaluate('window.__toasts')), 6, f'aviso del disparo en el móvil de {XN}')
+    until(lambda: any(t.startswith('Disparo') and 'Mulldrifter' in t for t in X.evaluate('window.__toasts')), 6, f'aviso del disparo en el móvil de {XN}')
     until(lambda: any(t.startswith('Mulldrifter |') and 'When Mulldrifter enters' in t for t in (Y.evaluate('window.__trigNotes') or [])), 6, f'el rival {YN} ve el disparo con su texto')
 
     step('Retrospectiva y Goblin Electromancer (abarata)')
