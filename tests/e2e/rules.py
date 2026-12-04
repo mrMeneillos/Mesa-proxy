@@ -17,7 +17,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 from mock_scryfall import handle
 from mock_youtube import mock_youtube
 
-BASE = 'http://localhost:8080/'
+BASE = os.environ.get('MESA_BASE', 'http://localhost:8080/')
 SHOTS = '/tmp/shots-rules'
 os.makedirs(SHOTS, exist_ok=True)
 # Las cartas en inglés: las pruebas buscan las cartas por su nombre oficial (las de castellano se prueban en run.py)

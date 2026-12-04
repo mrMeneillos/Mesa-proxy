@@ -303,10 +303,17 @@ export class HostRoom extends Emitter {
       this.fail(pid, r.err, conn);
       return;
     }
+    // Pulsaciones seguidas sobre el mismo contador (una carta o un jugador): un solo «Deshacer» las quita todas
+    const grp = ['counter', 'stat'].includes(a.type) ? `${a.type}:${a.iid || a.to || pid}:${a.k}` : null;
+    const last = this.hist[this.hist.length - 1];
     if (kind === 'barrier') this.hist = [];
-    else if (snap) {
-      const what = this.game.log.slice(nlog).map((e) => e.m).filter(Boolean)[0] || 'la última acción';
-      this.hist.push({ snap, pid, what: what.length > 90 ? `${what.slice(0, 88)}…` : what });
+    else if (snap && grp && last && last.pid === pid && last.grp === grp && Date.now() - last.t < 6000) {
+      const e = [...this.game.log].reverse().find((x) => x.m);
+      if (e?.m) last.what = e.m.length > 90 ? `${e.m.slice(0, 88)}…` : e.m;
+      last.t = Date.now();
+    } else if (snap) {
+      const what = this.game.log.slice(nlog).map((e) => e.m).filter(Boolean)[0] || this.game.log[this.game.log.length - 1]?.m || 'la última acción';
+      this.hist.push({ snap, pid, grp, t: Date.now(), what: what.length > 90 ? `${what.slice(0, 88)}…` : what });
       if (this.hist.length > UNDO_MAX) this.hist.shift();
     }
     for (const p of r.priv) this.sendPriv(p.to, p.msg);

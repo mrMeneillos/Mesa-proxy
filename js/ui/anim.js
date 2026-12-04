@@ -70,7 +70,7 @@ function snap(v) {
   const sts = fieldStatics(v, getDef);
   const cards = {};
   for (const c of Object.values(v.cards || {})) {
-    const o = { z: c.z, tapped: !!c.tapped, dmg: c.dmg || 0, owner: c.owner, ctrl: c.ctrl, def: c.def || null, face: c.face || 0, known: !!c.def && !c.down };
+    const o = { z: c.z, tapped: !!c.tapped, dmg: c.dmg || 0, owner: c.owner, ctrl: c.ctrl, def: c.def || null, face: c.face || 0, known: !!c.def && !c.down, tok: !!c.tok };
     const d = c.z === 'battlefield' && c.def && !c.down ? getDef(c.def) : null;
     if (d && creatureNow(d, c)) {
       const ch = charsOf(v, c, getDef, sts);
@@ -150,6 +150,9 @@ function diffAnim(v, old, now, R) {
       if (c.cre && c.dmg > o.dmg && !inCombat.has(iid)) hitAnim(iid, o, c);
     }
   }
+  // Fichas nuevas (y lo que entra en el campo sin venir de ninguna zona a la vista): aparecen una tras otra
+  let pops = 0;
+  for (const [iid, c] of Object.entries(now.cards)) if (!old.cards[iid] && c.z === 'battlefield' && c.tok) popAnim(iid, Math.min(pops++, 12) * 90);
   // Cartas que se van de la vista: fichas que dejan de existir, o cartas que pasan a una zona oculta (a una
   // biblioteca, a la mano de un rival): vuelan hasta allí y se dan la vuelta al llegar
   for (const [iid, o] of Object.entries(old.cards)) {
@@ -161,6 +164,12 @@ function diffAnim(v, old, now, R) {
     } else if (gone) moveAnim(iid, o, gone, R, false, delay());
   }
   if (combat) combatSeq(combat, old, R).finally(() => later.forEach((f) => f()));
+}
+
+// Una ficha que acaba de crearse: crece desde el centro con un pequeño rebote
+function popAnim(iid, delay) {
+  const el = cardEl('battlefield', iid);
+  el?.animate?.([{ opacity: 0, transform: 'scale(0.4)' }, { opacity: 1, transform: 'scale(1.08)', offset: 0.7 }, { opacity: 1, transform: 'scale(1)' }], { duration: 420, delay, easing: 'ease-out', fill: 'backwards' });
 }
 
 // ¿Ha bajado la biblioteca de pid? (para saber que una carta nueva en tu mano viene de robar)

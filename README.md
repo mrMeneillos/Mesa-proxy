@@ -41,6 +41,8 @@ La **fase 5** (asistente de reglas) está empezada:
   - que entre o muera otra criatura, o que entre una tierra
 
   Si piden objetivo o son opcionales, a su dueño se le abre una hoja para decidir. Los que no entiende se avisan para hacerlos a mano.
+- **Símbolos**: cada contador lleva su dibujo, su color y su número (+1/+1 verde, −1/−1 rojo, lealtad, veneno, energía, experiencia, carga, tiempo, escudo; los demás, sus iniciales; con más de tres tipos, «+N»). En tu carta, tocar la marca suma uno y mantenerla pulsada (o clic derecho) quita uno. La F/R sale en verde si sube y en rojo si baja. Los estados (girada, mareo «zZ», ataca, bloquea, boca abajo, ficha) también son iconos, y el menú de una carta es una barra de iconos con lo menos usado tras «Más acciones». La leyenda está en la Ayuda (`js/ui/simbolos.js`).
+- **Botones rápidos** (en el menú ☰, solo con su símbolo; en vertical, en el menú de la partida): «Añadir contadores» pide tocar una carta o un jugador y abre un panel junto a ella con − y + por cada contador (las pulsaciones seguidas cuentan como una sola acción para «Deshacer»); «Crear ficha» abre las recientes, las de las cartas de la partida, las frecuentes (Tesoro, Pista, Soldado 1/1…, Copia), la búsqueda en Scryfall y la personalizada, con cantidad, «entra girada» y «entra atacando» (`js/ui/rapido.js`).
 - **Contadores**: los hechizos, habilidades y disparos que ponen contadores lo hacen solos, también «entra con N contadores» y «entra girada». Los +1/+1 y −1/−1 se suman a la fuerza y resistencia (y al daño de combate) y se anulan entre sí.
 - **Efectos continuos**: los «señores» («Other Goblins you control get +1/+1 and have haste», «Creatures you control get +1/+1»), los equipos (la habilidad «Equipar» los anexa) y las auras (al lanzarlas se elige a qué se anexan; si esa criatura se va, el aura va al cementerio) cambian la fuerza, la resistencia y las habilidades de verdad. También «gana volar hasta el final del turno», los contadores de habilidad, la niebla («Prevent all combat damage…»), los escudos de este turno, «Prevent all damage that would be dealt to ~», los multiplicadores de daño (Furnace of Rath, Torbran) y la protección.
 - **Costes especiales**: estímulo, evocar (se sacrifica al entrar), retrospectiva (desde el cementerio y al exilio), convocar (girar criaturas), excavar (exiliar del cementerio), afinidad, «This spell costs {1} less to cast for each…» y los permanentes que abaratan o encarecen hechizos (Goblin Electromancer, Thalia). Si la carta tiene alguna de estas formas de pago, al lanzarla se abre una hoja para elegir cómo pagas.
@@ -151,9 +153,11 @@ js/
   mats.js       tapetes del campo de batalla (los de img/mesa/) y cómo se elige el de cada jugador
   glosario.js   traducción aproximada sin conexión (palabras clave y frases habituales)
   reversos.js   diseños de reverso incluidos y limpieza del mensaje del reverso
+  fichas.js     fichas frecuentes, ficha de texto (personalizada o sin conexión) y lista de recientes
   ui/           pantallas (con iconos.js: iconos SVG, tips.js: nombres de los iconos, cardview.js: texto de la carta en
                 castellano (el mismo en móvil y PC), settings.js: ajustes por secciones, phasehelp.js: ayuda de la fase,
-                globalfx.js: efecto global, backs.js: reversos personalizados, music.js: música de fondo, sfx.js: efectos de sonido, mats.js: tapete y tu imagen, universe.js: el fondo de estrellas, priotimer.js: temporizador de la prioridad, anim.js: animaciones, stats.js: estadísticas y trigfeed.js: disparos de los rivales) (inicio, mazos, buscador, sala, partida) y componentes
+                globalfx.js: efecto global, simbolos.js: símbolos de contadores y estados, rapido.js: botones rápidos de
+                contadores y fichas, backs.js: reversos personalizados, music.js: música de fondo, sfx.js: efectos de sonido, mats.js: tapete y tu imagen, universe.js: el fondo de estrellas, priotimer.js: temporizador de la prioridad, anim.js: animaciones, stats.js: estadísticas y trigfeed.js: disparos de los rivales) (inicio, mazos, buscador, sala, partida) y componentes
 assets/audio/   sonidos (Sonido_comandante.mp3: al entrar un comandante)
 data/precons.json                          listas de los mazos precon
 data/ayuda-fases.json                      textos editables de la ayuda de cada paso del turno

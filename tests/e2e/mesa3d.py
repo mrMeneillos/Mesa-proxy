@@ -18,7 +18,7 @@ from mock_scryfall import handle
 from mock_youtube import mock_youtube
 from ui import hand_point, hand_click
 
-BASE = 'http://localhost:8080/'
+BASE = os.environ.get('MESA_BASE', 'http://localhost:8080/')
 SHOTS = '/tmp/shots-mesa3d'
 os.makedirs(SHOTS, exist_ok=True)
 NET = {'peerHost': '127.0.0.1', 'peerPort': '9000', 'peerPath': '/myapp', 'peerSecure': False, 'cardLang': 'en', 'prioTimer': False, 'anim': False, 'music': {'on': False}}

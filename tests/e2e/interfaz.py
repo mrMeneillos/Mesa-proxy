@@ -37,7 +37,7 @@ _cwd = os.getcwd()
 os.chdir(HERE)
 exec(open(os.path.join(HERE, 'rules.py'), encoding='utf-8').read().split('\nwith sync_playwright() as pw:')[0])
 os.chdir(_cwd)
-from ui import VISIBLE_JS, hand_loc, hand_click, hand_point, touch_hold, arena, open_drawer, close_drawer, open_settings, no_overlap  # noqa: E402
+from ui import VISIBLE_JS, hand_loc, hand_click, hand_point, touch_hold, arena, open_drawer, close_drawer, open_settings, no_overlap, undo_btn  # noqa: E402
 
 SHOTS = '/tmp/shots-interfaz'
 os.makedirs(SHOTS, exist_ok=True)
@@ -813,7 +813,8 @@ def run_symbols(ana, luis, marta):
     cb = luis.locator(cd).bounding_box()
     touch_hold(luis, cb['x'] + cb['width'] * 0.75, cb['y'] + cb['height'] * 0.85)  # lejos de las marcas de contadores
     luis.wait_for_selector('#sheet.open .ibar')
-    time.sleep(0.5)
+    # (la hoja entra deslizándose: se mide cuando ha terminado)
+    luis.wait_for_function("!document.querySelector('#sheet .sheet')?.getAnimations().length", timeout=5000)
     sh = box(luis, '#sheet .sheet')
     tiles = luis.locator('#sheet .ibar .ia:visible')
     assert tiles.count() >= 4, tiles.count()
@@ -857,6 +858,200 @@ def run_symbols(ana, luis, marta):
     close_sheets(ana)
     for i in (iid, mine):
         do(luis if i == iid else ana, {'type': 'move', 'iid': i, 'to': 'graveyard'})
+
+
+def fits(p, sel, tag):
+    """La caja de sel está dentro de la pantalla y no hay desbordamiento horizontal."""
+    vw, vh = p.viewport_size['width'], p.viewport_size['height']
+    # (si acaba de abrirse, espera a que termine de subir: en Chrome sin pantalla los fotogramas van lentos)
+    inside = lambda b: b['x'] >= -1 and b['y'] >= -1 and b['x'] + b['width'] <= vw + 1 and b['y'] + b['height'] <= vh + 1
+    t0 = time.time()
+    while not inside(box(p, sel)) and time.time() - t0 < 2.5:
+        time.sleep(0.1)
+    b = box(p, sel)
+    assert b['x'] >= -1 and b['y'] >= -1 and b['x'] + b['width'] <= vw + 1 and b['y'] + b['height'] <= vh + 1, (tag, b)
+    assert p.evaluate('document.documentElement.scrollWidth') <= vw, tag
+    return b
+
+
+def overlaps(a, b):
+    return not (a['x'] + a['width'] <= b['x'] or b['x'] + b['width'] <= a['x'] or a['y'] + a['height'] <= b['y'] or b['y'] + b['height'] <= a['y'])
+
+
+def quick(p, a):
+    """Pulsa un botón rápido (qToken, qCtr): en el menú ☰ (horizontal y PC) o en el menú de la partida (vertical)."""
+    if arena(p):
+        open_drawer(p)
+        p.locator(f'#app .drawer [data-a={a}]').click()
+    else:
+        p.locator('#app .g-top [data-a=gMenu]').click()
+        p.wait_for_selector('#sheet.open .qrow')
+        b = p.locator(f'#sheet .qrow [data-a={a}]')
+        assert b.inner_text().strip() == '' and b.locator('svg').count() == 1
+        b.click()
+
+
+def run_quick(ana, luis, marta):
+    """Punto 18: botones rápidos del menú ☰ para añadir contadores y crear fichas."""
+    host = ana
+    step('Botones rápidos: «Crear ficha» y «Añadir contadores» en el menú ☰, solo con su símbolo')
+    for p in (ana, luis, marta):
+        close_sheets(p)
+    for p in (ana, luis):
+        open_drawer(p)
+        for a, label in (('qToken', 'Crear ficha'), ('qCtr', 'Añadir contadores')):
+            b = p.locator(f'#app .drawer .drow [data-a={a}]')
+            assert b.count() == 1 and b.get_attribute('aria-label') == label, (p.name, a)
+            assert b.locator('svg').count() == 1 and b.inner_text().strip() == '', 'sin texto, solo el símbolo'
+            bb = b.bounding_box()
+            assert bb['width'] >= 44 and bb['height'] >= 44, bb
+        close_drawer(p)
+
+    step('Añadir contadores: elegir una criatura, +3 en +1/+1 (insignia y F/R), un solo «Deshacer»; veneno a un jugador')
+    iid = put(host, 'Luis', 'Grizzly Bears', 'battlefield')
+    cd = f'#app .board .cd[data-i="{iid}"]'
+    luis.wait_for_selector(cd)
+    open_drawer(luis)
+    luis.locator('#app .drawer [data-a=qCtr]').click()
+    luis.wait_for_selector('#pickBar')
+    assert 'Elige una carta o un jugador' in luis.inner_text('#pickBar')
+    assert not luis.locator('#app .drawer.on').count(), 'el menú se cierra solo'
+    assert luis.locator('body.picking').count() == 1
+    pb = fits(luis, '#pickBar', 'pastilla 640x360')
+    assert pb['height'] >= 44
+    shot(luis, 'movil-18-elegir')
+    nlog = GF(host)['log'][-1]['i']
+    tap_center(luis, luis.locator(cd))
+    luis.wait_for_selector('#sheet.open .qrows')
+    time.sleep(0.4)
+    first = luis.locator('#sheet .qrows li').first
+    assert first.locator('.qv').get_attribute('data-k') == '+1/+1', 'en una criatura, +1/+1 arriba'
+    plus = luis.locator('#sheet .qrows [data-a=qCtrD][data-k="+1/+1"][data-d="1"]')
+    for n in (1, 2, 3):
+        tap_center(luis, plus)
+        until(lambda: GF(host)['cards'][iid]['ctr'].get('+1/+1') == n, 4, f'+1/+1 = {n}')
+    until(lambda: luis.locator(f'{cd} .cb.mas b').inner_text() == '3' if luis.locator(f'{cd} .cb.mas').count() else False, 4, 'la insignia dice 3')
+    assert luis.locator(f'{cd} .pt').inner_text() == '5/5'
+    sb = fits(luis, '#sheet .sheet', 'panel de contadores 640x360')
+    assert not overlaps(sb, box(luis, cd)), ('el panel no tapa la carta', sb, box(luis, cd))
+    for b in luis.locator('#sheet .qrows .qty').all()[:4]:
+        bb = b.bounding_box()
+        assert bb['width'] >= 44 and bb['height'] >= 44, bb
+    shot(luis, 'movil-18-contadores')
+    logs_n = [e['m'] for e in GF(host)['log'] if e['i'] > nlog and 'contadores +1/+1' in e['m']]
+    assert len(logs_n) == 1, logs_n
+    luis.locator('#sheet [data-a=qCtrDone]').click()
+    until(lambda: not luis.locator('#pickBar').count() and not luis.locator('#sheet.open').count(), 3, '«Listo» cierra')
+    undo_btn(luis).click()
+    luis.wait_for_selector('#dialog.open')
+    dialog(luis, True)
+    until(lambda: GF(host)['cards'][iid]['ctr'] == {}, 5, 'un solo «Deshacer» quita los tres')
+    close_drawer(luis)
+    # Veneno a un jugador: se toca su ficha
+    mid = pid_of(host, 'Marta')
+    open_drawer(luis)
+    luis.locator('#app .drawer [data-a=qCtr]').click()
+    luis.wait_for_selector('#pickBar')
+    chip = luis.locator(f'#app .pchip[data-id="{mid}"]').first
+    tap_center(luis, chip)
+    luis.wait_for_selector('#sheet.open .qrows')
+    assert 'Marta' in luis.inner_text('#sheet .sheet-h')
+    assert luis.locator('#sheet .qrows li').first.locator('.qv').get_attribute('data-k') == 'poison', 'en un jugador, veneno arriba'
+    tap_center(luis, luis.locator('#sheet [data-a=qStat][data-k=poison][data-d="1"]'))
+    until(lambda: player(host, 'Marta')['poison'] == 1, 4, 'Marta tiene 1 de veneno')
+    until(lambda: marta.locator('#app .cb.ven').count() >= 1, 5, 'Marta ve su veneno con su símbolo')
+    luis.locator('#sheet [data-a=qCtrDone]').click()
+    do(luis, {'type': 'stat', 'to': mid, 'k': 'poison', 'd': -1})
+    # Esc (y el ✕) cancelan
+    open_drawer(ana)
+    ana.locator('#app .drawer [data-a=qCtr]').click()
+    ana.wait_for_selector('#pickBar')
+    ana.keyboard.press('Escape')
+    ana.wait_for_selector('#pickBar', state='detached', timeout=3000)
+    assert not ana.locator('body.picking').count()
+    open_drawer(luis)
+    luis.locator('#app .drawer [data-a=qCtr]').click()
+    luis.locator('#pickBar [data-a=pickCancel]').click()
+    luis.wait_for_selector('#pickBar', state='detached', timeout=3000)
+
+    step('Crear fichas: 3 Soldado 1/1 en el campo de quien las crea, en el historial y para todos; recientes')
+    aid = pid_of(host, 'Ana')
+    before = len([c for c in GF(host)['cards'].values() if c.get('tok') and c['z'] == 'battlefield' and c['ctrl'] == aid])
+    open_drawer(ana)
+    ana.locator('#app .drawer [data-a=qToken]').click()
+    ana.wait_for_selector('#sheet.open .tk-body')
+    assert not ana.locator('#app .drawer.on').count()
+    assert ana.locator('#sheet .tkg .tk[data-src=freq]').count() == 11 and ana.locator('#sheet .tk[data-src=copy]').count() == 1
+    ana.locator('#sheet .tk[data-src=freq][data-k=soldier]').click()
+    for _ in range(2):
+        ana.locator('#sheet [data-a=tkN][data-d="1"]').click()
+    assert ana.inner_text('#sheet .tk-n b') == '3'
+    assert 'Soldado 1/1' in ana.inner_text('#sheet .tk-sel')
+    shot(ana, 'pc-18-fichas')
+    ana.locator('#sheet [data-a=tkGo]').click()
+    until(lambda: len([c for c in GF(host)['cards'].values() if c.get('tok') and c['z'] == 'battlefield' and c['ctrl'] == aid]) == before + 3, 6, '3 fichas nuevas de Ana')
+    assert any('Ana crea 3 fichas de Soldier 1/1' in m for m in G(host)['log']), G(host)['log'][-3:]
+    for p in (luis, marta):
+        until(lambda: p.evaluate(f"Object.values(window.__mesa.S.room.view.cards).filter((c) => c.tok && c.z === 'battlefield' && c.ctrl === '{aid}').length") == before + 3, 5, f'{p.name} ve las fichas')
+    until(lambda: ana.locator('#app .board .cd:has(img[alt="Soldier"]) .st-tok').count() >= 3, 5, 'con su marca de ficha')
+    toks = [i for i, c in GF(host)['cards'].items() if c.get('tok') and c['z'] == 'battlefield' and c['ctrl'] == aid]
+    # Una ficha destruida desaparece: no va al cementerio
+    grave = len(GF(host)['zones'][aid]['graveyard'])
+    do(ana, {'type': 'move', 'iid': toks[0], 'to': 'graveyard'})
+    until(lambda: toks[0] not in GF(host)['cards'], 4, 'la ficha deja de existir')
+    assert len(GF(host)['zones'][aid]['graveyard']) == grave
+    # Recientes: la última ficha, la primera del panel
+    open_drawer(ana)
+    ana.locator('#app .drawer [data-a=qToken]').click()
+    ana.wait_for_selector('#sheet.open .tk-body')
+    assert ana.locator('#sheet .tk[data-src=rec]').count() >= 1 and 'Soldier' in ana.inner_text('#sheet .tk[data-src=rec] >> nth=0')
+    # Ficha personalizada (diseño propio con su color)
+    ana.locator('#sheet .tk-cu > summary').click()
+    ana.fill('#sheet .tk-cu input[name=n]', 'Golem')
+    ana.fill('#sheet .tk-cu input[name=pt]', '3/3')
+    ana.locator('#sheet .tk-cu [data-a=tkCol][data-c=G]').click()
+    ana.locator('#sheet .tk-cu button', has_text='Elegir esta ficha').click()
+    ana.wait_for_function("document.querySelector('#sheet .tk-sel')?.textContent.includes('Golem 3/3')")
+    ana.locator('#sheet [data-a=tkGo]').click()
+    until(lambda: ana.locator('#app .board .txtcard.tok.tc-G').count() == 1, 5, 'la personalizada, con su diseño')
+    close_sheets(ana)
+
+    step('Los paneles caben en 640 × 360 y en 360 px de ancho')
+    for p, tag in ((luis, '640x360'), (marta, '360x740')):
+        if tag == '360x740':
+            p.set_viewport_size({'width': 360, 'height': 740})
+            p.wait_for_selector('#app .game.tall')
+            time.sleep(0.6)
+        close_sheets(p)
+        quick(p, 'qToken')
+        p.wait_for_selector('#sheet.open .tk-body')
+        time.sleep(0.4)
+        fits(p, '#sheet .sheet', f'fichas {tag}')
+        fits(p, '#sheet .tk-foot', f'pie del panel de fichas {tag}')
+        for b in p.locator('#sheet .tk-foot :is(.qty, .tk-go)').all():
+            bb = b.bounding_box()
+            assert bb['height'] >= 44, (tag, bb)
+        shot(p, f'movil-18-fichas-{tag}')
+        close_sheets(p)
+        if tag == '360x740':
+            mine = put(host, 'Marta', 'Grizzly Bears', 'battlefield')
+            mcd = f'#app .cd[data-i="{mine}"]'
+            p.wait_for_selector(mcd)
+            quick(p, 'qCtr')
+            p.wait_for_selector('#pickBar')
+            fits(p, '#pickBar', 'pastilla 360')
+            tap_center(p, p.locator(mcd))
+            p.wait_for_selector('#sheet.open .qrows')
+            time.sleep(0.4)
+            sb = fits(p, '#sheet .sheet', 'contadores 360x740')
+            assert not overlaps(sb, box(p, mcd)), ('el panel no tapa la carta', sb, box(p, mcd))
+            shot(p, 'movil-18-contadores-360')
+            p.locator('#sheet [data-a=qCtrDone]').click()
+            do(p, {'type': 'move', 'iid': mine, 'to': 'graveyard'})
+            p.set_viewport_size({'width': 640, 'height': 360})
+            p.wait_for_selector('#app .game.arena')
+            time.sleep(0.6)
+    do(luis, {'type': 'move', 'iid': iid, 'to': 'graveyard'})
 
 
 def run_backs(ana, luis, marta):
@@ -971,6 +1166,8 @@ def run_shots(ana, luis):
         p.locator('#app .hud-r .rp-tog').click()
         p.wait_for_selector('#app .game.rp-max')
         time.sleep(0.35)
+        # (con la máquina cargada la transición del panel tarda más: se mide cuando ha acabado)
+        p.wait_for_function("!document.getAnimations().some((a) => a instanceof CSSTransition)", timeout=5000)
         no_overlap(p, sels + ['#app .rp-ex > *'], tag + ' panel ampliado')
         p.screenshot(path=f'{SHOTS}/captura-{tag}-panel.png')
         p.locator('#app .hud-r .rp-tog').click()
@@ -991,6 +1188,7 @@ def run(browser):
     run_hand(ana, luis, marta)
     run_global(ana, luis, marta)
     run_symbols(ana, luis, marta)
+    run_quick(ana, luis, marta)
     run_backs(ana, luis, marta)
     run_esc(ana)
     run_shots(ana, luis)

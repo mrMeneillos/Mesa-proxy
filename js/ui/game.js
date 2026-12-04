@@ -2,7 +2,6 @@
 import { esc } from '../util.js';
 import * as store from '../store.js';
 import { PHASES, ZONE_NAMES, phaseIndex, manaBack } from '../engine.js';
-import { cardById, searchTokens, tokenFor } from '../scryfall.js';
 import { imgOf, nameOf, face, boardRow, ptOf, isLand, isCreature, hasKw, abilityLines, typeOf, creatureNow, typeNow, crewOf, PT_COUNTER } from '../cardinfo.js';
 import { S, SCREENS, SHEETS, A, go, render, renderSheet, toast, openSheet, closeSheet, topSheet, ask, confirmDlg, icon, symText, afterRender, lastPointer, escClosers } from './core.js';
 import { opponentsInOrder, seatPlan, teamGroups, cardTilt, pileLayers, cmdLevel } from '../layout.js';
@@ -21,7 +20,7 @@ import { guideTips, cardHelp, PHASE_HELP, KW_HELP, TYPE_HELP } from '../guide.js
 import { cardTextHtml, requestTr } from './cardview.js';
 import { ico, iconBtn, phaseIco, PHASE_UI } from './iconos.js';
 import { backCls } from './backs.js';
-import { ctrBadges, ctrGlyph, ctrInfo, ptTrend, stateMark, logIcon } from './simbolos.js';
+import { ctrBadges, ctrGlyph, ctrInfo, ptTrend, stateMark, logIcon, tokColorCls } from './simbolos.js';
 
 const R = () => S.room;
 const V = () => S.room?.view;
@@ -85,7 +84,7 @@ function cardFace(c, size = 'small') {
   const pt = ptN(c);
   const body = src
     ? `<img src="${esc(src)}" alt="${esc(nm)}" loading="lazy" draggable="false">`
-    : `<span class="txtcard"><b>${esc(nm)}</b><i>${esc(typeNow(d, c))}</i>${pt ? `<em>${esc(pt.p)}/${esc(pt.t)}</em>` : ''}</span>`;
+    : `<span class="txtcard ${c.tok ? `tok ${tokColorCls(d)}` : ''}"><b>${esc(nm)}</b><i>${esc(typeNow(d, c))}</i>${pt ? `<em>${esc(pt.p)}/${esc(pt.t)}</em>` : ''}</span>`;
   return body + (c.down ? `<span class="downmark">${stateMark('down')}</span>` : '');
 }
 
@@ -952,6 +951,8 @@ function drawerHtml() {
         ${pc && fsOk() ? iconBtn(fsEl() ? 'minimize' : 'maximize', fsEl() ? 'Salir de pantalla completa' : 'Pantalla completa', 'data-a="fullscreen"') : ''}
         ${iconBtn('gear', 'Ajustes', 'data-a="gSettings"')}
         ${iconBtn('burst', 'Efecto global', 'data-a="gGlobal"')}
+        ${iconBtn('tokenPlus', 'Crear ficha', 'data-a="qToken"')}
+        ${iconBtn('circlePlus', 'Añadir contadores', 'data-a="qCtr"', { cls: S.pick?.kind === 'ctr' ? 'on' : '' })}
       </div>
       <div class="dcard"><p><b>T${v.turn.n}</b> ${esc(mine ? 'Tu turno' : `Turno de ${pl(v.turn.active)?.name || ''}`)} · ${P?.life ?? 0} vida${P?.life === 1 ? '' : 's'}</p>
         <p class="mu">Mano ${z.handN} · Biblioteca ${z.lib}${P?.poison ? ` · ${P.poison} veneno` : ''}</p></div>
@@ -3115,90 +3116,7 @@ A.chooseSel = (ds) => {
 };
 A.chooseDiscard = () => doClose({ type: 'choose', id: topSheet().id, iids: topSheet().sel });
 
-// ---------- fichas ----------
-A.gTokens = () => openSheet('tokens', { iid: topSheet()?.iid || null, res: null });
-SHEETS.tokens = {
-  title: () => 'Crear fichas',
-  form: true,
-  html(sh) {
-    const c = sh.iid ? V()?.cards[sh.iid] : null;
-    const d = c && def(c.def);
-    const own = d?.tokens || [];
-    return `${own.length ? `<h4 class="grp">Fichas de ${esc(nameOf(d))}</h4><div class="actions">${own.map((t) => B(`${esc(t.name)} <small>${esc(t.type || '')}</small>`, 'tokPick', { id: t.id }, 'left')).join('')}</div>` : ''}
-      <h4 class="grp">Buscar ficha</h4>
-      <form class="search-f" data-submit="tokSearch"><input name="q" placeholder="soldier, treasure, 1/1 goblin…" value="${esc(sh.q || '')}"><button class="btn">${icon('search')}</button></form>
-      ${sh.res ? (sh.res.length ? `<div class="grid small">${sh.res.map((t) => `<button class="gcard" data-a="tokPickRes" data-id="${esc(t.id)}"><img src="${esc(imgOf(t, 0, 'small') || '')}" alt="${esc(t.name)}" loading="lazy"><span>${esc(t.name)}</span></button>`).join('')}</div>` : '<p class="hint">Sin resultados.</p>') : ''}
-      <h4 class="grp">Ficha rápida</h4>
-      <div class="actions inline">${['Tesoro|Treasure', 'Pista|Clue', 'Comida|Food', 'Sangre|Blood'].map((x) => B(x.split('|')[0], 'tokQuick', { q: x.split('|')[1] }, 'small')).join('')}</div>
-      <form class="stack-f" data-submit="tokCustom">
-        <div class="row2"><label class="field"><span>Nombre</span><input name="n" placeholder="Soldado"></label><label class="field"><span>F/R</span><input name="pt" placeholder="1/1"></label></div>
-        <label class="field"><span>Texto (opcional)</span><input name="t" placeholder="Volar"></label>
-        <div class="row2"><label class="field"><span>Cantidad</span><input name="q" type="number" value="1" min="1" max="50"></label><button class="btn">Crear personalizada</button></div>
-      </form>`;
-  },
-};
-async function createTokenFrom(d) {
-  const r = await ask({ title: `Crear ${nameOf(d)}`, fields: [{ k: 'n', label: 'Cantidad', type: 'number', value: 1 }] });
-  if (!r) return;
-  doClose({ type: 'token', def: d, n: parseInt(r.n, 10) || 1 });
-}
-A.tokPick = async (ds) => {
-  try {
-    // Primero la ficha de la misma colección que la carta; si no hay, la que enlaza Scryfall
-    const src = def(V()?.cards[topSheet()?.iid]?.def);
-    const t = (src?.tokens || []).find((x) => x.id === ds.id);
-    const same = src && t ? await tokenFor(src, { name: t.name }).catch(() => null) : null;
-    const d = same || store.getCard(ds.id) || (await cardById(ds.id));
-    store.putCards([d]);
-    createTokenFrom(d);
-  } catch (e) {
-    toast(e.message, 'err');
-  }
-};
-A.tokSearch = async (f) => {
-  const sh = topSheet();
-  sh.q = f.elements.q.value.trim();
-  if (!sh.q) return;
-  try {
-    sh.res = await searchTokens(sh.q);
-    S.tokCache = Object.fromEntries(sh.res.map((t) => [t.id, t]));
-  } catch (e) {
-    toast(e.message, 'err');
-  }
-  renderSheet();
-};
-A.tokQuick = async (ds) => {
-  try {
-    const res = await searchTokens(`!"${ds.q}"`);
-    if (!res.length) return toast('No encontrada', 'err');
-    store.putCards([res[0]]);
-    createTokenFrom(res[0]);
-  } catch (e) {
-    toast(e.message, 'err');
-  }
-};
-A.tokPickRes = (ds) => {
-  const d = S.tokCache?.[ds.id];
-  if (d) createTokenFrom(d);
-};
-A.tokCustom = (f) => {
-  const e = f.elements;
-  const name = e.n.value.trim() || 'Ficha';
-  const [p, t] = (e.pt.value.trim() || '').split('/');
-  const d = {
-    id: 'custom-' + Math.random().toString(36).slice(2, 10),
-    name,
-    type_line: p != null && t != null ? `Token Creature — ${name}` : `Token — ${name}`,
-    oracle_text: e.t.value.trim(),
-    power: p != null && t != null ? p.trim() : undefined,
-    toughness: p != null && t != null ? t.trim() : undefined,
-    custom: true,
-    kw: [],
-    ci: [],
-    colors: [],
-  };
-  doClose({ type: 'token', def: d, n: parseInt(e.q.value, 10) || 1 });
-};
+// ---------- fichas: en js/ui/rapido.js (panel «Crear fichas») ----------
 
 // ---------- pila ----------
 A.stackItem = (ds) => openSheet('stackItem', { sid: ds.sid });
@@ -3224,7 +3142,6 @@ SHEETS.stackItem = {
       </div></div>`;
   },
 };
-A.stackTokens = (ds) => openSheet('tokens', { iid: ds.i, res: null });
 A.stackRm = (ds) => doClose({ type: 'stackRemove', sid: topSheet().sid, to: ds.to });
 A.stackCopy = () => {
   const it = V().stack.find((s) => s.sid === topSheet().sid);
@@ -3460,7 +3377,9 @@ SHEETS.gmenu = {
   title: () => 'Menú de la partida',
   html() {
     const r = R();
-    return `<div class="actions grid2">
+    // Los dos botones rápidos (solo su símbolo), como en el menú ☰ del móvil girado y del PC
+    return `<div class="drow qrow">${iconBtn('tokenPlus', 'Crear ficha', 'data-a="qToken"')}${iconBtn('circlePlus', 'Añadir contadores', 'data-a="qCtr"')}</div>
+    <div class="actions grid2">
       ${B('Historial', 'logSheet')}${B('Estadísticas', 'statsOpen')}
       ${B('Mensaje', 'chat')}
       ${B('Moneda', 'roll', { s: 2 })}${B('Dado de 6', 'roll', { s: 6 })}
@@ -3481,10 +3400,6 @@ SHEETS.gmenu = {
     })()}
     <div class="actions">${B(`${icon('help')} Ayuda`, 'help', { close: 1, open: 'turn' })}</div>`;
   },
-};
-A.gTokensFree = () => {
-  closeSheet(true);
-  openSheet('tokens', { iid: null });
 };
 A.gAbilFree = () => {
   closeSheet(true);

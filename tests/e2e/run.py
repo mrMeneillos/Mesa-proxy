@@ -7,7 +7,7 @@ from mock_scryfall import handle
 from mock_youtube import mock_youtube
 from ui import VISIBLE_JS, visible_point, hand_loc, hand_click, hand_point, touch_hold, arena, open_drawer, close_drawer, game_menu, undo_btn, open_settings, no_overlap
 
-BASE = 'http://localhost:8080/'
+BASE = os.environ.get('MESA_BASE', 'http://localhost:8080/')
 SHOTS = '/tmp/shots'
 os.makedirs(SHOTS, exist_ok=True)
 NET = {'name': '', 'peerHost': '127.0.0.1', 'peerPort': '9000', 'peerPath': '/myapp', 'peerSecure': False, 'prioTimer': False, 'anim': False}
@@ -502,11 +502,12 @@ with sync_playwright() as pw:
     a.locator('#sheet .gcard').first.click()
     shot(a, '06-grave-card')
     sheet_btn(a, 'Crear sus fichas (1)')
-    sheet_btn(a, 'Soldier Token Creature — Soldier')
-    a.wait_for_selector('#dialog.open')
-    a.fill('#dialog input', '2')
-    a.locator('#dialog button', has_text='Aceptar').click()
-    time.sleep(0.3)
+    # Panel «Crear fichas»: la ficha de la carta va en «Fichas de las cartas de esta partida»; cantidad 2 y «Crear»
+    a.wait_for_selector('#sheet .tk-body')
+    a.locator('#sheet .tk[data-src=game]').first.click()
+    a.locator('#sheet [data-a=tkN][data-d="1"]').click()
+    a.locator('#sheet [data-a=tkGo]').click()
+    time.sleep(0.5)
     assert a.locator('.board .flag.tok').count() == 4
     a.wait_for_function(f"(() => {{ const t = {toks}; return t.length === 4 && t.every((d) => d === 'tsold-tst'); }})()", timeout=6000)
     # mirar las 3 primeras y mandar una al fondo
@@ -524,12 +525,11 @@ with sync_playwright() as pw:
     sheet_btn(a, 'Crear ficha')
     a.fill('#sheet input[name=q]', 'soldier')
     a.press('#sheet input[name=q]', 'Enter')
-    a.wait_for_selector('#sheet .grid .gcard')
-    a.locator('#sheet .grid .gcard').first.click()
-    a.wait_for_selector('#dialog.open')
-    a.fill('#dialog input', '2')
-    a.locator('#dialog button', has_text='Aceptar').click()
-    time.sleep(0.3)
+    a.wait_for_selector('#sheet .tk[data-src=res]')
+    a.locator('#sheet .tk[data-src=res]').first.click()
+    a.locator('#sheet [data-a=tkN][data-d="1"]').click()
+    a.locator('#sheet [data-a=tkGo]').click()
+    time.sleep(0.5)
     assert a.locator('.board .flag.tok').count() == 6, a.locator('.board .flag.tok').count()
     # contadores en los elfos
     a.locator('.board img[alt="Llanowar Elves"]').click(button='right')

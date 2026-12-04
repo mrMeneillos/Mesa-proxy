@@ -151,3 +151,9 @@ export const LEGEND = [
   ['eyeOff', 'Boca abajo'],
   ['coin', 'Ficha'],
 ];
+
+// Color de una ficha sin imagen (diseño propio): blanco, azul, negro, rojo, verde, multicolor o incolora
+export const tokColorCls = (d) => {
+  const cs = d?.colors || [];
+  return cs.length === 1 ? `tc-${cs[0]}` : cs.length > 1 ? 'tc-M' : 'tc-C';
+};

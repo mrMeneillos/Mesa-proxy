@@ -17,6 +17,7 @@ import './ui/tips.js';
 import './ui/settings.js';
 import './ui/phasehelp.js';
 import './ui/globalfx.js';
+import './ui/rapido.js';
 
 initEvents();
 

@@ -145,4 +145,7 @@ def no_overlap(p, sels, tag=''):
                 continue
             if a['x'] < b['r'] - 1 and b['x'] < a['r'] - 1 and a['y'] < b['b'] - 1 and b['y'] < a['b'] - 1:
                 bad.append((a['s'], b['s']))
+    if bad:
+        p.screenshot(path=f'/tmp/FALLO-solape-{tag.replace(" ", "_")}.png')
+        print('  cajas:', [x for x in boxes if x['s'] in {s for pair in bad for s in pair}], flush=True)
     assert not bad, f'{tag}: se tapan {bad}'

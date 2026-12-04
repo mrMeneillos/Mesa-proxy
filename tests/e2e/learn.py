@@ -6,7 +6,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 from mock_scryfall import handle
 from mock_youtube import mock_youtube
 
-BASE = 'http://localhost:8080/'
+BASE = os.environ.get('MESA_BASE', 'http://localhost:8080/')
 SHOTS = '/tmp/shots'
 os.makedirs(SHOTS, exist_ok=True)
 DECK = """Deck

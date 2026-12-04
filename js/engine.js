@@ -2364,15 +2364,24 @@ const ACTIONS = {
     const d = ctx.addDef(a.def);
     if (!d) return err('Ficha no válida');
     const n = clampInt(a.n, 1, 1, 50);
+    // «Entra atacando»: solo en el combate de tu turno (no se declaran: ni se giran ni disparan «al atacar»)
+    const combat = ['combat', 'attack', 'block', 'damage'].includes(PHASES[st.turn.phase]?.k) && st.turn.active === P.id;
+    const to = a.attacking && combat ? attackTarget(st, P, a.to, ctx) : null;
     for (let i = 0; i < n; i++) {
       const c = mk(st, d.id, P.id, 'battlefield');
       c.tok = true;
       c.z = 'stackgone';
       moveTo(st, c, 'battlefield', ctx, { ctrl: P.id });
       if (a.tapped) c.tapped = true;
+      if (to && creatureNow(d, c)) {
+        c.att = true;
+        c.attTo = to;
+      }
     }
     statCount(st, P.id, 'tokens', n);
-    log(st, `${P.name} crea ${n === 1 ? 'una ficha' : n + ' fichas'} de ${d.name}${a.tapped ? ' giradas' : ''}.`, { by: P.id });
+    const pt = d.power != null && d.toughness != null ? ` ${d.power}/${d.toughness}` : '';
+    const how = [a.tapped ? (n === 1 ? 'girada' : 'giradas') : '', to ? `atacando a ${targetName(st, to, ctx)}` : ''].filter(Boolean);
+    log(st, `${P.name} crea ${n === 1 ? 'una ficha' : n + ' fichas'} de ${d.name}${pt}${how.length ? ` (${how.join(', ')})` : ''}.`, { by: P.id });
   },
 
   copy(st, P, a, ctx) {
@@ -2389,12 +2398,16 @@ const ACTIONS = {
       return afterStackAdd(st, P.id, ctx);
     }
     if (c.z !== 'battlefield') return err('Solo se copian permanentes o hechizos');
-    const t = mk(st, c.def, P.id, 'battlefield');
-    t.tok = true;
-    t.face = c.face;
-    t.z = 'stackgone';
-    moveTo(st, t, 'battlefield', ctx, { ctrl: P.id });
-    log(st, `${P.name} crea una ficha copia de ${nm}.`, { by: P.id });
+    const n = clampInt(a.n, 1, 1, 20);
+    for (let i = 0; i < n; i++) {
+      const t = mk(st, c.def, P.id, 'battlefield');
+      t.tok = true;
+      t.face = c.face;
+      t.z = 'stackgone';
+      moveTo(st, t, 'battlefield', ctx, { ctrl: P.id });
+      if (a.tapped) t.tapped = true;
+    }
+    log(st, `${P.name} crea ${n === 1 ? 'una ficha copia' : `${n} fichas copia`} de ${nm}.`, { by: P.id });
   },
 
   note(st, P, a) {
