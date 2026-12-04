@@ -87,6 +87,8 @@ CARDS = [
     card('oring', 'Oblivion Ring', '{2}{W}', 3, 'Enchantment', "When Oblivion Ring enters, exile another target nonland permanent.\nWhen Oblivion Ring leaves the battlefield, return the exiled card to the battlefield under its owner's control.", 'W'),
     card('balo', 'Leatherback Baloth', '{G}{G}{G}', 3, 'Creature — Beast', '', 'G', p='4', t='5'),
     card('tfalls', 'Thornwood Falls', '', 0, 'Land', 'This land enters tapped.\nWhen this land enters, you gain 1 life.\n{T}: Add {G} or {U}.'),
+    # Criatura 0/0: al lanzarla se pregunta si va al campo o al cementerio (tests/e2e/cero.py)
+    card('endless', 'Endless One', '{X}', 0, 'Creature — Eldrazi', 'Endless One enters with X +1/+1 counters on it.', p='0', t='0'),
     card('thopter', 'Ornithopter', '{0}', 0, 'Artifact Creature — Thopter', 'Flying', p='0', t='2', kw=['Flying']),
     card('electro', 'Goblin Electromancer', '{U}{R}', 2, 'Creature — Goblin Wizard', 'Instant and sorcery spells you cast cost {1} less to cast.', 'UR', p='2', t='2'),
     card('thalia', 'Thalia, Guardian of Thraben', '{1}{W}', 2, 'Legendary Creature — Human Soldier', 'First strike\nNoncreature spells cost {1} more to cast.', 'W', p='2', t='1', kw=['First strike']),

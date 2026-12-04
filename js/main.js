@@ -19,6 +19,11 @@ import './ui/phasehelp.js';
 import './ui/globalfx.js';
 import './ui/rapido.js';
 import './ui/reparto.js';
+import './ui/charla.js';
+import { loadIce } from './net.js';
+
+// Servidores STUN/TURN de data/ice.json (opcional): los usan la sala y el chat de voz
+loadIce();
 
 initEvents();
 

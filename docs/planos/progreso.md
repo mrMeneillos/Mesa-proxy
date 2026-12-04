@@ -1,6 +1,6 @@
 # Rediseño de la interfaz de partida · progreso
 
-Primera tarea (bloques 1 a 14): **TERMINADO** (3 de diciembre de 2026), ya en `main`. Tarea de continuación (puntos 17, 15, 18 y 16): **TERMINADA** (4 de diciembre de 2026), ya en `main`. Corrección 17b (tapete cortado en el móvil): **hecha** (4 de diciembre de 2026), en la rama `rediseno-interfaz`.
+Primera tarea (bloques 1 a 14): **TERMINADO** (3 de diciembre de 2026), ya en `main`. Tarea de continuación (puntos 17, 15, 18 y 16): **TERMINADA** (4 de diciembre de 2026), ya en `main`. Corrección 17b (tapete cortado en el móvil): **hecha** (4 de diciembre de 2026), en la rama `rediseno-interfaz`. Punto 19 (chat de voz, chat de texto y Discord): **hecho** (4 de diciembre de 2026), en la rama `rediseno-interfaz`.
 
 Rama: `rediseno-interfaz` (nunca a `main`). Planos: `docs/planos/planos-interfaz.html`. Encargo: `docs/planos/prompt-interfaz.md`.
 
@@ -58,6 +58,28 @@ Estados: **pendiente** · **hecho** · **con problemas**.
 - Móvil girado con un solo rival: su ficha a la izquierda en lugar de arriba. Al ampliar un rival en el móvil girado, sus fichas y su cabecera van en una sola fila y se ve solo su lado (con los dos lados en tan poco alto las cartas quedaban diminutas; ✕ vuelve al tuyo).
 - En pantallas bajas (menos de 420 px de alto) el tapete se inclina algo menos (20° en lugar de 26°).
 - Si el tapete se encoge, las pilas y la vida se agrandan por dentro (`--tap`) para seguir midiendo 44 px en pantalla.
+
+### Punto 19: chat de voz, chat de texto y botón del Discord del grupo
+
+| Orden | Punto | Estado | Notas |
+|---|---|---|---|
+| 20 | 19. Chat de voz (WebRTC), chat de texto y Discord | hecho | Ver debajo. Pruebas: `tests/charla.test.js` y `tests/e2e/charla.py` (en `run.py`). No cambia el motor ni las reglas. |
+
+**Voz** (`js/voz.js`): malla con PeerJS (`peer.call`), el audio va de móvil a móvil y no pasa por el anfitrión. Entre cada pareja llama solo el de identificador de PeerJS menor (`debeLlamar` en `js/charla.js`). Los invitados no conocían el identificador de PeerJS de los demás: el anfitrión lo apunta de cada conexión (`conn.peer`) y reparte la lista de quién está en la voz (`{t:'voces'}`, solo en memoria; no va en `hostSave`). Límite de 6 (`VOZ_MAX`): el 7.º recibe `{t:'vozLleno'}` y no entra. El micrófono solo se pide al pulsar «Unirse al chat de voz» (dentro del toque, para el iPhone), con `echoCancellation`, `noiseSuppression` y `autoGainControl`; empieza abierto salvo que se dejara silenciado (`mtgprox.vozMute`). Silenciar = `track.enabled = false`; salir de la voz, de la sala o de la partida = `track.stop()`. Sin micrófono se envía una pista muda (PeerJS no deja llamar sin audio) y se escucha a los demás. Al reconectarse, el invitado vuelve a pedir la voz con su identificador nuevo y los demás le llaman otra vez. Si una llamada falla o no llega audio en 15 s, quien llama reintenta (3 veces); después, aviso en la ficha, «No hay conexión de voz con X (puede que su red necesite un servidor TURN)» y «Reintentar» en Menú › Voz. Quién habla: `AnalyserNode` por cada pista y la propia, umbral y 300 ms de margen (`DetectorHabla`). Volumen y «silenciar solo para mí» por nombre (`mtgprox.vozVol`, `mtgprox.vozOff`); en iPhone, donde `audio.volume` no cambia, el volumen va por Web Audio.
+
+**Servidores ICE**: `data/ice.json` (opcional, sin credenciales; en `sw.js`) con los STUN de siempre. El usuario y la contraseña de un TURN van en Ajustes › Conexión avanzada de cada móvil y se aplican a los TURN de `data/ice.json` que no los traen (`iceServers` en `js/charla.js`). Los usan la sala y la voz (`peerOptions` en `js/net.js`).
+
+**Interfaz** (`js/ui/charla.js`): en la barra de arriba, junto al circulito de la música, auriculares, micrófono (abierto en verde o tachado en rojo, 44 px) y bocadillo del chat con los no leídos. En el móvil en vertical, por espacio: dentro de una sala, «Historial» y «Pantalla completa» se quedan solo en Menú (ya estaban allí) y, al unirte, el micrófono ocupa el sitio de los auriculares (se sale desde Menú › Voz). En las fichas: auriculares, micrófono tachado, aviso de conexión y aro verde mientras habla (se actualizan sin repintar la pantalla). Menú ☰ (y Menú en vertical) › Voz: quién está, volumen − / + de 1 en 1, silenciar para mí, salir y el botón de Discord. Ajustes › Sonido: «Pulsar para hablar» (tecla V en el PC; mantener el micrófono en el móvil; ahí la pulsación larga no saca el nombre del botón), «Bajar la música cuando alguien habla» (al 30 %, `pasoFundido`: baja en unos 250 ms y vuelve en unos 900 ms; el silencio del comandante manda) y «Sonido al recibir mensajes». En la sala de espera, los mismos botones y el aro en cada jugador.
+
+**Chat de texto**: `{t:'chat'}` al anfitrión, que lo filtra (`ChatGate`: más de 300 caracteres o menos de 1 s desde el anterior del mismo jugador, se descarta) y lo reenvía a todos. Panel flotante en el PC (a la derecha, junto al panel derecho) y hoja desde abajo en el móvil, por encima de la mano (no la tapa salvo con el teclado abierto); oculto con `hidden`, sin barreras invisibles. Mensajes con `textContent` (nunca HTML; los enlaces no se tocan), los 100 últimos en memoria, nada en `localStorage`. Con el panel cerrado: aviso arriba con el nombre y el principio del mensaje, contador y un pitido corto (Web Audio, con el volumen de efectos). Esc lo cierra. El «Mensaje» del Menú abre este chat (en solitario sigue siendo una nota en el historial).
+
+**Discord**: enlace en Ajustes › Partida, validado (`limpiarDiscord`: solo `https` de `discord.gg`, `discord.com/invite` y `discord.com/channels`). El del anfitrión viaja en el estado de la sala (`lobby.discord`), así que todos tienen el botón (en el chat, en Menú › Voz y en la sala de espera). Se abre con `window.open(url, '_blank', 'noopener,noreferrer')`.
+
+**Falta probar en móviles reales**: permiso del micrófono en iPhone (Safari y app añadida a la pantalla de inicio) y Android; eco con el altavoz (cancelación de eco del navegador); partida por internet con datos móviles (si hace falta TURN); consumo de batería con 4 jugadores en la voz; volumen por jugador en iPhone (Web Audio); «Pulsar para hablar» manteniendo el botón con el dedo.
+
+### Criaturas 0/0 (4 de diciembre de 2026)
+
+Al lanzar una criatura 0/0 se pregunta si al resolverse va al campo de batalla o al cementerio (`zeroChoice` en `js/ui/game.js`, con el diálogo genérico `choose` de `js/ui/core.js`; también desde la hoja de efectos). No pregunta si entra con contadores +1/+1 que la app lee y con X > 0 (`entersWith`). La elección viaja en la acción (`cast` con `zero: 'field' | 'grave'`) y el motor la aplica al resolverse: `keep0` (no muere por resistencia 0 hasta que tenga resistencia; con resistencia negativa sí) o `die0` (va al cementerio, con sus disparos de morir). Las marcas se borran al salir del campo. Pruebas: `tests/cero.test.js` y `tests/e2e/cero.py` (en `run.py`).
 
 ## Arreglos que han salido al pasar las pruebas (bloque 14)
 

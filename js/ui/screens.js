@@ -1,4 +1,5 @@
 // Pantallas fuera de la partida: inicio, mazos, editor, buscador, ajustes, crear/unirse y sala de espera
+import { comHtml, vozMarca, discordUrl, discordBtn } from './charla.js';
 import { esc, norm } from '../util.js';
 import * as store from '../store.js';
 import { parseDecklist, exportDecklist } from '../parser.js';
@@ -673,15 +674,16 @@ SCREENS.lobby = {
       <p class="meta">${esc(fmt.name)} · ${L.settings.life} vidas · ${L.settings.smooth !== false ? 'mano suavizada' : 'mano al azar'} · ${L.settings.mana !== false ? 'maná comprobado' : 'maná libre'} · ${L.settings.rules !== false ? 'reglas aplicadas' : 'reglas solo avisadas'} · ${L.seats.length}/${L.settings.max} jugadores</p>
       <ul class="seats">${L.seats
         .map(
-          (s) => `<li class="${s.connected ? '' : 'off'}">
+          (s) => `<li class="${s.connected ? '' : 'off'}" data-id="${esc(s.id)}">
         <span class="dot ${s.connected ? 'on' : ''}"></span>
-        <span class="who"><b>${esc(s.name)}${s.host ? ' <em>anfitrión</em>' : ''}${s.id === r.me ? ' <em>tú</em>' : ''}</b>
+        <span class="who"><b>${esc(s.name)}${s.host ? ' <em>anfitrión</em>' : ''}${s.id === r.me ? ' <em>tú</em>' : ''}${vozMarca(s.id)}</b>
         <small>${s.deckName ? `${esc(s.deckName)} · ${s.check?.n ?? '?'} cartas` : 'Sin mazo'}${s.check?.nErr ? ` · <span class="warn-t">${s.check.nErr} aviso${s.check.nErr > 1 ? 's' : ''} para ${esc(fmt.name)}</span>` : s.check ? ' · válido' : ''}</small>
         ${s.check?.nErr ? `<small class="warn-t">${esc(s.check.errors[0])}</small>` : ''}</span>
         ${r.isHost && !s.host ? `<button class="icon-btn" data-a="kick" data-id="${esc(s.id)}" aria-label="Expulsar">${icon('x')}</button>` : ''}
       </li>`
         )
         .join('')}</ul>
+      ${r.offline ? '' : `<section class="com-row" aria-label="Voz, chat y Discord">${comHtml('lobby')}${discordUrl() ? discordBtn() : ''}<small class="hint">Voz y chat de la sala</small></section>`}
       ${!r.offline && L.seats.length > 1 ? drawHtml(L, r) : ''}
       <label class="home-lang"><span><b>Combate visual</b><small>Brillos y flechas al atacar y bloquear, como en MTG Arena. Solo cambia tu pantalla: quítalo si te da algún problema.</small></span>
         <input type="checkbox" class="switch" data-ch="fxToggle" ${store.settings().fx !== false ? 'checked' : ''}></label>

@@ -16,7 +16,8 @@ document.addEventListener(
     fired = false;
     if (e.pointerType === 'mouse' || e.button !== 0) return;
     const el = e.target.closest?.('[data-tip]');
-    if (!el || el.closest('.hand')) return;
+    // El micrófono con «Pulsar para hablar» se mantiene pulsado para hablar: ahí no sale el nombre
+    if (!el || el.closest('.hand') || el.hasAttribute('data-ptt')) return;
     lp = {
       x: e.clientX,
       y: e.clientY,

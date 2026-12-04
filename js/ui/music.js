@@ -16,6 +16,7 @@ import { esc } from '../util.js';
 import { ico, iconBtn } from './iconos.js';
 import { DEFAULT_MUSIC, parseYouTube, TRACKS, RANDOM, NO_MUSIC, normList, defaultList, pickFromList, addTrack } from '../youtube.js';
 import { sfxVol } from './sfx.js';
+import { factorMusica, pasoFundido, volumenMusica } from '../charla.js';
 export { DEFAULT_MUSIC, parseYouTube };
 
 // ---------- lista de música (localStorage: mtgprox.musicList) ----------
@@ -184,7 +185,8 @@ async function start(m) {
       events: {
         onReady: (e) => {
           ready = true;
-          e.target.setVolume(ducked ? 0 : musicSettings().vol);
+          lastVol = volNow();
+          e.target.setVolume(lastVol);
           e.target.playVideo();
           // Si el navegador no deja sonar sin tocar la pantalla, se pide un toque
           setTimeout(() => {
@@ -256,6 +258,7 @@ function stopPlayer() {
   } catch {}
   player = null;
   ready = false;
+  lastVol = -1;
   current = '';
   paused = false;
   box?.querySelector('.music-frame')?.replaceChildren();
@@ -267,7 +270,7 @@ function stop() {
 export function setMusicVolume(v) {
   const vol = Math.max(0, Math.min(100, Math.round(+v || 0)));
   save({ musicVol: vol });
-  if (ready && !ducked) player.setVolume(vol);
+  applyVol();
   return vol;
 }
 
@@ -290,10 +293,44 @@ function step(d) {
 // ---------- silencio durante el audio del comandante (sfx.js avisa al empezar y al acabar) ----------
 document.addEventListener('mesa:sfx', (e) => {
   ducked = e.detail?.on === true;
+  applyVol();
+});
+
+// ---------- la música baja al 30 % mientras alguien habla en el chat de voz (voz.js avisa con «mesa:voz-habla») ----------
+// Baja deprisa y vuelve con un fundido suave (js/charla.js: factorMusica, pasoFundido). Se puede quitar en Ajustes ›
+// Sonido («Bajar la música cuando alguien habla»). El silencio del comandante manda sobre esto.
+let vozHabla = false;
+let factor = 1;
+let fadeT = 0;
+let lastVol = -1;
+const volNow = () => volumenMusica({ vol: musicSettings().vol, factor, comandante: ducked });
+function applyVol() {
   if (!ready || !player) return;
+  const v = volNow();
+  if (v === lastVol) return;
+  lastVol = v;
   try {
-    player.setVolume(ducked ? 0 : musicSettings().vol);
+    player.setVolume(v);
   } catch {}
+}
+function fade() {
+  if (fadeT) return;
+  let t = performance.now();
+  fadeT = setInterval(() => {
+    const now = performance.now();
+    const goal = factorMusica({ alguienHabla: vozHabla, bajar: store.settings().vozDuck !== false });
+    factor = pasoFundido(factor, goal, now - t);
+    t = now;
+    applyVol();
+    if (factor === goal) {
+      clearInterval(fadeT);
+      fadeT = 0;
+    }
+  }, 50);
+}
+document.addEventListener('mesa:voz-habla', (e) => {
+  vozHabla = e.detail?.on === true;
+  fade();
 });
 
 // ---------- panel flotante de la música (debajo del circulito) ----------

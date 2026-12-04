@@ -1,0 +1,6 @@
+{
+  "_nota": "Servidores STUN/TURN de la sala y del chat de voz. NUNCA pongas aquí usuarios ni contraseñas: este archivo es público. Para un TURN con credenciales, pon aquí solo su dirección (\"urls\": \"turn:mi-servidor.com:3478\") y el usuario y la contraseña en Ajustes › Conexión avanzada de cada móvil. Ver README, «Chat de voz».",
+  "iceServers": [
+    { "urls": ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] }
+  ]
+}

@@ -3,6 +3,7 @@ import { HostRoom, ClientRoom } from '../net.js';
 import { roomCode } from '../util.js';
 import * as store from '../store.js';
 import { S, go, render, toast, openSheet, confirmDlg } from './core.js';
+import { conectarSala, dejarSala } from './charla.js';
 
 export function deckPayload(deckId) {
   const d = store.getDeck(deckId);
@@ -14,11 +15,13 @@ function attach(room) {
   S.room = room;
   S.viewPid = null;
   S.lastLogSeen = 0;
+  conectarSala(room); // chat de texto y de voz de esta sala
   room.on('update', onUpdate);
   room.on('toast', (m) => toast(m, 'err'));
   room.on('error', (m) => {
     toast(m, 'err');
     if (!room.isHost && !room.view && !room.lobbyView) {
+      dejarSala(room);
       room.close();
       S.room = null;
       if (S.screen === 'lobby') go('join', { code: room.code, error: m });
@@ -95,6 +98,8 @@ export function restoreHost() {
 export async function leaveRoom(silent = false) {
   if (!S.room) return true;
   if (!silent && !(await confirmDlg('¿Salir de la sala?', S.room.isHost && !S.room.offline ? 'Eres el anfitrión: la partida se cerrará para todos.' : ''))) return false;
+  // Fuera del chat de voz (se para el micrófono) y el chat de texto se olvida
+  dejarSala(S.room);
   S.room.close();
   S.room = null;
   return true;

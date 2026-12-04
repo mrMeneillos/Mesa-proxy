@@ -60,6 +60,29 @@ def ctx_page(browser, name):
     return p
 
 
+def open_log(p):
+    """Abre el historial: arriba en vertical en solitario; en una sala, en vertical, desde Menú (arriba están la voz y el
+    chat); en horizontal y en el PC, desde el menú ☰."""
+    if p.locator('#app .g-top [data-a=logSheet]').count():
+        p.locator('#app .g-top [data-a=logSheet]').click()
+    elif arena(p):
+        open_drawer(p)
+        p.locator('#app .drawer [data-a=logSheet]').click()
+    else:
+        game_menu(p)
+        p.locator('#sheet [data-a=logSheet]').click()
+    p.wait_for_selector('#sheet .log')
+
+
+def close_log(p):
+    """Cierra el historial (y el menú que hubiera debajo)."""
+    for _ in range(3):
+        if not p.locator('#sheet.open').count():
+            return
+        p.locator('#sheet .sheet-h [data-a=sheetClose]').first.click()
+        time.sleep(0.15)
+
+
 def shot(p, n):
     p.wait_for_timeout(350)
     p.screenshot(path=f'{SHOTS}/{n}.png')
@@ -115,9 +138,20 @@ def cast_something(p, is_ana):
         to_main_if_asked(p)
         pay_or_skip(p)
         return
-    loc = p.locator('.hand .hcard:has(img:not([alt="Mountain"]):not([alt="Island"]):not([alt="Flametongue Kavu"]):not([alt="Elvish Visionary"]))').first
-    pt = loc.evaluate(VISIBLE_JS)
-    p.mouse.click(pt['x'], pt['y'], button='right')
+    # La primera carta de la mano (que no sea tierra) cuyo menú tenga «Lanzar»: según la mano repartida, alguna puede
+    # no pagarse o estar tapada en el abanico
+    cands = p.locator('.hand .hcard:has(img:not([alt="Mountain"]):not([alt="Island"]):not([alt="Flametongue Kavu"]):not([alt="Elvish Visionary"]))')
+    for i in range(cands.count()):
+        pt = cands.nth(i).evaluate(VISIBLE_JS)
+        p.mouse.click(pt['x'], pt['y'], button='right')
+        time.sleep(0.35)
+        if p.locator('#sheet').get_by_role('button', name='Lanzar', exact=True).count():
+            break
+        for _ in range(3):
+            if not p.locator('#sheet.open').count():
+                break
+            p.locator('#sheet .sheet-h [data-a=sheetClose]').first.click()
+            time.sleep(0.15)
     sheet_btn(p, 'Lanzar')
     to_main_if_asked(p)
     pay_or_skip(p)
@@ -891,9 +925,9 @@ with sync_playwright() as pw:
     b.locator('#dialog [data-x="1"]').click()
     a.wait_for_function(f"[...document.querySelectorAll('#app .life')].map((x) => x.innerText).join(' ') !== {json.dumps(before_txt)}", timeout=5000)
     assert '35' not in lives(a) and '15' not in lives(a), lives(a)
-    a.get_by_role('button', name='Historial').click()
+    open_log(a)
     assert 'Luis deshace' in a.inner_text('#sheet .log'), a.inner_text('#sheet .log')[-300:]
-    a.locator('#sheet .sheet-h [data-a=sheetClose]').first.click()
+    close_log(a)
     b.locator('.pchip:not(.viewed) .life').first.click()
     b.locator('#sheet [data-a=pAdj][data-k=life][data-d="-5"]').click()
     time.sleep(0.4)
@@ -950,20 +984,20 @@ with sync_playwright() as pw:
     dfn.get_by_role('button', name='Confirmar bloqueos (1)').click()
     att.wait_for_function("document.querySelector('.phase em')?.textContent.includes('Daño')", timeout=8000)
     time.sleep(0.4)
-    att.get_by_role('button', name='Historial').click()
+    open_log(att)
     log_txt = att.inner_text('#sheet .log')
     assert 'Daño de combate' in log_txt and 'Grizzly Bears muere' in log_txt, log_txt[:600]
-    att.locator('#sheet .sheet-h [data-a=sheetClose]').first.click()
+    close_log(att)
     shot(att, '16c-after-combat')
     # ver el campo del rival
     a.locator('.pchip.otok').first.click()
     time.sleep(0.2)
     shot(a, '17-view-opponent')
     # registro
-    a.get_by_role('button', name='Historial').click()
+    open_log(a)
     shot(a, '18-log')
     print('LOG', a.inner_text('#sheet .log')[:900])
-    a.locator('#sheet .sheet-h [data-a=sheetClose]').first.click()
+    close_log(a)
 
     # ---------- en horizontal ----------
     # Móvil girado (docs/planos): sin columna izquierda; arriba a la izquierda ☰, la música y la fase; arriba a la
@@ -1063,7 +1097,13 @@ with sync_playwright() as pw:
     # ---------- 7. El tapete entero y sin desplazarse en 640 × 360, 844 × 390, 360 × 740 y 1920 × 1080 ----------
     import tapete
     errors += tapete.run_mat(browser)
+    # ---------- 7b. Criaturas 0/0: al lanzarlas, ¿al campo o al cementerio? ----------
+    import cero
+    errors += cero.run_cero(browser)
     browser.close()
+    # ---------- 8. Chat de voz (micrófono simulado: su propio Chrome), chat de texto y Discord con tres jugadores ----------
+    import charla
+    errors += charla.run_voz(pw)
 
 print('ERRORES DE CONSOLA:', *errors, sep='\n') if errors else print('Sin errores de consola')
 print('OK')

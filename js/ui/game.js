@@ -3,13 +3,13 @@ import { esc } from '../util.js';
 import * as store from '../store.js';
 import { PHASES, ZONE_NAMES, phaseIndex, manaBack } from '../engine.js';
 import { imgOf, nameOf, face, boardRow, ptOf, isLand, isCreature, hasKw, abilityLines, typeOf, creatureNow, typeNow, crewOf, PT_COUNTER } from '../cardinfo.js';
-import { S, SCREENS, SHEETS, A, go, render, renderSheet, toast, openSheet, closeSheet, topSheet, ask, confirmDlg, icon, symText, afterRender, lastPointer, escClosers } from './core.js';
+import { S, SCREENS, SHEETS, A, go, render, renderSheet, toast, openSheet, closeSheet, topSheet, ask, confirmDlg, choose, icon, symText, afterRender, lastPointer, escClosers } from './core.js';
 import { opponentsInOrder, seatPlan, teamGroups, cardTilt, pileLayers, cmdLevel } from '../layout.js';
 import { PALETTE, colorIndex } from '../colors.js';
 import { matHtml, matFor } from './mats.js';
 import { BACKGROUNDS } from '../backgrounds.js';
 import { leaveRoom } from './room.js';
-import { castEffects, activatedAbilities, triggeredAbilities, describe, matchTarget, xHint, kwName, castOptions, selfKeywords } from '../effects.js';
+import { castEffects, activatedAbilities, triggeredAbilities, describe, matchTarget, xHint, kwName, castOptions, selfKeywords, entersWith } from '../effects.js';
 import { bgAuthor } from '../backgrounds.js';
 import { setArrowSource } from './arrows.js';
 import { musicSettings } from './music.js';
@@ -21,6 +21,7 @@ import { cardTextHtml, requestTr } from './cardview.js';
 import { ico, iconBtn, phaseIco, PHASE_UI } from './iconos.js';
 import { backCls } from './backs.js';
 import { ctrBadges, ctrGlyph, ctrInfo, ptTrend, stateMark, logIcon, tokColorCls } from './simbolos.js';
+import { comHtml, vozMarca, vozMenuHtml, abrirChat } from './charla.js';
 
 const R = () => S.room;
 const V = () => S.room?.view;
@@ -255,11 +256,11 @@ function oppToken(p, viewed, mini = false) {
   const lbl = `Ver el campo de ${esc(p.name)}`;
   const mt = matFor(p.id, V());
   const pc = `style="--pcol:${PALETTE[colorOf(p.id)].c}${mt ? `;--omat:url('${esc(mt.url)}');--omat-pos:${esc(mt.pos)}` : ''}"`;
-  if (mini) return `<div class="pchip otok mini ${cls}" ${pc} data-a="viewP" data-id="${esc(p.id)}" role="button" tabindex="0" aria-label="${lbl}"><span class="nm">${esc(p.name)}</span>${lifeBtn(p)}</div>`;
+  if (mini) return `<div class="pchip otok mini ${cls}" ${pc} data-a="viewP" data-id="${esc(p.id)}" role="button" tabindex="0" aria-label="${lbl}"><span class="nm">${esc(p.name)}${vozMarca(p.id)}</span>${lifeBtn(p)}</div>`;
   const cmd = cmdToMe(p.id);
   const lv = cmdLevel(cmd);
   return `<div class="pchip otok ${cls}" ${pc} data-a="viewP" data-id="${esc(p.id)}" role="button" tabindex="0" aria-label="${lbl}">
-      <span class="nm">${esc(p.name)}${chipState(p)}</span>
+      <span class="nm">${esc(p.name)}${chipState(p)}${vozMarca(p.id)}</span>
       ${lifeBtn(p)}
       <span class="mini">${icon('hand')}${z.handN} ${revMinis(p.id)}${icon('lib')}${z.lib}${gyThumb(p.id)}</span>
       <span class="mini marks">${cmd ? `<i class="cmdd ${lv}" title="Daño de comandante que te ha hecho${lv === 'lethal' ? ': 21 o más' : lv ? ': cerca de 21' : ''}">${icon('crown')}${cmd}</i>` : ''}${marksHtml(p)}</span>
@@ -274,7 +275,7 @@ function meChip(viewed = S.viewPid) {
   const cmdMax = Math.max(0, ...Object.values(p.cmdDmg || {}));
   const lv = cmdLevel(cmdMax);
   return `<div class="pchip me ${chipCls(p, viewed)}" data-a="viewP" data-id="${esc(p.id)}" role="button" tabindex="0" aria-label="Tu campo">
-      <span class="nm">Tú${chipState(p)}</span>
+      <span class="nm">Tú${chipState(p)}${vozMarca(p.id)}</span>
       ${lifeBtn(p)}
       <span class="mini">${icon('hand')}${v.zones[p.id].handN} ${icon('lib')}${v.zones[p.id].lib}${cmdMax ? ` <i class="cmdd ${lv}" title="Daño de comandante recibido">${icon('crown')}${cmdMax}</i>` : ''}${marksHtml(p)}</span>
     </div>`;
@@ -352,7 +353,7 @@ function sideHtml(pid, { chip = false } = {}) {
   const piles = mine ? `${stackPile()}${pileHtml(pid, 'exile')}${pileHtml(pid, 'graveyard')}${pileHtml(pid, 'library')}` : `${pileHtml(pid, 'library')}${pileHtml(pid, 'graveyard')}${pileHtml(pid, 'exile')}`;
   const cmd = mine ? 0 : cmdToMe(pid);
   const marks = `${cmd ? `<i class="cmdd ${cmdLevel(cmd)}" title="Daño de comandante que te ha hecho">${icon('crown')}${cmd}</i>` : ''}${marksHtml(p)}`;
-  const avatar = `<div class="${mine && chip ? 'pchip me ' : ''}avatar ${mine ? 'mine' : 'op'} ${chipCls(p, S.viewPid)}" ${mine && chip ? `data-a="viewP" data-id="${esc(pid)}" role="button" tabindex="0" aria-label="Tu campo"` : ''}>${lifeBtn(p)}<span class="avl"><b class="nm">${mine ? 'Tu vida' : esc(p.name)}${chipState(p)}</b>${marks ? `<span class="mini">${marks}</span>` : ''}</span></div>`;
+  const avatar = `<div class="${mine && chip ? 'pchip me ' : ''}avatar ${mine ? 'mine' : 'op'} ${chipCls(p, S.viewPid)}" ${mine && chip ? `data-a="viewP" data-id="${esc(pid)}" role="button" tabindex="0" aria-label="Tu campo"` : ''}>${lifeBtn(p)}<span class="avl"><b class="nm">${mine ? 'Tu vida' : esc(p.name)}${chipState(p)}${vozMarca(pid)}</b>${marks ? `<span class="mini">${marks}</span>` : ''}</span></div>`;
   const strip = `<div class="bhead strip">${cmdPile(pid)}${avatar}</div>`;
   const board = `<div class="board ${mine ? 'me' : 'opp'}" data-id="${esc(pid)}">${boardHtml(pid)}</div>`;
   const zones = `<div class="zones piles">${piles}</div>`;
@@ -919,6 +920,7 @@ function hudHtml() {
   return `<div class="hud">
       <button class="rbtn" data-a="gDrawer" aria-label="Menú" data-tip="Menú" aria-expanded="${!!S.drawer}">${ico('menu')}</button>
       ${musicSlot()}
+      ${comHtml('hud')}
       <button class="phase hud-phase ${mine ? 'mine' : ''}" data-a="phaseSheet" aria-label="Turno ${v.turn.n} · ${esc(ph.n)} · ${esc(who)}"><span class="pi">${phaseIco(ph.k)}</span><b>T${v.turn.n}</b><span class="sep" aria-hidden="true">·</span><em>${esc(ph.n)}</em>${mine ? '' : `<small>${esc(pl(v.turn.active)?.name || '')}</small>`}</button>
     </div>`;
 }
@@ -957,6 +959,7 @@ function drawerHtml() {
       <div class="dcard"><p><b>T${v.turn.n}</b> ${esc(mine ? 'Tu turno' : `Turno de ${pl(v.turn.active)?.name || ''}`)} · ${P?.life ?? 0} vida${P?.life === 1 ? '' : 's'}</p>
         <p class="mu">Mano ${z.handN} · Biblioteca ${z.lib}${P?.poison ? ` · ${P.poison} veneno` : ''}</p></div>
       <button class="btn block dmore" data-a="gMenu">${ico('more')} Más acciones</button>
+      ${vozMenuHtml()}
       <div class="dspace"></div>
       ${P && !P.out && !v.over ? `<button class="btn danger block" data-a="concede">${ico('flag')} Rendirse</button>` : ''}
       <button class="btn block" data-a="gLeave">${ico('logout')} Salir de la partida</button>
@@ -1091,7 +1094,7 @@ SCREENS.game = {
     // ficha, el de ese rival enfrente, en el mismo tapete); debajo, tu maná, la mano en abanico y los botones
     if (S.layout === 'tall')
       return `<div class="game tall ${focus ? 'focus' : ''}">
-      <header class="g-top">${menuBtn}<span class="g-title">Mesa Proxy</span>${learnBtn()}${undoBtn}${musicSlot()}${fsBtn()}${logBtn}<button class="icon-btn ph-help" data-a="phaseHelp" aria-label="Ayuda de la fase" title="Ayuda de la fase" aria-expanded="false">${icon('help')}</button></header>
+      <header class="g-top">${menuBtn}<span class="g-title">Mesa Proxy</span>${learnBtn()}${undoBtn}${musicSlot()}${r.offline ? fsBtn() + logBtn : comHtml('top')}<button class="icon-btn ph-help" data-a="phaseHelp" aria-label="Ayuda de la fase" title="Ayuda de la fase" aria-expanded="false">${icon('help')}</button></header>
       ${status}
       ${over}
       ${n ? `<div class="players opps ${focus ? 'mini' : ''} ${n >= 4 && !focus ? 'many' : `n${n}`}" data-keep="players">${oppTokens(S.viewPid, !!focus)}</div>` : ''}
@@ -2287,7 +2290,35 @@ async function castFlow(iid, { free = false, force = false, pay = null } = {}) {
     if (!r) return;
     x = parseInt(r.x, 10) || 0;
   }
-  doClose({ type: 'cast', iid, free, x, force, ...pay });
+  const zero = await zeroChoice(d, c, x);
+  if (zero === null) return;
+  doClose({ type: 'cast', iid, free, x, force, ...pay, ...(zero ? { zero } : {}) });
+}
+
+// Criatura 0/0: si entra así, muere al momento (resistencia 0), pero hay criaturas 0/0 que se juegan igualmente
+// (entran con contadores que la app no lee, algo les da resistencia...). Al lanzarla se pregunta si al resolverse se
+// queda en el campo o va al cementerio. No pregunta si entra con contadores +1/+1 que la app sí lee (con X > 0).
+// Devuelve 'field', 'grave', undefined (no es 0/0) o null (se cancela el lanzamiento).
+function isZeroZero(d, c, x = 0) {
+  if (!d || c.down || !/\bCreature\b/.test(typeNow(d, c))) return false;
+  const f = d.card_faces?.[c.face || 0];
+  const p = f?.power ?? d.power;
+  const t = f?.toughness ?? d.toughness;
+  if (String(p) !== '0' || String(t) !== '0') return false;
+  const plus = entersWith(d, c.face || 0).counters.filter((k) => k.k === '+1/+1').reduce((s, k) => s + (k.n === 'x' ? parseInt(x, 10) || 0 : k.n), 0);
+  return plus <= 0;
+}
+async function zeroChoice(d, c, x = 0) {
+  if (!isZeroZero(d, c, x)) return undefined;
+  closeSheet(true);
+  return choose({
+    title: `${nameOf(d, c.face)} es una criatura 0/0`,
+    text: 'Si entra así en el campo, muere al momento por tener resistencia 0. Hay criaturas 0/0 que se juegan igualmente (entran con contadores, algo les da resistencia…). ¿Adónde va al resolverse?',
+    options: [
+      { v: 'grave', label: 'Al cementerio' },
+      { v: 'field', label: 'Al campo de batalla', primary: true },
+    ],
+  });
 }
 
 // «Se paga girando Mountain, Taiga» / «Se paga con tu reserva» (y lo que convoca o excava)
@@ -2948,6 +2979,7 @@ A.fxGo = async (ds) => {
   if (ds.manual) {
     a.auto = false;
     if (sh.needX) a.x = parseInt(sh.x, 10) || 0;
+    if (!(await addZero(a))) return;
     return doClose(a);
   }
   if (sh.modal && !sh.on.some(Boolean)) return toast('Marca el modo que vas a usar', 'err');
@@ -2974,8 +3006,18 @@ A.fxGo = async (ds) => {
     x: parseInt(sh.x, 10) || 0,
     tokDefs: sh.tokDefs,
   });
+  if (!(await addZero(a))) return;
   doClose(a);
 };
+// Al lanzar una criatura 0/0 desde la hoja de efectos: adónde va al resolverse (false si se cancela)
+async function addZero(a) {
+  if (a.type !== 'cast') return true;
+  const c = V().cards[a.iid];
+  const zero = c ? await zeroChoice(def(c.def), c, a.x) : undefined;
+  if (zero === null) return false;
+  if (zero) a.zero = zero;
+  return true;
+}
 
 // Disparo pendiente (con objetivo, opcional...): se abre la hoja para decidirlo
 function openTrig(pt) {
@@ -3552,7 +3594,7 @@ SHEETS.gmenu = {
     return `<div class="drow qrow">${iconBtn('tokenPlus', 'Crear ficha', 'data-a="qToken"')}${iconBtn('circlePlus', 'Añadir contadores', 'data-a="qCtr"')}</div>
     <div class="actions grid2">
       ${B('Historial', 'logSheet')}${B('Estadísticas', 'statsOpen')}
-      ${B('Mensaje', 'chat')}
+      ${B(r.offline ? 'Mensaje' : 'Chat', 'chat')}
       ${B('Moneda', 'roll', { s: 2 })}${B('Dado de 6', 'roll', { s: 6 })}
       ${B('Dado de 20', 'roll', { s: 20 })}${B('Enderezar lo mío', 'untapAll')}
       ${B('Crear ficha', 'gTokensFree')}${B('Efecto a la pila', 'gAbilFree')}
@@ -3562,6 +3604,7 @@ SHEETS.gmenu = {
     </div>
     ${!fsOk() && touchDevice() && !standalone() ? '<p class="hint">Para jugar sin barras en iPhone: en Safari pulsa Compartir › «Añadir a pantalla de inicio», abre Mesa Proxy desde ese icono y gira el móvil.</p>' : ''}
     ${!r.offline ? `<p class="hint">Sala ${esc(r.code)}${r.isHost ? ' · eres el anfitrión: no cierres la app' : ''}</p>` : ''}
+    ${vozMenuHtml()}
     <div class="actions grid2">${B('Rendirse', 'concede', {}, 'danger')}${B('Salir', 'gLeave')}</div>
     ${(() => {
       // Créditos de los tapetes que hay en la mesa
@@ -3586,7 +3629,12 @@ A.concede = async () => {
   closeDrawer();
   if (await confirmDlg('¿Rendirte?', 'Pierdes la partida. Los demás jugadores seguirán jugando.', 'Rendirse', true)) doClose({ type: 'concede' });
 };
+// Chat: en una sala, el chat de texto (js/ui/charla.js); en solitario, una nota en el historial, como siempre
 A.chat = async () => {
+  if (!R()?.offline) {
+    closeSheet(true);
+    return abrirChat();
+  }
   const r = await ask({ title: 'Mensaje para la mesa', fields: [{ k: 't', label: 'Mensaje', placeholder: '¿Respondes?' }] });
   if (r?.t) act({ type: 'chat', text: r.t });
 };

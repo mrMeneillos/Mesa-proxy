@@ -1897,3 +1897,76 @@ html:has(body[data-screen='game']), body[data-screen='game'] { height: 100dvh; o
 .game.tall .mesa3d.only-me .side.mine .piles { display: grid; grid-template-columns: repeat(2, auto); align-content: start; gap: 4px 6px; }
 /* PC: las pilas también en 2 × 2 (en una columna de cuatro marcaban el alto del tapete y obligaban a encogerlo) */
 .game.split .plane .side .piles { display: grid; grid-template-columns: repeat(2, auto); align-content: start; gap: 6px 8px; }
+
+/* ---------- Chat de voz, chat de texto y Discord (js/ui/charla.js) ---------- */
+/* Botones de la barra de arriba (junto al circulito de la música) y de la sala de espera */
+.com-btns { display: flex; align-items: center; gap: 8px; flex: none; }
+.com-btns.w-top { gap: 2px; }
+.com-btns .ib { width: 44px; height: 44px; border-radius: 50%; }
+.com-btns .ib .ic { width: 22px; height: 22px; }
+.com-btns.w-top .ib { background: rgba(10, 20, 48, 0.7); border-color: transparent; box-shadow: none; }
+.com-btns .vz-join.on { color: var(--brass); border-color: rgba(58, 160, 255, 0.7); }
+.com-btns .vz-join.busy { animation: music-pulse 1.2s ease-in-out infinite; }
+.com-btns .vz-mic { color: #7dffb0; border-color: rgba(53, 208, 122, 0.7); }
+.com-btns .vz-mic.muted { color: #ffb4ab; background: rgba(90, 18, 18, 0.95); border-color: var(--red); }
+.com-btns .vz-mic.nomic { opacity: 0.7; }
+.com-btns .vz-mic[data-ptt] { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.com-btns .vz-mic[data-ptt]:not(.muted) { box-shadow: 0 0 0 3px rgba(53, 208, 122, 0.6), 0 0 14px rgba(53, 208, 122, 0.6); }
+.com-btns .chat-btn.on { color: var(--brass); border-color: rgba(58, 160, 255, 0.7); }
+.com-btns .chat-btn .bd { right: -3px; top: -3px; bottom: auto; background: var(--red); border-color: transparent; color: #fff; }
+.com-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.com-row .dc-btn { width: 44px; height: 44px; border-radius: 50%; }
+.com-row .hint { margin: 0; }
+.dc-btn { color: #aab4ff; }
+
+/* Marcas de voz en la ficha de cada jugador: en la voz, silenciado, sin conexión */
+.vz { display: inline-flex; align-items: center; gap: 2px; margin-left: 4px; vertical-align: middle; }
+.vz:empty { display: none; }
+.vzi { display: inline-grid; place-items: center; color: var(--brass); }
+.vzi .ic { width: 13px; height: 13px; }
+.vzi.off { color: #ff8b80; }
+.vzi.warn { color: #ffc23d; }
+/* Aro de quien habla (se mantiene unos 300 ms tras dejar de hablar: sin parpadeos) */
+.pchip, .avatar .life, .seats li { transition: box-shadow 0.12s, border-color 0.12s; }
+.pchip.habla { border-color: #35d07a; box-shadow: 0 0 0 2px #35d07a, 0 0 14px rgba(53, 208, 122, 0.75); }
+.avatar.habla .life { box-shadow: 0 0 0 3px #35d07a, 0 0 16px rgba(53, 208, 122, 0.8); }
+.seats li.habla { border-color: #35d07a; box-shadow: 0 0 0 2px #35d07a, 0 0 12px rgba(53, 208, 122, 0.6); }
+
+/* Menú ☰ › Voz (y Menú en vertical) */
+.voz-menu { display: grid; gap: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+.voz-menu .vm-h { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 15px; }
+.voz-menu .vm-h .ic { width: 18px; height: 18px; }
+.voz-menu .vm-h small { color: var(--muted); font-weight: 500; }
+.voz-menu .hint { margin: 0; }
+.vm-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.vm-row { display: grid; gap: 4px; }
+.vm-n { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.vm-n b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.vm-row.off .vm-n b { color: var(--muted); }
+.vm-row .stepper { gap: 4px; }
+.vm-row .stepper output { min-width: 50px; }
+.vm-row .stepper .ib.on { color: #ff8b80; border-color: var(--red); }
+
+/* Panel del chat: flotante en el PC; en el móvil, una hoja desde abajo por encima de la mano */
+#chatPanel { position: fixed; z-index: 29; display: flex; flex-direction: column; min-height: 150px; background: var(--panel); border: 1px solid var(--line); box-shadow: 0 12px 36px rgba(0, 0, 0, 0.55); overflow: hidden; }
+#chatPanel[hidden] { display: none; }
+#chatPanel.as-float { width: min(340px, calc(100vw - 24px)); border-radius: 14px; }
+#chatPanel.as-sheet { left: 0; right: 0; margin: 0 auto; width: min(520px, 100vw); border-radius: 14px; padding-left: var(--safe-l, 0px); padding-right: var(--safe-r, 0px); }
+.cp-h { display: flex; align-items: center; gap: 6px; padding: 4px 6px 4px 12px; border-bottom: 1px solid var(--line); flex: none; }
+.cp-h b { flex: 1; display: inline-flex; align-items: center; gap: 6px; font-size: 15px; }
+.cp-h b .ic { width: 18px; height: 18px; }
+.cp-h .ib, .cp-h .rbtn { width: 44px; height: 44px; border-radius: 50%; box-shadow: none; }
+.cp-list { flex: 1 1 auto; min-height: 40px; overflow-y: auto; overscroll-behavior: contain; list-style: none; margin: 0; padding: 8px 12px; display: grid; gap: 6px; align-content: start; }
+.cp-m { font-size: 15px; line-height: 1.35; overflow-wrap: anywhere; }
+.cp-m time { color: var(--muted); font-size: 11px; margin-right: 6px; font-variant-numeric: tabular-nums; }
+.cp-m b { margin-right: 6px; }
+.cp-empty { padding: 0 12px; margin: 0 0 6px; flex: none; }
+.cp-form { display: flex; gap: 6px; padding: 6px 8px 8px; border-top: 1px solid var(--line); flex: none; }
+.cp-form input { flex: 1 1 auto; min-width: 0; min-height: 44px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel2); color: var(--ink); font: inherit; font-size: 16px; }
+.cp-form .cp-send { width: 44px; height: 44px; color: var(--brass); }
+/* Aviso de mensaje nuevo con el chat cerrado (tocarlo lo abre) */
+#chatNote { position: fixed; left: 50%; transform: translateX(-50%); z-index: 51; display: flex; align-items: center; gap: 6px; max-width: min(520px, calc(100vw - 24px)); min-height: 44px; padding: 6px 14px; border-radius: 12px; border: 1px solid #7fb0ff; background: rgba(8, 18, 42, 0.96); color: var(--ink); font: inherit; font-size: 15px; box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45); cursor: pointer; animation: zv-in 0.16s ease-out; }
+#chatNote .ic { width: 18px; height: 18px; flex: none; color: var(--brass); }
+#chatNote b { flex: none; }
+#chatNote span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.voz-menu .btn.block { text-align: left; line-height: 1.2; }

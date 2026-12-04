@@ -184,6 +184,25 @@ export function ask({ title, text = '', fields = [], ok = 'Aceptar', cancel = 'C
 }
 export const confirmDlg = (title, text, ok = 'Sí', danger = false) => ask({ title, text, ok, danger });
 
+// Elegir una de varias opciones: options [{v, label, primary}]. Devuelve la v elegida o null (Cancelar o tocar fuera).
+export function choose({ title, text = '', options = [], cancel = 'Cancelar' }) {
+  return new Promise((resolve) => {
+    const box = $('#dialog');
+    box.innerHTML = `<div class="scrim"></div><div class="dialog" role="dialog" aria-modal="true" aria-label="${esc(title)}">
+      <h2>${esc(title)}</h2>${text ? `<p>${esc(text)}</p>` : ''}
+      <div class="row end wrap">${cancel ? `<button type="button" class="btn ghost" data-x="">${esc(cancel)}</button>` : ''}${options.map((o, i) => `<button type="button" class="btn ${o.primary ? 'primary' : ''}" data-x="${i}">${esc(o.label)}</button>`).join('')}</div></div>`;
+    box.className = 'open';
+    const done = (v) => {
+      box.className = '';
+      box.innerHTML = '';
+      resolve(v);
+    };
+    box.querySelectorAll('[data-x]').forEach((b) => b.addEventListener('click', () => done(b.dataset.x === '' ? null : options[+b.dataset.x].v)));
+    box.querySelector('.scrim').addEventListener('click', () => done(null));
+    setTimeout(() => box.querySelector('.btn.primary')?.focus(), 50);
+  });
+}
+
 // ---------- eventos ----------
 let suppressClick = false;
 // Con qué se tocó lo último: 'mouse' (ordenador) o 'touch'/'pen' (móvil): un clic y un toque hacen cosas distintas

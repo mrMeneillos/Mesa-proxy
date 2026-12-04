@@ -12,6 +12,7 @@ import { freeColor } from './colors.js';
 import { resolveMat } from './mats.js';
 import * as store from './store.js';
 import { cleanBack } from './reversos.js';
+import { ChatGate, CHAT_MAX, VOZ_MAX, cabeEnVoz, limpiarVoz, limpiarTexto, limpiarIce, iceServers, limpiarDiscord } from './charla.js';
 
 // Deshacer: cuántas acciones se recuerdan y qué acciones no se guardan.
 // 'skip': no cambian la mesa (charlar, mirar) y no cuentan. 'barrier': no se pueden deshacer y además
@@ -31,13 +32,23 @@ function shownOnly(view) {
 }
 const MAX_DEFS = 4000;
 
+// Servidores STUN/TURN de data/ice.json (opcional, sin credenciales: ver README, «Chat de voz»). Se cargan al abrir la
+// app; hasta entonces (o si no hay archivo) valen los STUN de siempre. Los usan la sala y el chat de voz.
+let ICE = null;
+export async function loadIce(url = './data/ice.json') {
+  try {
+    const r = await fetch(url, { cache: 'no-cache' });
+    if (r.ok) ICE = limpiarIce(await r.json());
+  } catch {}
+  return ICE;
+}
+
 export function peerOptions() {
   const s = store.settings();
   const o = {
     debug: 1,
-    config: { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }] },
+    config: { iceServers: iceServers(ICE, s) },
   };
-  if (s.turnUrl) o.config.iceServers.push({ urls: s.turnUrl, username: s.turnUser || undefined, credential: s.turnPass || undefined });
   if (s.peerHost) {
     o.host = s.peerHost;
     o.port = parseInt(s.peerPort, 10) || (s.peerSecure === false ? 80 : 443);
@@ -90,6 +101,12 @@ export class HostRoom extends Emitter {
     this.sent = new Map(); // pid -> Set de defs ya enviadas
     this.priv = new Map(); // pid -> último mensaje privado (para reenviar al reconectar)
     this.hist = []; // copias de la partida antes de cada acción, para deshacer (solo en memoria)
+    // Chat de voz: quién está dentro ({pid: {peer, mute, nomic}}), con su identificador de PeerJS para que los demás
+    // le llamen. El audio no pasa por aquí: va de móvil a móvil (js/voz.js). Solo en memoria.
+    this.voces = {};
+    // Chat de texto: el anfitrión filtra (longitud y frecuencia) y reenvía. No se guarda en ningún sitio.
+    this.chatGate = new ChatGate();
+    this.chatN = 0;
     this.status = offline ? 'ready' : 'connecting';
     if (restore) {
       this.code = restore.code;
@@ -144,6 +161,7 @@ export class HostRoom extends Emitter {
 
   openPeer(attempt) {
     const peer = (this.peer = new window.Peer(PREFIX + this.code, peerOptions()));
+    this.emit('peer', peer); // el chat de voz atiende las llamadas con este Peer
     peer.on('open', () => {
       this.status = 'ready';
       this.emit('update');
@@ -190,6 +208,11 @@ export class HostRoom extends Emitter {
     this.conns.delete(pid);
     const seat = this.lobby.seats.find((s) => s.id === pid);
     if (seat) seat.connected = false;
+    // Sin conexión con el anfitrión, fuera de la voz (al reconectar vuelve a entrar solo: lo pide su móvil)
+    if (this.voces[pid]) {
+      delete this.voces[pid];
+      this.sendVoces();
+    }
     if (this.game) {
       log(this.game, `${seat?.name || 'Un jugador'} se ha desconectado.`, { k: 'warn' });
       onDisconnect(this.game, pid, this.ctx);
@@ -235,6 +258,12 @@ export class HostRoom extends Emitter {
       case 'back':
         this.setBack(pid, m.back);
         break;
+      case 'voz':
+        this.setVoz(pid, m, conn);
+        break;
+      case 'chat':
+        this.onChat(pid, m.txt);
+        break;
       case 'ping':
         this.send(conn, { t: 'pong' });
         break;
@@ -263,6 +292,8 @@ export class HostRoom extends Emitter {
     this.send(conn, { t: 'welcome', pid: seat.id, code: this.code });
     // Los reversos personalizados de los demás, una vez al entrar (después, solo los que cambien)
     if (this.backs?.size) this.send(conn, { t: 'backs', backs: Object.fromEntries([...this.backs].filter(([id]) => id !== seat.id)) });
+    // Quién está en el chat de voz (para llamarles si entra)
+    if (Object.keys(this.voces).length) this.send(conn, { t: 'voces', voces: this.voces });
     if (this.game) {
       log(this.game, `${seat.name} se ha conectado.`);
       this.game.v++;
@@ -287,6 +318,47 @@ export class HostRoom extends Emitter {
     const m = { t: 'backs', backs: { [pid]: b } };
     for (const [id, conn] of this.conns) if (id !== pid) this.send(conn, m);
     this.emit('update');
+  }
+
+  // ---- chat de voz: quién está dentro y con qué identificador de PeerJS ----
+  // m: {on, mute, nomic}. Como mucho VOZ_MAX jugadores: al siguiente se le avisa y no entra (la partida sigue igual).
+  setVoz(pid, m, conn) {
+    if (!m?.on) {
+      if (!this.voces[pid]) return;
+      delete this.voces[pid];
+      return this.sendVoces();
+    }
+    if (!cabeEnVoz(this.voces, pid, VOZ_MAX)) {
+      if (pid === this.pid) this.emit('vozLleno');
+      else this.send(conn, { t: 'vozLleno' });
+      return;
+    }
+    const v = limpiarVoz({ peer: pid === this.pid ? this.peer?.id : conn?.peer, mute: m.mute, nomic: m.nomic });
+    if (!v) return;
+    this.voces[pid] = v;
+    this.sendVoces();
+  }
+  sendVoces() {
+    const m = { t: 'voces', voces: this.voces };
+    for (const conn of this.conns.values()) this.send(conn, m);
+    this.emit('voces');
+  }
+  // El propio anfitrión entra, sale o se silencia
+  vozEstado(st) {
+    this.setVoz(this.pid, st, null);
+  }
+
+  // ---- chat de texto: el anfitrión lo filtra y lo reenvía a todos (también a quien lo escribió) ----
+  onChat(pid, txt) {
+    const t = this.chatGate.admitir(pid, txt);
+    if (!t) return;
+    const seat = this.lobby.seats.find((s) => s.id === pid);
+    const m = { id: ++this.chatN, pid, name: seat?.name || 'Jugador', color: seat?.color ?? 0, txt: t, at: Date.now() };
+    for (const conn of this.conns.values()) this.send(conn, { t: 'chat', m });
+    this.emit('chat', m);
+  }
+  decir(txt) {
+    this.onChat(this.pid, txt);
   }
 
   // Acción de un jugador (incluido el propio anfitrión)
@@ -469,6 +541,8 @@ export class HostRoom extends Emitter {
     return {
       code: this.code,
       settings: this.lobby.settings,
+      // Discord del grupo del anfitrión (Ajustes › Partida): los demás tienen el botón aunque no lo hayan puesto
+      discord: limpiarDiscord(store.settings().discord),
       started: !!this.game,
       // ago: hace cuánto se sorteó (en el reloj del anfitrión): si ya pasó, no se repite la animación
       draw: d ? { n: d.n, order: d.ids.map((id) => ({ id, name: nameOf(id) })), pick: d.pick, ago: Date.now() - d.at } : null,
@@ -615,6 +689,7 @@ export class ClientRoom extends Emitter {
     this.pid = null;
     this.lobbyView = null;
     this.view = null;
+    this.voces = {};
     this.closed = false;
     this.retries = 0;
   }
@@ -627,6 +702,7 @@ export class ClientRoom extends Emitter {
 
   start() {
     this.peer = new window.Peer(peerOptions());
+    this.emit('peer', this.peer); // el chat de voz atiende las llamadas con este Peer
     this.peer.on('open', () => this.connect());
     this.peer.on('error', (e) => {
       if (this.closed) return;
@@ -665,6 +741,8 @@ export class ClientRoom extends Emitter {
       const { name, deckName, deck, defs } = this.meInfo;
       this.tx({ t: 'hello', name, token: this.token, mat: store.settings().mat || 'random' }, conn);
       if (this.myBack) this.tx({ t: 'back', back: this.myBack }, conn);
+      // Si estaba en el chat de voz, vuelve a entrar (con el identificador de PeerJS de ahora)
+      if (this.myVoz) this.tx({ t: 'voz', ...this.myVoz }, conn);
       this.sendDefs(defs || [], conn);
       if (deck) this.tx({ t: 'deck', deckName, deck }, conn);
     });
@@ -757,6 +835,28 @@ export class ClientRoom extends Emitter {
         }
         this.emit('update');
         break;
+      case 'voces': {
+        // Quién está en el chat de voz
+        const out = {};
+        for (const [id, v] of Object.entries(m.voces || {}).slice(0, 12)) {
+          const c = limpiarVoz(v);
+          if (c) out[String(id).slice(0, 40)] = c;
+        }
+        this.voces = out;
+        this.emit('voces');
+        break;
+      }
+      case 'vozLleno':
+        this.emit('vozLleno');
+        break;
+      case 'chat': {
+        // Mensaje del chat de texto (lo reenvía el anfitrión). Se vuelve a limpiar por si acaso.
+        const c = m.m || {};
+        const txt = limpiarTexto(c.txt).slice(0, CHAT_MAX);
+        if (!txt) break;
+        this.emit('chat', { id: +c.id || 0, pid: String(c.pid || '').slice(0, 40), name: limpiarTexto(c.name).slice(0, 24) || 'Jugador', color: Number.isInteger(c.color) ? c.color : 0, txt, at: +c.at || Date.now() });
+        break;
+      }
       case 'needDefs': {
         // El anfitrión no ha recibido los datos de algunas cartas de nuestro mazo
         const ids = Array.isArray(m.ids) ? m.ids.slice(0, 300) : [];
@@ -774,6 +874,16 @@ export class ClientRoom extends Emitter {
         this.emit('update');
         break;
     }
+  }
+
+  // Chat de voz: entrar, salir o silenciarme (se repite al reconectar)
+  vozEstado(st) {
+    this.myVoz = st?.on ? { on: true, mute: !!st.mute, nomic: !!st.nomic } : null;
+    this.tx({ t: 'voz', on: !!st?.on, mute: !!st?.mute, nomic: !!st?.nomic });
+  }
+  decir(txt) {
+    if (this.conn?.open) this.tx({ t: 'chat', txt: String(txt || '').slice(0, CHAT_MAX + 1) });
+    else this.emit('toast', 'Sin conexión con el anfitrión. Reintentando…');
   }
 
   // Mi reverso personalizado: al anfitrión (y otra vez al reconectar)

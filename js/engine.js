@@ -195,6 +195,8 @@ function detach(st, c) {
 }
 
 function resetPerm(c) {
+  delete c.keep0;
+  delete c.die0;
   c.tapped = false;
   c.ctr = {};
   c.att = false;
@@ -692,7 +694,12 @@ function resolveTop(st, ctx) {
         if (host?.c) c.attach = host.c;
         if (host?.p) c.attachP = host.p;
         if (it.kicked) c.kicked = true;
-        log(st, `Se resuelve ${nm}: entra en el campo de batalla${host ? ` anexada a ${refName(st, host, ctx)}` : ''}${it.kicked ? ' (con estímulo)' : ''}.`, { k: 'stack' });
+        // Criatura 0/0 (elegido al lanzarla): se queda aunque tenga resistencia 0, o va al cementerio
+        if (it.zero === 'field') c.keep0 = true;
+        if (it.zero === 'grave') c.die0 = true;
+        const who = player(st, it.ctrl)?.name || '';
+        const zeroTxt = it.zero === 'field' ? ` (0/0: se queda en el campo, como ha elegido ${who})` : '';
+        log(st, `Se resuelve ${nm}: entra en el campo de batalla${host ? ` anexada a ${refName(st, host, ctx)}` : ''}${it.kicked ? ' (con estímulo)' : ''}${zeroTxt}.`, { k: 'stack' });
         // Evocar: al entrar se sacrifica (es un disparo; sus otros disparos de entrar se resuelven antes)
         if (it.evoked) st.stack.push({ sid: 's' + st.nid++, kind: 'trigger', src: c.iid, srcName: nm, ctrl: it.ctrl, text: 'Evocar: al entrar, se sacrifica.', fx: [{ t: 'sacrifice', self: true }], rest: [], fxText: 'Se sacrifica (evocar)' });
       } else if (it.copy || c.tok) {
@@ -835,10 +842,18 @@ function stateChecks(st, ctx) {
           if (!c.ctr[k]) delete c.ctr[k];
         }
       }
-      if (creatureNow(d, c) && !c.down) {
+      if (c.die0) {
+        // Criatura 0/0 que quien la lanzó ha mandado al cementerio
+        dead.push([c, `muere (0/0: va al cementerio, como ha elegido ${player(st, c.ctrl)?.name || 'su jugador'})`]);
+      } else if (creatureNow(d, c) && !c.down) {
         const ch = charsOf(st, c, ctx.getDef, sts);
         const t = parseInt(ch.t, 10);
-        if (Number.isFinite(t) && (t <= 0 || (c.dmg && (c.dmg >= t || c.dtouch) && !ch.kw.has('indestructible')))) dead.push([c, `muere (${t <= 0 ? 'resistencia 0' : 'daño letal'})`]);
+        // Criatura 0/0 que se ha quedado en el campo por decisión de su jugador: no muere por resistencia 0 hasta que
+        // tenga resistencia (contadores, un señor...); desde entonces, las reglas de siempre. Con resistencia negativa
+        // (contadores -1/-1) sí muere.
+        if (c.keep0 && Number.isFinite(t) && t > 0) delete c.keep0;
+        const zero = Number.isFinite(t) && (t < 0 || (t === 0 && !c.keep0));
+        if (zero || (Number.isFinite(t) && c.dmg && t > 0 && (c.dmg >= t || c.dtouch) && !ch.kw.has('indestructible'))) dead.push([c, `muere (${t <= 0 ? 'resistencia 0' : 'daño letal'})`]);
       } else if (/\bPlaneswalker\b/.test(typeNow(d, c)) && c.ctr.loyalty === 0) dead.push([c, 'se queda sin lealtad y va al cementerio']);
       if (c.attach && !c.down) {
         const host = st.cards[c.attach];
@@ -1871,6 +1886,8 @@ const ACTIONS = {
     if (sc.evoked) it.evoked = true;
     if (sc.kicked) it.kicked = true;
     if (a.force && problems.length) it.forced = true;
+    // Criatura 0/0: quien la lanza ha elegido si se queda en el campo o va al cementerio al resolverse
+    if (a.zero === 'field' || a.zero === 'grave') it.zero = a.zero;
     st.stack.push(it);
     raise(st, { type: 'cast', pid: P.id, card: c, typeLine: typeNow(d, c) }, ctx);
     let extra = '';

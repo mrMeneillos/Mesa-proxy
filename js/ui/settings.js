@@ -8,7 +8,9 @@
 //   · Juego: modo Aprendiz, avisos de reglas, «Lanzar con» (móvil), combate visual, temporizador de la prioridad y,
 //     para el anfitrión, «Avisos de acciones fuera de fase» de toda la sala.
 //   · Interfaz: recordar el panel derecho, modo zurdo, tamaño de la mano y nombres bajo los iconos.
-//   · Partida: la sala, reconectar y el aviso de la Fan Content Policy.
+//   · Partida: la sala, reconectar, el enlace del Discord del grupo y el aviso de la Fan Content Policy.
+//   · En Sonido también: chat de voz («Pulsar para hablar», «Bajar la música cuando alguien habla») y el sonido de los
+//     mensajes del chat.
 import { S, SHEETS, A, render, renderSheet, openSheet, topSheet, toast, confirmDlg, ask } from './core.js';
 import * as store from '../store.js';
 import { esc } from '../util.js';
@@ -18,6 +20,8 @@ import { sfxVol } from './sfx.js';
 import { matSettingsHtml } from './mats.js';
 import { addTrack, defaultList, MAX_TRACKS } from '../youtube.js';
 import { backSettingsHtml } from './backs.js';
+import { cambioPtt } from '../voz.js';
+import { limpiarDiscord } from '../charla.js';
 
 const TABS = [
   ['sonido', 'Sonido'],
@@ -65,6 +69,10 @@ function soundHtml(sh) {
   return `${`<label class="set-row"><span><b>Música en cada partida</b><small>Una pista al azar de tu lista, sin repetir la anterior</small></span>${trackSelect('data-ch="setMusic"')}</label>`}
     ${stepper('setMusicVol', 'Volumen de la música', m.vol, 'v-music')}
     ${stepper('setSfxVol', 'Volumen de efectos', sfxVol(), 'v-sfx')}
+    <h4 class="set-h">Chat de voz y de texto</h4>
+    ${sw('ptt', 'Pulsar para hablar', !!set().ptt, 'En el PC, mantén pulsada la tecla V; en el móvil, el botón del micrófono')}
+    ${sw('vozDuck', 'Bajar la música cuando alguien habla', set().vozDuck !== false, 'Al 30 % mientras habla alguien; luego vuelve poco a poco')}
+    ${sw('chatSound', 'Sonido al recibir mensajes', set().chatSound !== false, 'Con el volumen de los efectos')}
     <h4 class="set-h">Lista de música <small>(${list.length}/${MAX_TRACKS})</small></h4>
     <ol class="trk-list">${
       list.length
@@ -225,7 +233,7 @@ function roomHtml() {
   const r = S.room;
   const v = r?.view;
   const legal = '<p class="legal">Mesa Proxy es contenido de fans no oficial permitido por la Fan Content Policy. No está aprobado ni respaldado por Wizards. Parte de los materiales usados son propiedad de Wizards of the Coast. ©Wizards of the Coast LLC. Datos e imágenes de cartas: Scryfall. Uso gratuito y sin ánimo de lucro.</p>';
-  if (!r) return `<p class="hint">No estás en ninguna partida.</p>${legal}`;
+  if (!r) return `<p class="hint">No estás en ninguna partida.</p>${discordHtml()}${legal}`;
   const players = v?.players || [];
   const st = r.isHost ? 'Eres el anfitrión: mantén la app abierta' : r.status === 'ready' ? 'Conectado con el anfitrión' : 'Reconectando con el anfitrión…';
   return `<dl class="room-info">
@@ -235,8 +243,47 @@ function roomHtml() {
       ${r.offline ? '' : `<dt>Conexión</dt><dd>${esc(st)}</dd>`}
     </dl>
     ${r.offline ? '' : `<button type="button" class="btn" data-a="roomReconnect">${ico('refresh')} Reconectar</button>`}
+    ${discordHtml()}
     ${legal}`;
 }
+// Discord del grupo: el enlace se guarda en este móvil; si eres el anfitrión, los demás de la sala también tienen el botón
+function discordHtml() {
+  const sh = topSheet();
+  const cur = limpiarDiscord(set().discord);
+  const host = S.room?.lobbyView?.discord && !S.room.isHost ? limpiarDiscord(S.room.lobbyView.discord) : '';
+  return `<h4 class="set-h">${ico('discord')} Discord del grupo</h4>
+    <form class="trk-add dc-form" data-submit="discordSave" novalidate>
+      <input name="url" type="url" inputmode="url" value="${esc(cur)}" placeholder="https://discord.gg/…" aria-label="Enlace del Discord del grupo" autocomplete="off" ${sh?.dcErr ? 'aria-invalid="true" aria-describedby="dcErr"' : ''}>
+      <button class="btn primary">${ico('check')} Guardar</button>
+    </form>
+    ${sh?.dcErr ? `<p class="trk-err" id="dcErr" role="alert">${esc(sh.dcErr)}</p>` : ''}
+    <p class="hint">Una invitación (discord.gg/…) o el enlace de un canal (discord.com/channels/…). ${cur ? 'Sale un botón en el chat, en Menú › Voz y en la sala de espera; si eres el anfitrión, también lo tienen los demás.' : host ? 'Ahora se usa el del anfitrión de la sala.' : 'Si eres el anfitrión, los demás de la sala también tendrán el botón.'}</p>
+    ${cur ? `<button type="button" class="btn" data-a="discordClear">${ico('trash')} Quitar el enlace</button>` : ''}`;
+}
+A.discordSave = (f) => {
+  const sh = topSheet();
+  const raw = f.elements.url.value.trim();
+  const url = limpiarDiscord(raw);
+  if (raw && !url) {
+    sh.dcErr = 'Enlace no válido: pega una invitación de Discord (https://discord.gg/…) o el enlace de un canal.';
+    renderSheet();
+    return;
+  }
+  sh.dcErr = '';
+  save({ discord: url });
+  S.room?.changed?.(); // el anfitrión lo reparte a la sala
+  renderSheet();
+  render();
+  toast(url ? 'Enlace del Discord guardado' : 'Enlace del Discord quitado');
+};
+A.discordClear = () => {
+  save({ discord: '' });
+  S.room?.changed?.();
+  if (topSheet()) topSheet().dcErr = '';
+  renderSheet();
+  render();
+};
+
 // Reconectar: el invitado vuelve a llamar al anfitrión (con su token recupera su sitio); el anfitrión, al servidor
 A.roomReconnect = () => {
   const r = S.room;
@@ -262,6 +309,7 @@ A.setOpt = (on, el) => {
   const k = el.dataset.k;
   save({ [k]: !!on });
   if (k === 'learn') S.guideMin = false;
+  if (k === 'ptt') cambioPtt();
   render();
 };
 A.setSeg = (ds) => {

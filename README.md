@@ -94,6 +94,36 @@ La **fase 5** (asistente de reglas) está empezada:
 - Algunas redes móviles impiden la conexión directa. Si os pasa, añade un servidor TURN en Ajustes → Conexión avanzada.
 - El anfitrión debe mantener la app abierta y la pantalla encendida (la app intenta evitar que se apague). En iPhone, si la app pasa a segundo plano, la conexión se corta.
 
+## Criaturas 0/0
+
+Al lanzar una criatura 0/0 (que no entre con contadores +1/+1 que la app sepa leer), la app pregunta adónde va al resolverse: **al campo de batalla** (se queda aunque tenga resistencia 0, hasta que algo le dé resistencia; con resistencia negativa sí muere) o **al cementerio**. Hay criaturas 0/0 que se juegan igualmente; las reglas se avisan, no se bloquean.
+
+## Chat de voz, chat de texto y Discord
+
+- **Chat de voz**: en la barra de arriba (junto al circulito de la música) y en la sala de espera, el botón de auriculares («Unirse al chat de voz»). El micrófono **solo se pide al pulsarlo**, nunca al abrir la app ni al entrar en la sala. Al unirte sale el botón del micrófono (abierto, o tachado en rojo si te silencias; se recuerda para la próxima vez). En el móvil en vertical, por espacio, el micrófono ocupa el sitio de los auriculares y se sale desde *Menú › Voz*. Si no das permiso o no hay micrófono, puedes escuchar a los demás sin hablar.
+- **Cómo funciona**: el audio va **directo de móvil a móvil** (WebRTC con PeerJS, en malla): cada jugador llama a cada uno de los demás que estén en la voz y, en cada pareja, llama solo el de identificador menor. El audio no pasa por el anfitrión, que solo lleva la lista de quién está dentro. Nunca se graba ni se guarda audio; al salir de la voz, de la sala o de la partida se paran las pistas del micrófono (el móvil deja de avisar de que está en uso). Si alguien se reconecta a la sala, su voz vuelve sola.
+- **Límite: 6 jugadores** con voz a la vez (con malla, cada uno envía su audio a todos los demás). Al 7.º se le avisa («El chat de voz admite hasta 6 jugadores») y la partida sigue igual.
+- En la ficha de cada jugador: auriculares (está en la voz), micrófono tachado (silenciado), un aviso si no hay conexión de voz con él y un **aro verde mientras habla**. En *Menú ☰ › Voz*: volumen de cada uno (0-100 %) y silenciarlo solo para ti (se recuerda por su nombre en tu móvil).
+- *Ajustes › Sonido*: **Pulsar para hablar** (en el PC, mantén la tecla V; en el móvil, el botón del micrófono), **Bajar la música cuando alguien habla** (al 30 %, y vuelve con un fundido) y el sonido de los mensajes.
+- **Chat de texto**: el bocadillo de la barra de arriba (con los mensajes sin leer). Los mensajes pasan por el anfitrión, que descarta los de más de 300 caracteres y más de uno por segundo y jugador. Se muestran siempre como texto (sin HTML ni enlaces que se puedan tocar) y solo duran lo que dura la sala. En solitario, «Mensaje» sigue apuntando una nota en el historial.
+- **Discord del grupo**: pon el enlace (una invitación `discord.gg/…` o un canal `discord.com/channels/…`) en *Ajustes › Partida*. Sale un botón en el chat, en *Menú › Voz* y en la sala de espera; si lo pone el anfitrión, lo tienen todos los de la sala.
+
+### Si la voz no conecta: servidor TURN
+
+Con WiFi o con la mayoría de las conexiones basta con los servidores STUN (vienen puestos). Algunas redes móviles y de empresa no dejan conectar directamente: entonces la ficha de ese jugador sale con un aviso y «No hay conexión de voz con X (puede que su red necesite un servidor TURN)». Para eso hace falta un servidor TURN (por ejemplo, uno propio con coturn o un servicio con plan gratuito):
+
+1. Pon su dirección en `data/ice.json`, **sin usuario ni contraseña** (este archivo es público en GitHub Pages):
+
+   ```json
+   { "iceServers": [
+       { "urls": ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] },
+       { "urls": "turn:mi-servidor.com:3478" }
+   ] }
+   ```
+2. En cada móvil, en *Ajustes › Conexión avanzada*, escribe el **usuario y la contraseña** del TURN (se guardan solo en ese móvil y se aplican a los TURN de `data/ice.json`). También se puede poner ahí la dirección del TURN sin tocar el archivo.
+
+No subas nunca credenciales al repositorio: cualquier credencial que viaje a una web pública se puede leer. Si tu servicio TURN da credenciales temporales, es mejor esa opción.
+
 ## Publicarla gratis en GitHub Pages
 
 Los archivos de la app están en la raíz del repositorio, así que basta con activar GitHub Pages:
@@ -155,13 +185,17 @@ js/
   reversos.js   diseños de reverso incluidos y limpieza del mensaje del reverso
   fichas.js     fichas frecuentes, ficha de texto (personalizada o sin conexión) y lista de recientes
   reparto.js    reparto del daño de combate entre varios bloqueadores (letal, automático y avisos)
+  voz.js        chat de voz: llamadas en malla con PeerJS, micrófono, volumen, quién habla (sin pasar por el anfitrión)
+  charla.js     lógica del chat de texto (límites), de la voz (quién llama, límite de 6, quién habla), de bajar la música,
+                del enlace de Discord y de los servidores ICE (data/ice.json)
   ui/           pantallas (con iconos.js: iconos SVG, tips.js: nombres de los iconos, cardview.js: texto de la carta en
                 castellano (el mismo en móvil y PC), settings.js: ajustes por secciones, phasehelp.js: ayuda de la fase,
                 globalfx.js: efecto global, simbolos.js: símbolos de contadores y estados, rapido.js: botones rápidos de
-                contadores y fichas, reparto.js: panel «Repartir daño», backs.js: reversos personalizados, music.js: música de fondo, sfx.js: efectos de sonido, mats.js: tapete y tu imagen, universe.js: el fondo de estrellas, priotimer.js: temporizador de la prioridad, anim.js: animaciones, stats.js: estadísticas y trigfeed.js: disparos de los rivales) (inicio, mazos, buscador, sala, partida) y componentes
+                contadores y fichas, reparto.js: panel «Repartir daño», charla.js: botones de voz y chat, panel del chat y Menú › Voz, backs.js: reversos personalizados, music.js: música de fondo, sfx.js: efectos de sonido, mats.js: tapete y tu imagen, universe.js: el fondo de estrellas, priotimer.js: temporizador de la prioridad, anim.js: animaciones, stats.js: estadísticas y trigfeed.js: disparos de los rivales) (inicio, mazos, buscador, sala, partida) y componentes
 assets/audio/   sonidos (Sonido_comandante.mp3: al entrar un comandante)
 data/precons.json                          listas de los mazos precon
 data/ayuda-fases.json                      textos editables de la ayuda de cada paso del turno
+data/ice.json                              servidores STUN/TURN de la sala y de la voz (sin credenciales)
 docs/planos/                               planos de la interfaz, encargo y progreso del rediseño (no se sirven sin conexión)
 tools/precons.py                           genera data/precons.json
 data/booster-sets.json                     ediciones con sobres para Sellado
@@ -186,6 +220,8 @@ python3 tests/e2e/rules.py     # partidas con las reglas: a dos (jugando el anfi
 python3 tests/e2e/mesa3d.py    # mesa 3D con 2, 4 y 6 jugadores en vertical, horizontal y PC
 python3 tests/e2e/partec.py    # reverso de color, música, sonido del comandante, revelar, tapetes (Commander a 4)
 python3 tests/e2e/tapete.py    # el tapete entero y sin scroll en 640 × 360, 844 × 390, 360 × 740 y 1920 × 1080 (también en run.py)
+python3 tests/e2e/cero.py      # criaturas 0/0: al lanzarlas, ¿al campo o al cementerio? (también en run.py)
+python3 tests/e2e/charla.py    # chat de voz (micrófono simulado), chat de texto y Discord a tres (también en run.py)
 ```
 
 `mesa3d.py` espía los mensajes que llega a cada móvil y comprueba que barajar no envía el orden, que en una partida a 4 nadie recibe cartas ocultas de otro, que los contadores de las pilas son correctos tras mover cartas, que al pasar el ratón por una carta pagable se elevan la carta y sus fuentes (y con una no pagable, nada), los dos toques del móvil, las fichas de los rivales, el rival ampliado y que nada desborda. `partec.py` comprueba que todos ven el mismo color de reverso y el mismo tapete para cada jugador, que una imagen subida no viaja nunca, que el aviso del comandante llega a todos y que al revelar una carta (a todos o a uno) solo la reciben quienes deben.

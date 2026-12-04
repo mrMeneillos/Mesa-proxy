@@ -82,8 +82,17 @@ def check(p, tag):
       const hb = hand.getBoundingClientRect();
       const left = Math.min(...slots.map((s) => s.left));
       out.push(field(document.elementFromPoint(Math.max(2, left - 20), hb.bottom - 30)));
+      // El hueco más ancho entre los botones de la barra de arriba (en el centro de su altura)
       const hud = document.querySelector('#app :is(.hud, .g-top)').getBoundingClientRect();
-      out.push(field(document.elementFromPoint(innerWidth / 2 + 20, hud.top + 6)));
+      const rs = [...document.querySelectorAll('#app :is(.hud, .hud-r) > *, #app .g-top > :not(.g-title), #music')]
+        .map((e) => e.getBoundingClientRect()).filter((r) => r.width && r.height && r.top < hud.top + 30).sort((a, b) => a.left - b.left);
+      let best = null;
+      for (let i = 1; i < rs.length; i++) {
+        const l = Math.max(...rs.slice(0, i).map((r) => r.right));
+        const w = rs[i].left - l;
+        if (w > 8 && (!best || w > best.w)) best = { w, x: l + w / 2 };
+      }
+      out.push(!!best && field(document.elementFromPoint(best.x, hud.top + 6)));
       return out;
     }""")
     assert all(gaps), (tag, 'un hueco de la mano o de la barra no llega al campo', gaps)
