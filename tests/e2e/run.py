@@ -970,6 +970,10 @@ with sync_playwright() as pw:
     # derecha la ayuda de la fase y el botón del panel; la mesa ocupa casi todo y las hojas salen por la derecha
     a.set_viewport_size({'width': 844, 'height': 390})
     a.wait_for_selector('.game.wide.arena .hud [data-a=gDrawer]', timeout=5000)
+    # (venía mirando el campo del rival: en el móvil girado solo se ve su lado; se cierra para ver el tuyo)
+    if a.locator('.rival .rclose').count():
+        a.locator('.rival .rclose').click()
+        a.wait_for_selector('.rival', state='detached')
     assert a.locator('#app .g-side').count() == 0, 'la columna izquierda fija desaparece'
     assert a.evaluate('document.documentElement.scrollWidth') <= 844
     # La mesa ocupa casi todo el alto entre la barra de arriba y la mano
@@ -1056,6 +1060,9 @@ with sync_playwright() as pw:
     # ---------- 6. Repartir el daño de combate a dos (la de tres va en interfaz.py) ----------
     import reparto
     errors += reparto.run2(browser)
+    # ---------- 7. El tapete entero y sin desplazarse en 640 × 360, 844 × 390, 360 × 740 y 1920 × 1080 ----------
+    import tapete
+    errors += tapete.run_mat(browser)
     browser.close()
 
 print('ERRORES DE CONSOLA:', *errors, sep='\n') if errors else print('Sin errores de consola')

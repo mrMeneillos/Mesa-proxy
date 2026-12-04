@@ -1113,12 +1113,15 @@ SCREENS.game = {
     // con su ficha (móvil girado; al tocarla, su lado frente al tuyo).
     const split = S.layout === 'split';
     const opps = opponentsInOrder(v.players, v.me).map((p) => p.id);
-    const plan = seatPlan(opps);
+    // Con un solo rival en el móvil girado, su ficha va a la izquierda y no arriba: el alto es lo que falta
+    const plan = S.layout === 'wide' && opps.length === 1 ? { left: opps, top: [], right: [] } : seatPlan(opps);
     const oppSeat = (pid) =>
       split ? `<div class="seat-b" data-id="${esc(pid)}"><div class="ohand-row">${oppHandHtml(pid)}</div>${mesaHtml([pid], { key: `mesa-${pid}` })}</div>` : oppToken(pl(pid), S.viewPid);
     const side = (list, k) => (list.length ? `<div class="seat s${k} n${list.length}">${list.map(oppSeat).join('')}</div>` : '');
     let table;
-    if (focus) table = `<div class="players opps mini">${oppTokens(S.viewPid, true)}</div>${rivalHtml(focus)}${mesaHtml([focus, v.me])}`;
+    // Rival ampliado en el móvil girado: solo su lado (con los dos, en tan poco alto, las cartas quedaban diminutas);
+    // el tuyo vuelve con ✕
+    if (focus) table = `<div class="fhead"><div class="players opps mini">${oppTokens(S.viewPid, true)}</div>${rivalHtml(focus)}</div>${mesaHtml([focus])}`;
     else if (split && n === 1) table = `<div class="ohand-row">${oppHandHtml(opps[0])}</div>${mesaHtml([opps[0], v.me])}`;
     else table = `<div class="table seats-${n} ${plan.left.length ? 'has-l' : ''} ${plan.top.length ? 'has-t' : ''} ${plan.right.length ? 'has-r' : ''}">${side(plan.left, 'l')}${side(plan.top, 't')}${side(plan.right, 'r')}<div class="seat sm">${mesaHtml([v.me])}</div></div>`;
     // Planos (docs/planos): la columna izquierda desaparece. Arriba a la izquierda, el menú ☰, el circulito de la música
@@ -1559,47 +1562,215 @@ afterRender.push(() => {
   paintTargets();
 });
 
-// Al inclinar el tapete, su borde de arriba se aleja y deja un hueco vacío encima (y lo de abajo se sale). Como los
-// márgenes negativos de la plantilla, pero medido: se sube el tapete lo que mide ese hueco.
-function fitPlanes() {
-  fitTall();
-  document.querySelectorAll('#app .mesa3d > .plane').forEach((pl) => {
-    if (pl.closest('.game.arena')) return fitArena(pl);
-    pl.style.setProperty('--pull', '0px');
-    const box = pl.parentElement;
-    const gap = pl.getBoundingClientRect().top - box.getBoundingClientRect().top - parseFloat(getComputedStyle(box).paddingTop) + box.scrollTop - 6;
-    if (gap > 2) pl.style.setProperty('--pull', `${-Math.round(gap)}px`);
-  });
-}
-// Móvil en vertical: la mesa ocupa toda la pantalla, por detrás de las barras (que son capas transparentes). Su
-// tapete se coloca en el hueco que dejan las barras (.mesa-slot), para que se vea entero.
-function fitTall() {
-  const g = document.querySelector('#app .game.tall');
-  const m = g?.querySelector(':scope > .mesa3d');
-  const slot = g?.querySelector(':scope > .mesa-slot');
-  if (!m || !slot) return;
+// ---------- Punto 17b: el tapete entero en la pantalla, sin desplazarse ----------
+// El tapete (el plano inclinado en 3D) se dibuja en toda la pantalla, por detrás de la barra de arriba, del panel
+// derecho y de la mano, que son capas encima. Lo que hay dentro (filas, pilas, vida y zona de mando) va en un «área
+// útil» que deja libres la barra (--alto-barra) y la mano plegada (--alto-mano). Como rotateX y perspective cambian
+// el tamaño que se ve, se mide el tapete ya transformado (getBoundingClientRect) y se ajusta en unos pasos: su alto
+// mínimo para que llene la pantalla y, si lo de dentro no cabe, una escala (scale) para que quepa entero. Ningún
+// contenedor del campo hace scroll.
+const MAT_M = 4; // margen alrededor del tapete
+const setVar = (el, k, v) => el.style.getPropertyValue(k) !== v && el.style.setProperty(k, v);
+const setSt = (el, k, v) => el.style[k] !== v && (el.style[k] = v);
+// Alto de la barra de arriba y de la mano plegada, medidos (cambian con el tamaño de la mano, la orientación, etc.)
+function measureBars(g) {
   const gr = g.getBoundingClientRect();
-  const sr = slot.getBoundingClientRect();
-  m.style.setProperty('--ft', `${Math.max(0, Math.round(sr.top - gr.top))}px`);
-  m.style.setProperty('--fb', `${Math.max(0, Math.round(gr.bottom - sr.bottom))}px`);
+  let top = 0;
+  let bot = 0;
+  if (g.classList.contains('tall')) {
+    // En vertical las barras van en columna: el hueco libre es .mesa-slot
+    const sr = g.querySelector(':scope > .mesa-slot')?.getBoundingClientRect();
+    if (!sr) return;
+    top = sr.top - gr.top;
+    bot = gr.bottom - sr.bottom;
+  } else {
+    for (const el of g.querySelectorAll(':scope > :is(.hud, .hud-r) > *')) {
+      const r = el.getBoundingClientRect();
+      if (r.height) top = Math.max(top, r.bottom - gr.top + 4);
+    }
+    // La mano en reposo: el borde de arriba de sus cartas (la elegida o bajo el ratón sube, pero eso no cuenta)
+    let ht = Infinity;
+    for (const el of g.querySelectorAll(':scope > .hand .hslot')) ht = Math.min(ht, el.getBoundingClientRect().top);
+    bot = Number.isFinite(ht) ? gr.bottom - ht + 4 : 12;
+  }
+  setVar(g, '--alto-barra', `${Math.max(0, Math.round(top))}px`);
+  setVar(g, '--alto-mano', `${Math.max(0, Math.round(bot))}px`);
 }
-// Móvil en horizontal y PC: el tapete inclinado ocupa todo el alto entre la barra de arriba y la mano. Se mide cuánto
-// encoge al inclinarse y se alarga lo justo para que, ya inclinado, llene el hueco (si lo de dentro no cabe, se desliza).
-function fitArena(pl) {
+// Dónde tiene que caber el tapete (B) y cuánto ocupan por dentro la barra, la mano y lo que haya a los lados (ins)
+function matBox(pl) {
+  const m = pl.parentElement;
+  const g = m.closest('.game');
+  if (!g) return null;
+  const cell = m.getBoundingClientRect();
+  const M = MAT_M;
+  if (g.classList.contains('tall')) {
+    const gr = g.getBoundingClientRect();
+    const cs = getComputedStyle(g);
+    const B = { left: gr.left + M, top: gr.top + M, right: gr.right - M, bottom: gr.bottom - M };
+    const at = parseFloat(cs.getPropertyValue('--alto-barra')) || 0;
+    const ab = parseFloat(cs.getPropertyValue('--alto-mano')) || 0;
+    return { B, ins: { t: Math.max(0, gr.top + at - B.top), b: Math.max(0, B.bottom - (gr.bottom - ab)), l: 0, r: 0 } };
+  }
+  // Los tapetes de los rivales en sus asientos (PC con varios rivales): en su sitio
+  if (m.closest('.seat-b')) return { B: { left: cell.left + 2, top: cell.top + 2, right: cell.right - 2, bottom: cell.bottom - 2 }, ins: { t: 0, b: 0, l: 0, r: 0 } };
+  // El tuyo (o los dos lados): de arriba abajo de la pantalla y, a los lados, hasta el borde si no hay un rival sentado
+  const gm = m.closest('.g-main')?.getBoundingClientRect();
+  if (!gm) return null;
+  const t = m.closest('.table');
+  const has = (k) => t?.classList.contains(k);
+  const B = {
+    left: has('has-l') ? cell.left : gm.left + M,
+    right: has('has-r') ? cell.right : gm.right - M,
+    top: has('has-t') ? cell.top : gm.top + M,
+    bottom: gm.bottom - M,
+  };
+  return { B, ins: { t: Math.max(0, cell.top - B.top), b: Math.max(0, B.bottom - cell.bottom), l: Math.max(0, cell.left - B.left), r: Math.max(0, B.right - cell.right) } };
+}
+// Unión de los rectángulos de lo que hay dentro del tapete (los lados), ya transformados
+function innerRect(pl) {
+  let r = null;
+  for (const el of pl.children) {
+    if (!el.classList.contains('side')) continue;
+    const b = el.getBoundingClientRect();
+    r = r ? { top: Math.min(r.top, b.top), bottom: Math.max(r.bottom, b.bottom) } : { top: b.top, bottom: b.bottom };
+  }
+  return r;
+}
+function fitMat(pl, B, ins) {
+  const W = B.right - B.left;
+  const H = B.bottom - B.top;
+  if (W < 40 || H < 40) return;
+  const PAD = 6;
+  // Más pequeño no: las cartas dejarían de leerse. Si ni así cabe en el área útil (un hueco muy pequeño, por
+  // ejemplo con la guía del aprendiz en vertical), lo de dentro se acerca un poco a los bordes (insT/insB)
+  const SMIN = 0.3;
+  let relax = 1;
+  let sFix = 0;
+  let flips = 0;
+  let dPrev = 0;
+  let insT = ins.t;
+  let insB = ins.b;
+  const f0 = pl._fit && pl._fit.s >= SMIN ? pl._fit : {};
+  let s = f0.s || 1;
+  let L = f0.L || H;
+  let pt = f0.pt ?? ins.t + PAD;
+  let pb = f0.pb ?? ins.b + PAD;
+  let tap = f0.tap || 44;
+  // Dónde empieza el plano sin transformar (el contenido de .mesa3d): con eso, su borde de abajo (que no se inclina)
+  // y su centro se colocan exactos; solo el alto y el área útil se ajustan por pasos
   const box = pl.parentElement;
-  const cs = getComputedStyle(box);
-  const H = box.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
-  if (H <= 0) return;
-  pl.style.setProperty('--pull', '0px');
-  pl.style.minHeight = `${H}px`;
-  const real = pl.offsetHeight;
-  const proj = pl.getBoundingClientRect().height;
-  if (!real || !proj) return;
-  pl.style.minHeight = `${Math.floor(H * (real / proj)) - 1}px`;
-  const gap = pl.getBoundingClientRect().top - box.getBoundingClientRect().top - parseFloat(cs.paddingTop) + box.scrollTop;
-  if (gap > 2) pl.style.setProperty('--pull', `${-Math.round(gap)}px`);
+  const br = box.getBoundingClientRect();
+  const bcs = getComputedStyle(box);
+  const cl = br.left + box.clientLeft + parseFloat(bcs.paddingLeft);
+  const ct = br.top + box.clientTop + parseFloat(bcs.paddingTop);
+  const cap = (x) => Math.max(PAD, Math.min(x, (3 * H) / s));
+  for (let k = 0; k < 14; k++) {
+    // 1) El plano sin transformar: márgenes interiores, ancho y alto mínimo
+    setVar(pl, '--pt', `${pt.toFixed(1)}px`);
+    setVar(pl, '--pb', `${pb.toFixed(1)}px`);
+    setVar(pl, '--pl', `${((ins.l + PAD) / s).toFixed(1)}px`);
+    setVar(pl, '--pr', `${((ins.r + PAD) / s).toFixed(1)}px`);
+    setSt(pl, 'width', `${(W / s).toFixed(1)}px`);
+    setVar(pl, '--tap', `${tap.toFixed(1)}px`);
+    pl.style.minHeight = '0px';
+    const C = pl.offsetHeight;
+    pl.style.minHeight = `${L.toFixed(1)}px`;
+    const lay = pl.offsetHeight;
+    if (!lay) return;
+    // 2) Su borde de abajo pegado al de B y centrado de lado: exacto
+    const dx = B.left + W / 2 - cl - W / (2 * s);
+    const pull = (B.bottom - ct - lay) / s;
+    setSt(pl, 'left', `${dx.toFixed(1)}px`);
+    setVar(pl, '--pull', `${pull.toFixed(1)}px`);
+    setSt(pl, 'scale', s === 1 ? '' : s.toFixed(4));
+    // 3) Cómo se ve ya transformado
+    const R = pl.getBoundingClientRect();
+    const Z = innerRect(pl);
+    if (!R.height) return;
+    // Las pilas y la vida se siguen pudiendo tocar (44 px) aunque el tapete se encoja: se agrandan lo que haga falta
+    let r = 1;
+    for (const el of pl.querySelectorAll(':scope :is(.zpile, button.life)')) {
+      const w = el.offsetWidth;
+      const h = el.offsetHeight;
+      if (!w || !h) continue;
+      const q = el.getBoundingClientRect();
+      r = Math.min(r, q.width / w, q.height / h);
+    }
+    const tap2 = Math.min(45.5 / (SMIN * 0.7), Math.max(44, 45.5 / r));
+    const ok = Math.abs(R.top - B.top) < 1.5 && tap2 <= tap + 1 && (sFix || tap - tap2 < 1) && (!Z || (Z.top - R.top >= insT - 1.5 && R.bottom - Z.bottom >= insB - 1.5));
+    if (ok || k === 13) break;
+    tap = sFix ? Math.max(tap, tap2) : tap2;
+    // 4) Cuánto encoge el alto al inclinarlo (y escalarlo): alto mínimo para llenar B o, si lo de dentro no cabe,
+    // una escala para que quepa entero
+    const f = R.height / (s * lay);
+    const need = H / (C * f);
+    let want = Math.max(SMIN, Math.min(1, need));
+    // Al cambiar la escala cambia el ancho y las filas de cartas se reparten de otra forma (y el alto con ellas): si
+    // la escala va y viene, se queda en la menor de las dos (con esa, cabe)
+    if (sFix) want = sFix;
+    else {
+      const d = want - s;
+      if (Math.abs(d) > 0.002 && d * dPrev < 0 && ++flips >= 2) want = sFix = Math.min(want, s);
+      if (Math.abs(d) > 0.002) dPrev = d;
+    }
+    s = want;
+    // Alto mínimo para llenar B (si lo de dentro es más alto, manda lo de dentro)
+    L = Math.max(C, H / (f * s));
+    // Si ni con la escala mínima cabe, el área útil crece un poco hacia los bordes (y vuelve si sobra sitio)
+    if (need < SMIN) relax = Math.max(0, relax * Math.sqrt(need / SMIN));
+    else if (relax < 1) relax = Math.min(1, relax * 1.05);
+    insT = ins.t * relax;
+    insB = ins.b * relax;
+    // Lo de dentro, fuera de la barra y de la mano (con un poco de freno, para que no se dispare si el hueco es muy
+    // pequeño: arriba el tapete se ve encogido y cada píxel de margen cuenta menos)
+    if (Z) {
+      const gt = Z.top - R.top;
+      const gb = R.bottom - Z.bottom;
+      const nt = gt > 1 ? (pt * (insT + PAD)) / gt : pt + (insT + PAD) / (f * s);
+      const nb = gb > 1 ? (pb * (insB + PAD)) / gb : pb + (insB + PAD) / (f * s);
+      pt = cap(pt + 0.85 * (nt - pt));
+      pb = cap(pb + 0.85 * (nb - pb));
+    }
+  }
+  pl._fit = Number.isFinite(s + L + pt + pb + tap) ? { s, L, pt, pb, tap } : null;
 }
-addEventListener('resize', () => requestAnimationFrame(fitPlanes));
+let fitting = false;
+function fitPlanes() {
+  if (fitting) return;
+  const g = document.querySelector('#app .game');
+  if (!g) return;
+  fitting = true;
+  try {
+    measureBars(g);
+    for (const pl of g.querySelectorAll('.mesa3d > .plane')) {
+      const box = matBox(pl);
+      if (box) fitMat(pl, box.B, box.ins);
+    }
+  } finally {
+    fitting = false;
+  }
+  watchSizes(g);
+}
+// Se vuelve a ajustar al cambiar de tamaño la pantalla, la barra, la mano o el sitio del tapete (girar el móvil,
+// aparecer o desaparecer la barra del navegador, abrir el panel derecho…)
+let fitRaf = 0;
+const refit = () => {
+  cancelAnimationFrame(fitRaf);
+  fitRaf = requestAnimationFrame(fitPlanes);
+};
+const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(refit) : null;
+let watched = [];
+function watchSizes(g) {
+  if (!ro) return;
+  const els = [g, ...g.querySelectorAll(':scope > :is(.hud, .hud-r, .hand, .g-main, .mesa-slot), .mesa3d')];
+  if (els.length === watched.length && els.every((e, k) => e === watched[k])) return;
+  ro.disconnect();
+  for (const e of els) ro.observe(e);
+  watched = els;
+}
+addEventListener('resize', refit);
+addEventListener('orientationchange', () => setTimeout(refit, 150));
+window.visualViewport?.addEventListener('resize', refit);
 afterRender.push(fitPlanes);
 
 // Al elegir objetivos (hoja de lanzar o activar), las fichas y los campos de los rivales que son objetivo válido

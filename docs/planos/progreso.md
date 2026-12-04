@@ -1,6 +1,6 @@
 # Rediseño de la interfaz de partida · progreso
 
-Primera tarea (bloques 1 a 14): **TERMINADO** (3 de diciembre de 2026), ya en `main`. Tarea de continuación (puntos 17, 15, 18 y 16): **TERMINADA** (4 de diciembre de 2026), en la rama `rediseno-interfaz`.
+Primera tarea (bloques 1 a 14): **TERMINADO** (3 de diciembre de 2026), ya en `main`. Tarea de continuación (puntos 17, 15, 18 y 16): **TERMINADA** (4 de diciembre de 2026), ya en `main`. Corrección 17b (tapete cortado en el móvil): **hecha** (4 de diciembre de 2026), en la rama `rediseno-interfaz`.
 
 Rama: `rediseno-interfaz` (nunca a `main`). Planos: `docs/planos/planos-interfaz.html`. Encargo: `docs/planos/prompt-interfaz.md`.
 
@@ -32,6 +32,32 @@ Estados: **pendiente** · **hecho** · **con problemas**.
 | 16 | 15. Símbolos para acciones de carta, contadores y estados | hecho | Marcas de contadores con símbolo, color y número (`js/ui/simbolos.js`): tocar suma 1, mantener pulsado o clic derecho resta 1; con más de 3 tipos, «+N». F/R en verde o rojo. Estados con icono (girada, zZ, ataca, bloquea, boca abajo, ficha). Menú de carta con iconos y «Más acciones». Símbolos en el historial y en los avisos; leyenda en la Ayuda (también desde el «?» de la fase). Pruebas: `tests/simbolos.test.js` e `interfaz.py` (run_symbols). |
 | 17 | 18. Botones rápidos: crear fichas y añadir contadores | hecho | En el menú ☰ (y en el menú de la partida en vertical), dos botones solo con su símbolo. «Añadir contadores»: modo selección con pastilla y ✕ (o Esc), panel junto al objetivo (cartas y jugadores) con −/+ de 44 px, «Otro contador…», «Seguir añadiendo» y «Listo»; las pulsaciones seguidas se agrupan en el historial y en un solo «Deshacer». «Crear ficha» (`js/ui/rapido.js`, `js/fichas.js`): recientes (6, en este móvil), las de las cartas de la partida, 11 frecuentes y Copia, búsqueda en Scryfall y personalizada; cantidad, «entra girada» y «entra atacando»; aparecen escalonadas y al salir del campo se desvanecen. Pruebas: `tests/fichas.test.js` e `interfaz.py` (run_quick). |
 | 18 | 16. Repartir el daño de combate entre varios bloqueadores | hecho | Si una atacante está bloqueada por dos o más criaturas, o arrolla, el motor espera (`dmgSplit`) y su controlador reparte en «Repartir daño» (`js/ui/reparto.js`, `js/reparto.js`): filas con miniatura, resistencia, daño marcado, «letal» (toque mortal: 1), −/+ de 44 px que avanzan al mantenerlos, fila del defensor con arrollar, «Repartir automático» y «Confirmar». Avisos sin bloquear (faltan/sobran, arrollar sin letal). Con dañar primero se reparte en cada paso. Los demás ven «X está repartiendo el daño…» y una notificación; tras un minuto o si se desconecta, el anfitrión puede repartirlo automáticamente. Un solo «Deshacer». No cubre una bloqueadora que bloquea a varias atacantes (la app aún no permite ese bloqueo). Pruebas: `tests/reparto.test.js`, `interfaz.py` (3 jugadores) y `reparto.py` (2 jugadores, 360 × 740). |
+
+### Punto 17b: el tapete seguía cortado por arriba y por abajo en el móvil
+
+| Orden | Punto | Estado | Notas |
+|---|---|---|---|
+| 19 | 17b. Tapete entero a pantalla completa y sin desplazarse | hecho | Ver la causa y los cambios debajo. Pruebas: `tests/e2e/tapete.py` (640 × 360, 844 × 390, 360 × 740 y 1920 × 1080; en `run.py`). |
+
+**Causa** (medido en Chrome con la emulación del móvil en horizontal, 844 × 390 y 640 × 360, de la raíz de la partida al tapete):
+
+- `.mesa3d` tenía `overflow-y: auto`: era el contenedor que recortaba el tapete y lo dejaba desplazar con el dedo.
+- `.game.arena > .g-main` (móvil girado y PC) reservaba con su `padding` la franja entre la barra de arriba (`var(--top)`) y la mano (`var(--padb)`), y el tapete se ajustaba a esa franja (`fitArena`). En vertical pasaba lo mismo con el `padding` de `.mesa3d` (`--ft`/`--fb`, medido en `.mesa-slot`).
+- `fitArena` estiraba el tapete para llenar la franja, pero si lo de dentro no cabía, el tapete crecía y se deslizaba («si lo de dentro no cabe, se desliza»).
+- En el móvil girado con un solo rival, su ficha iba arriba (`.table.has-t`, una fila de unos 90 px que se comía el alto) y la mesa se quedaba con unos 110 px.
+- `.game.wide .seat:is(.sl, .sr)` (fichas de los rivales a los lados) y la mano en vertical tenían `overflow-y: auto`.
+- `html` y la raíz de la partida no tenían `overflow` cerrado (la raíz en vertical era `visible`).
+
+**Qué se ha cambiado**
+
+- `html`, `body` (en partida) y la raíz: `height: 100dvh`, `overflow: hidden` (la raíz, `overflow: clip`) y `overscroll-behavior: none`.
+- `.mesa3d`: `overflow: visible` y `touch-action: none` (nada se desplaza ni se amplía con el dedo). Las fichas de los rivales a los lados ya no se desplazan (y son un poco más anchas para no cortarse) y la mano en vertical solo se desliza de lado.
+- `js/ui/game.js` (`fitPlanes`, `fitMat`): el tapete se ajusta a toda la pantalla (de arriba abajo y, si no hay un rival sentado a ese lado, hasta el borde, por debajo del panel derecho). Se mide el plano ya transformado (`getBoundingClientRect`) y en unos pasos se ajustan su alto mínimo, su escala (`scale`, si lo de dentro no cabe), su posición y el área útil. Se recalcula con `ResizeObserver` (raíz, barras, mano, campo y tapetes), al girar el móvil y al cambiar `visualViewport` (barra del navegador).
+- Área útil: `--alto-barra` y `--alto-mano` se miden en JavaScript (barra de arriba y borde de arriba de la mano en reposo; en vertical, el hueco `.mesa-slot`) y dan el `padding` de `.g-main`; el tapete coloca sus zonas con `--pt`/`--pb`/`--pl`/`--pr` dentro de ese hueco. El dibujo del tapete (`.side > .mat`) llega hasta el borde del plano, por detrás de la barra y de la mano.
+- Capas: `.g-main` aísla su apilamiento y lo que no es el tapete (fichas de los rivales, su mano en el PC, la cabecera del rival ampliado) va por encima de él.
+- Móvil girado con un solo rival: su ficha a la izquierda en lugar de arriba. Al ampliar un rival en el móvil girado, sus fichas y su cabecera van en una sola fila y se ve solo su lado (con los dos lados en tan poco alto las cartas quedaban diminutas; ✕ vuelve al tuyo).
+- En pantallas bajas (menos de 420 px de alto) el tapete se inclina algo menos (20° en lugar de 26°).
+- Si el tapete se encoge, las pilas y la vida se agrandan por dentro (`--tap`) para seguir midiendo 44 px en pantalla.
 
 ## Arreglos que han salido al pasar las pruebas (bloque 14)
 

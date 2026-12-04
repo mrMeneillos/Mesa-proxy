@@ -1851,3 +1851,49 @@ body[data-layout='tall'] #splitBar { top: auto; bottom: calc(var(--safe-b, 0px) 
 /* Panel derecho ampliado en el móvil girado: con tu turno (varios botones abajo) no cabían en columna */
 .game.arena.wide.rp-max .rp .g-bar { flex-direction: row; flex-wrap: wrap; justify-content: flex-end; align-items: flex-end; }
 .game.arena.wide.lefty.rp-max .rp .g-bar { justify-content: flex-start; }
+
+/* ==========================================================================
+   Punto 17b: el tapete entero en la pantalla, sin desplazarse (js/ui/game.js: fitPlanes)
+   Antes, .mesa3d tenía overflow-y: auto y vivía en el hueco entre la barra de arriba y la mano (el padding de
+   .g-main en el móvil girado y el PC; --ft/--fb en vertical): el tapete era más alto que ese hueco, se cortaba y
+   se desplazaba con el dedo. Ahora ningún contenedor del campo hace scroll: el tapete se dibuja en toda la pantalla
+   (por detrás de la barra, el panel derecho y la mano) y lo de dentro va en el «área útil» (--pt/--pb/--pl/--pr,
+   calculados a partir de --alto-barra y --alto-mano).
+   ========================================================================== */
+html:has(body[data-screen='game']), body[data-screen='game'] { height: 100dvh; overflow: hidden; overscroll-behavior: none; }
+#app > .game { overflow: hidden; overflow: clip; }
+.mesa3d { overflow: visible; touch-action: none; }
+.mesa3d.both, .mesa3d.both .side.opp { touch-action: none; }
+.plane { min-height: 0; margin-bottom: 0; }
+#app .mesa3d > .plane { padding: var(--pt, 8px) var(--pr, 6px) var(--pb, 8px) var(--pl, 6px); }
+/* El dibujo del tapete llega hasta el borde del plano (por detrás de la barra y de la mano) */
+.plane > .side > .mat { inset: -4px calc(1px - var(--pr, 6px)) -4px calc(1px - var(--pl, 6px)); }
+.plane > .side:first-child > .mat { top: calc(1px - var(--pt, 8px)); }
+.plane > .side:last-child > .mat { bottom: calc(1px - var(--pb, 8px)); }
+.plane > .side { flex: 1 1 auto; }
+/* Móvil girado y PC: el campo (.g-main) es una capa; lo que no es el tapete va por encima de él */
+.game.arena > .g-main { isolation: isolate; padding-top: var(--alto-barra, var(--top)); padding-bottom: var(--alto-mano, var(--padb)); }
+.game.arena > .g-main > .mesa3d, .game.arena .seat.sm > .mesa3d { position: relative; z-index: 0; }
+.game.arena > .g-main > :not(.mesa3d, .table, .stackp, .guide, .netwarn), .game.arena .table > .seat:not(.sm) { position: relative; z-index: 2; }
+.game.arena.split > .g-main > .table:is(.has-l, .has-r) > .seat.sm { padding-bottom: calc(var(--alto-mano, var(--padb)) - 6px); }
+/* Vertical: la mesa ya va de borde a borde por detrás; sin el relleno del hueco (lo pone el área útil) */
+.game.tall > .mesa3d { padding: 0; }
+/* Las fichas de los rivales a los lados (móvil girado): sin desplazarse y sin cortarse */
+.game.wide .seat:is(.sl, .sr) { overflow: visible; width: clamp(118px, 17vw, 150px); }
+/* En vertical la mano se desliza de lado si no caben las cartas, pero nunca arriba y abajo */
+.game.tall > .hand { overflow-y: hidden; }
+/* Rival ampliado en el móvil girado: las fichas y la cabecera del rival en una sola fila (el tapete gana alto) */
+.game.arena > .g-main > .fhead { flex: none; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.game.arena > .g-main > .fhead > .players.opps.mini { flex: 0 1 auto; min-width: 0; }
+.game.arena > .g-main > .fhead > .players.opps.mini > * { max-width: 210px; }
+.game.arena > .g-main > .fhead > .rival { flex: 1 1 auto; min-width: 0; padding-top: 0; }
+/* Pantallas bajas (móvil girado): algo menos de inclinación, para que el fondo del tapete no se encoja tanto */
+@media (max-height: 420px) { .game.arena.wide { --tilt: 20deg; } }
+/* Las pilas y la vida, 44 px como mínimo ya en pantalla aunque el tapete se encoja (--tap lo calcula fitMat) */
+#app .plane .zpile { min-width: var(--tap, 44px); min-height: var(--tap, 44px); }
+#app .plane button.life { min-width: var(--tap, 44px); min-height: var(--tap, 44px); }
+/* Vertical: las pilas en 2 × 2 (como en el móvil girado). En una columna de cuatro, solo ellas ya eran más altas que
+   el hueco libre cuando hay mucho encima (la guía del aprendiz, varios rivales) y obligaban a encoger todo el tapete */
+.game.tall .mesa3d.only-me .side.mine .piles { display: grid; grid-template-columns: repeat(2, auto); align-content: start; gap: 4px 6px; }
+/* PC: las pilas también en 2 × 2 (en una columna de cuatro marcaban el alto del tapete y obligaban a encogerlo) */
+.game.split .plane .side .piles { display: grid; grid-template-columns: repeat(2, auto); align-content: start; gap: 6px 8px; }

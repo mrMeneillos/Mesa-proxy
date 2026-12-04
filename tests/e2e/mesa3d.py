@@ -393,8 +393,11 @@ def table_game(n, browser_pages):
             if n == 3 or n == 4:
                 # dos rivales: a izquierda y derecha; tres: izquierda, enfrente y derecha
                 assert p.locator('.seat.sl').bounding_box()['x'] < mine['x'] and p.locator('.seat.sr').bounding_box()['x'] > mine['x']
-            if n == 2 or n == 4:
+            if n == 4 or (n == 2 and lay != 'wide'):
                 assert p.locator('.seat.st').bounding_box()['y'] < mine['y']
+            if n == 2 and lay == 'wide':
+                # con un solo rival en el móvil girado, su ficha a la izquierda: el tapete gana alto
+                assert p.locator('.seat.sl').bounding_box()['x'] < mine['x']
             shot(p, f'{tag}-05-{lay}-{p.name}')
         # En el móvil girado, tocar una ficha amplía ese rival
         if lay == 'wide':
