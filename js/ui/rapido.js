@@ -199,6 +199,10 @@ function placePanel(sh) {
   const t = sh.pid
     ? document.querySelector(`#app :is(.pchip, button.life)[data-id="${CSS.escape(sh.pid)}"]`)
     : document.querySelector(`#app .cd[data-i="${CSS.escape(sh.iid || '')}"]`);
+  placeBeside(el, t);
+}
+// Coloca una hoja (.qpanel) sin tapar el elemento t (lo usa también el panel «Repartir daño»)
+export function placeBeside(el, t) {
   const r = t?.getBoundingClientRect();
   const W = innerWidth;
   const H = innerHeight;

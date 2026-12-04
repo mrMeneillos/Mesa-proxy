@@ -146,7 +146,7 @@ export function toast(msg, kind = '') {
 }
 function renderToasts() {
   // Cada aviso con su símbolo: disparo (rayo), aviso de reglas (triángulo), error (aspa)
-  const sym = { trig: 'bolt', warn: 'alert', ow: 'alert', err: 'x' };
+  const sym = { trig: 'bolt', warn: 'alert', ow: 'alert', err: 'x', split: 'swords' };
   $('#toasts').innerHTML = S.toasts.map((t) => `<div class="toast ${t.kind}">${sym[t.kind] ? ico(sym[t.kind], 'tsym') : ''}${t.kind === 'trig' ? '<b>Disparo</b> ' : ''}${esc(t.msg)}</div>`).join('');
 }
 

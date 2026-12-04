@@ -1053,6 +1053,9 @@ with sync_playwright() as pw:
     # ---------- 5. Pantalla de partida rediseñada (docs/planos) con tres jugadores: PC y móvil girado ----------
     import interfaz
     errors += interfaz.run(browser)
+    # ---------- 6. Repartir el daño de combate a dos (la de tres va en interfaz.py) ----------
+    import reparto
+    errors += reparto.run2(browser)
     browser.close()
 
 print('ERRORES DE CONSOLA:', *errors, sep='\n') if errors else print('Sin errores de consola')

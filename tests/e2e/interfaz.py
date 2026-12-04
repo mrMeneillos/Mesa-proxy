@@ -1054,6 +1054,99 @@ def run_quick(ana, luis, marta):
     do(luis, {'type': 'move', 'iid': iid, 'to': 'graveyard'})
 
 
+def split_round(host, att, dfn, watchers, tag):
+    """Punto 16: la atacante de att, bloqueada por dos criaturas de dfn: se abre «Repartir daño» en su móvil, los demás
+    ven «está repartiendo…», se confirma, se deshace con un solo «Deshacer» y el anfitrión lo reparte por él."""
+    an, dn = att.name, dfn.name
+    for p in (att, dfn, *watchers):
+        close_sheets(p)
+    turn_of(host, an)
+    to_main1(host, att)
+    angel = put(host, an, 'Serra Angel', 'battlefield')
+    b1 = put(host, dn, 'Grizzly Bears', 'battlefield')
+    b2 = put(host, dn, 'Grizzly Bears', 'battlefield')
+    host.evaluate("(i) => { window.__mesa.S.room.game.cards[i].sick = false; }", angel)
+    attack_i = host.evaluate("async () => (await import('./js/engine.js')).phaseIndex('attack')")
+    do(att, {'type': 'phase', 'to': attack_i})
+    do(att, {'type': 'attack', 'iid': angel, 'to': {'p': pid_of(host, dn)}})
+    do(att, {'type': 'next'})
+    until(lambda: GF(host).get('combat') is not None, 5, 'paso de bloqueos')
+    for p in (att, dfn, *watchers):
+        close_sheets(p)
+    do(dfn, {'type': 'blocks', 'assign': {b1: angel, b2: angel}})
+    until(lambda: GF(host).get('dmgSplit'), 5, 'la partida espera el reparto')
+    # El panel se abre solo en el móvil de quien ataca
+    att.wait_for_selector('#sheet.open .sp-rows', timeout=6000)
+    time.sleep(0.4)
+    sb = fits(att, '#sheet .sheet', f'repartir daño {tag}')
+    acd = att.locator(f'#app .cd[data-i="{angel}"]')
+    if acd.count() and acd.first.is_visible():
+        assert not overlaps(sb, acd.first.bounding_box()), ('el panel no tapa la atacante', sb, acd.first.bounding_box())
+    assert att.locator('#sheet .sp-rows li').count() == 2
+    assert 'Daño por repartir: 4' in att.inner_text('#sheet .sp-head')
+    for b in att.locator('#sheet .sp-rows .qty').all():
+        bb = b.bounding_box()
+        assert bb['width'] >= 44 and bb['height'] >= 44, bb
+    for p in (dfn, *watchers):
+        until(lambda: p.locator('#splitBar').count() and f'{an} está repartiendo el daño' in p.inner_text('#splitBar'), 5, f'{p.name} ve quién reparte')
+    shot(att, f'reparto-{tag}')
+    shot(watchers[0] if watchers else dfn, f'reparto-espera-{tag}')
+    # Mantener pulsado «+» avanza solo
+    plus1 = att.locator('#sheet .sp-q[data-d="1"]').first
+    b = plus1.bounding_box()
+    if getattr(att, 'mobile', False):
+        touch_hold(att, b['x'] + b['width'] / 2, b['y'] + b['height'] / 2, 1100)
+    else:
+        att.mouse.move(b['x'] + b['width'] / 2, b['y'] + b['height'] / 2)
+        att.mouse.down()
+        time.sleep(1.1)
+        att.mouse.up()
+    until(lambda: int(att.locator('#sheet .sp-v').first.inner_text()) >= 3, 3, 'mantener pulsado suma deprisa')
+    # Avisos (no bloquean) y «Repartir automático»: 2 y 2, letal a los dos
+    assert 'Sobran' in att.inner_text('#sheet .sp-warn') or 'Faltan' in att.inner_text('#sheet .sp-warn')
+    att.locator('#sheet [data-a=splitAuto]').click()
+    until(lambda: [att.locator('#sheet .sp-v').nth(i).inner_text() for i in range(2)] == ['2', '2'], 3, 'reparto automático 2 y 2')
+    assert att.locator('#sheet .sp-rows li.lethal').count() == 2 and not att.locator('#sheet .sp-warn').count()
+    att.locator('#sheet [data-a=splitGo]').click()
+    until(lambda: GF(host)['cards'].get(b1, {}).get('z') == 'graveyard' and GF(host)['cards'].get(b2, {}).get('z') == 'graveyard', 5, 'los dos osos mueren')
+    assert any(f'{an} reparte 4 de daño de Serra Angel: 2 a Grizzly Bears, 2 a Grizzly Bears.' in m for m in G(host)['log']), G(host)['log'][-4:]
+    assert GF(host)['cards'][angel]['z'] == 'graveyard', 'el ángel recibe 2 + 2'
+    for p in (dfn, *watchers):
+        until(lambda: any(f'{an} reparte 4 de daño' in t for t in toasts(p)), 5, f'notificación en {p.name}')
+        until(lambda: not p.locator('#splitBar').count(), 3, 'se quita el aviso')
+    # Un solo «Deshacer» lo revierte (y se vuelve a pedir el reparto)
+    undo_btn(att).click()
+    att.wait_for_selector('#dialog.open')
+    dialog(att, True)
+    until(lambda: GF(host).get('dmgSplit') and GF(host)['cards'][b1]['z'] == 'battlefield', 5, 'deshacer: los osos vuelven y se espera el reparto')
+    att.wait_for_selector('#sheet.open .sp-rows', timeout=6000)
+    close_sheets(att)
+    until(lambda: att.locator('#splitBar [data-a=splitOpen]').count() == 1, 3, 'cerrado, se puede volver a abrir desde el aviso')
+    # Si no responde en un minuto, el anfitrión lo reparte por él
+    if host is not att:
+        assert not host.locator('#splitBar [data-a=splitAutoHost]').count(), 'antes del minuto no hay botón'
+        host.evaluate("() => { window.__mesa.S.room.game.dmgSplit.t -= 61000; }")
+        until(lambda: host.locator('#splitBar [data-a=splitAutoHost]').count() == 1, 4, 'botón del anfitrión')
+        host.locator('#splitBar [data-a=splitAutoHost]').click()
+        until(lambda: not GF(host).get('dmgSplit'), 5, 'reparto automático del anfitrión')
+        assert any('(automático)' in m and f'(por {an})' in m for m in G(host)['log']), G(host)['log'][-3:]
+    else:
+        att.locator('#splitBar [data-a=splitOpen]').click()
+        att.wait_for_selector('#sheet.open .sp-rows')
+        att.locator('#sheet [data-a=splitAuto]').click()
+        att.locator('#sheet [data-a=splitGo]').click()
+        until(lambda: not GF(host).get('dmgSplit'), 5, 'reparto confirmado')
+    do(att, {'type': 'next'})
+    for p in (att, dfn, *watchers):
+        until(lambda: not p.locator('#splitBar').count(), 3, 'sin avisos')
+        close_sheets(p)
+
+
+def run_split(ana, luis, marta):
+    step('Repartir daño con 3 jugadores: Luis (640 × 360) ataca a Ana con un 4/4 y Ana bloquea con dos 2/2')
+    split_round(ana, luis, ana, [marta], 'movil-640x360')
+
+
 def run_backs(ana, luis, marta):
     host = ana
     step('Reversos: Luis sube una imagen; los demás la ven en todas sus cartas boca abajo; con «No», su color')
@@ -1189,6 +1282,7 @@ def run(browser):
     run_global(ana, luis, marta)
     run_symbols(ana, luis, marta)
     run_quick(ana, luis, marta)
+    run_split(ana, luis, marta)
     run_backs(ana, luis, marta)
     run_esc(ana)
     run_shots(ana, luis)

@@ -449,6 +449,17 @@ def handle_pending(p):
             time.sleep(0.3)
             did = True
             continue
+        # Repartir el daño de combate (punto 16): el reparto automático
+        if p.locator('#sheet [data-a=splitGo]').count() or p.locator('#splitBar [data-a=splitOpen]').count():
+            if not p.locator('#sheet [data-a=splitGo]').count():
+                close_sheets(p)
+                p.locator('#splitBar [data-a=splitOpen]').click()
+                time.sleep(0.2)
+            p.locator('#sheet [data-a=splitAuto]').click()
+            p.locator('#sheet [data-a=splitGo]').click()
+            time.sleep(0.3)
+            did = True
+            continue
         if bar.locator('[data-a=openBlocks]').count() or p.locator('#sheet [data-a=blkGo]').count():
             if not p.locator('#sheet [data-a=blkGo]').count():
                 close_sheets(p)

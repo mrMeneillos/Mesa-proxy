@@ -5,6 +5,7 @@
 import { shuffle as shuf, clampInt } from './util.js';
 import { typeOf, nameOf, isPermanentType, loyaltyOf, isLand, isCreature, creatureNow, typeNow, crewOf } from './cardinfo.js';
 import { castEffects, activatedAbilities, triggeredAbilities, entersWith, describe, normText, kwName } from './effects.js';
+import { lethalOf, autoSplit, cleanPlan, splitTotal, splitWarnings } from './reparto.js';
 import { initStats, statTurn, statDamage, lifeSnap, statLife, statCount, statOut, statEnd, statRevive } from './stats.js';
 import { emptyPool, parseCost, manaCostOf, manaSources, planPayment, allocate, costText, manaOptions, convokeApply, MANA, manaPain, commanderIdentity } from './mana.js';
 import { rulesOn, fieldCards, fieldStatics, charsOf, sourceOf, canTarget, quality, qualityName, blockIssue, legendDupes, maxHand, spellCost, colorsOf, landIssues, castTiming, abilityTiming, attackIssues, tapIssues } from './rules.js';
@@ -336,6 +337,8 @@ function clearCombat(st) {
     delete c.blocked;
   }
   st.combat = null;
+  delete st.dmgSplit;
+  delete st.dmgRun;
 }
 
 // ---------- combate ----------
@@ -490,7 +493,7 @@ function dealDamage(st, src, to, n, ctx, { combat = false, ctrl = src?.ctrl, not
 const toxicOf = (d, i) => parseInt(normText(d, i).match(/\btoxic (\d+)/i)?.[1], 10) || 0;
 
 // Un paso de daño de combate. who(c): qué criaturas hacen daño en este paso (dañar primero...)
-function dealStep(st, ctx, who, lines) {
+function dealStep(st, ctx, who, lines, plans = {}) {
   const ev = [];
   for (const a of attackers(st)) {
     const bls = blockersOf(st, a);
@@ -499,8 +502,13 @@ function dealStep(st, ctx, who, lines) {
       const dt = KW(st, a, ctx, 'Deathtouch');
       const trample = KW(st, a, ctx, 'Trample');
       const tgt = a.attTo?.p ? { p: a.attTo.p } : a.attTo?.c && st.cards[a.attTo.c]?.z === 'battlefield' ? { c: st.cards[a.attTo.c] } : null;
+      const plan = plans[a.iid];
       if (!a.blocked) {
         if (left && tgt) ev.push({ src: a, ...tgt, n: left });
+      } else if (plan) {
+        // Repartido por su controlador (panel «Repartir daño»)
+        for (const b of bls) if (plan.c?.[b.iid] > 0) ev.push({ src: a, c: b, n: plan.c[b.iid] });
+        if (plan.def > 0 && trample && tgt) ev.push({ src: a, ...tgt, n: plan.def });
       } else {
         // Daño letal a cada bloqueador en orden; lo que sobre, al último (o al defensor si arrolla)
         bls.forEach((b, k) => {
@@ -545,17 +553,64 @@ function combatDamage(st, ctx) {
   if (!atts.length) return;
   // Los golpes de este combate (quién, a quién y cuánto): los móviles los animan
   st.combatFx = { id: st.nid++, hits: [], turn: st.turn.n };
-  const first = (c) => KW(st, c, ctx, 'First strike') || KW(st, c, ctx, 'Double strike');
   const fighters = atts.flatMap((a) => [a, ...blockersOf(st, a)]);
-  const lines = [];
-  if (fighters.some(first)) {
-    dealStep(st, ctx, first, lines);
-    stateChecks(st, ctx);
-    dealStep(st, ctx, (c) => !first(c) || KW(st, c, ctx, 'Double strike'), lines);
-  } else dealStep(st, ctx, () => true, lines);
+  // Con dañar primero hay dos pasos de daño, y en cada uno se reparte otra vez
+  st.dmgRun = { steps: fighters.some((c) => firstStrike(st, c, ctx)) ? ['first', 'normal'] : ['all'], i: 0, lines: [] };
+  runDamage(st, ctx);
+}
+const firstStrike = (st, c, ctx) => KW(st, c, ctx, 'First strike') || KW(st, c, ctx, 'Double strike');
+function stepWho(st, ctx, k) {
+  if (k === 'first') return (c) => firstStrike(st, c, ctx);
+  if (k === 'normal') return (c) => !firstStrike(st, c, ctx) || KW(st, c, ctx, 'Double strike');
+  return () => true;
+}
+// Atacantes que en este paso reparten su daño: bloqueadas por dos o más, o con arrollar (y bloqueadas)
+function splitsNeeded(st, ctx, who) {
+  const need = [];
+  for (const a of attackers(st)) {
+    if (!who(a) || !a.blocked) continue;
+    const bls = blockersOf(st, a);
+    const trample = KW(st, a, ctx, 'Trample');
+    if (!(bls.length >= 2 || (trample && bls.length >= 1))) continue;
+    const power = powerOf(st, a, ctx);
+    if (power <= 0) continue;
+    const dt = KW(st, a, ctx, 'Deathtouch');
+    const to = trample ? (a.attTo?.p ? { p: a.attTo.p } : a.attTo?.c && st.cards[a.attTo.c]?.z === 'battlefield' ? { c: a.attTo.c } : null) : null;
+    const rows = bls.map((b) => ({ c: b.iid, t: toughOf(st, b, ctx), dmg: b.dmg || 0, lethal: lethalOf(toughOf(st, b, ctx), b.dmg || 0, dt) }));
+    need.push({ src: a.iid, ctrl: a.ctrl, power, dt, trample: trample && !!to, to, rows });
+  }
+  return need;
+}
+// Hace los pasos de daño que quedan. Si en uno hay daño que repartir, espera (st.dmgSplit) a que cada controlador
+// lo reparta (acción «split»); el anfitrión puede repartirlo automáticamente por quien no responde.
+function runDamage(st, ctx) {
+  const r = st.dmgRun;
+  if (!r) return;
+  while (r.i < r.steps.length) {
+    const who = stepWho(st, ctx, r.steps[r.i]);
+    if (!st.dmgSplit) {
+      const need = st.fog === st.turn.n ? [] : splitsNeeded(st, ctx, who);
+      if (need.length) {
+        st.dmgSplit = { step: r.steps[r.i], need, plans: {}, t: Date.now() };
+        const names = [...new Set(need.map((x) => pname(st, x.ctrl)))];
+        log(st, `${names.join(' y ')} ${names.length > 1 ? 'reparten' : 'reparte'} el daño de combate…`, { k: 'combat' });
+        return;
+      }
+    } else if (st.dmgSplit.need.some((x) => !st.dmgSplit.plans[x.src])) return;
+    dealStep(st, ctx, who, r.lines, st.dmgSplit?.plans || {});
+    st.dmgSplit = null;
+    r.i++;
+    if (r.i < r.steps.length) stateChecks(st, ctx);
+  }
+  const lines = r.lines;
+  delete st.dmgRun;
+  // Un id nuevo para que los móviles animen los golpes aunque se hayan repartido más tarde
+  if (st.combatFx) st.combatFx.id = st.nid++;
   log(st, st.fog === st.turn.n ? 'Daño de combate: se previene todo (niebla).' : lines.length ? `Daño de combate: ${lines.join('; ')}.` : 'Daño de combate: nadie hace daño.', { k: 'combat' });
   stateChecks(st, ctx);
 }
+// Quién falta por repartir
+const splitPendingNames = (st) => [...new Set((st.dmgSplit?.need || []).filter((x) => !st.dmgSplit.plans[x.src]).map((x) => pname(st, x.ctrl)))].join(', ');
 
 // ---------- prioridad y pila ----------
 
@@ -1574,6 +1629,7 @@ export function viewFor(st, pid) {
     stats: st.stats || null,
     fog: st.fog ?? null, // niebla de este turno (para la vista previa de los bloqueos)
     combatFx: st.combatFx || null, // golpes del último combate (animación)
+    dmgSplit: st.dmgSplit || null, // daño de combate por repartir (público: todos ven quién reparte)
     shuf: { ...(st.shuf || {}) }, // cuántas veces ha barajado cada jugador (animación; sin el orden)
     cmdIn: st.cmdIn || null, // el último comandante que ha entrado en el campo (sonido)
     died: st.died || [], // últimas criaturas muertas por daño (animación)
@@ -2014,6 +2070,7 @@ const ACTIONS = {
     const e = canDriveTurn(st, P, ctx);
     if (e) return err(e);
     autoKeep(st, P, ctx);
+    if (st.dmgSplit) return err(`Esperando a que ${splitPendingNames(st)} reparta el daño de combate`);
     if (blocksPending(st, ctx)) {
       if (!a.force) return err(`Esperando a que ${pendingNames(st, ctx)} decida los bloqueos`);
       log(st, `${P.name} sigue sin esperar los bloqueos de ${pendingNames(st, ctx)}.`, { k: 'warn', by: P.id });
@@ -2037,12 +2094,13 @@ const ACTIONS = {
     const target = clampInt(a.to, -1, 0, PHASES.length - 1);
     if (target <= st.turn.phase) return err('Solo puedes avanzar a una fase posterior');
     const n = st.turn.n;
+    if (st.dmgSplit) return err(`Esperando a que ${splitPendingNames(st)} reparta el daño de combate`);
     if (blocksPending(st, ctx)) return err(`Esperando a que ${pendingNames(st, ctx)} decida los bloqueos`);
     if (trigPending(st, ctx).length) return err('Antes hay que decidir los disparos pendientes');
     const e2 = settleChoices(st, P, a, ctx);
     if (e2) return err(e2);
     // Se para si alguien tiene que decidir bloqueos, si un disparo va a la pila o si hay que elegir algo
-    while (st.turn.phase < target && st.turn.n === n && !blocksPending(st, ctx)) {
+    while (st.turn.phase < target && st.turn.n === n && !blocksPending(st, ctx) && !st.dmgSplit) {
       advance(st, ctx);
       flushTriggers(st, ctx);
       legendRule(st, ctx);
@@ -2055,11 +2113,12 @@ const ACTIONS = {
     if (e) return err(e);
     autoKeep(st, P, ctx);
     const n = st.turn.n;
+    if (st.dmgSplit) return err(`Esperando a que ${splitPendingNames(st)} reparta el daño de combate`);
     if (blocksPending(st, ctx)) return err(`Esperando a que ${pendingNames(st, ctx)} decida los bloqueos`);
     if (trigPending(st, ctx).length) return err('Antes hay que decidir los disparos pendientes');
     const e2 = settleChoices(st, P, a, ctx);
     if (e2) return err(e2);
-    while (st.turn.n === n && !blocksPending(st, ctx)) {
+    while (st.turn.n === n && !blocksPending(st, ctx) && !st.dmgSplit) {
       advance(st, ctx);
       flushTriggers(st, ctx);
       legendRule(st, ctx);
@@ -2408,6 +2467,30 @@ const ACTIONS = {
       if (a.tapped) t.tapped = true;
     }
     log(st, `${P.name} crea ${n === 1 ? 'una ficha copia' : `${n} fichas copia`} de ${nm}.`, { by: P.id });
+  },
+
+  // Repartir el daño de combate de una atacante entre sus bloqueadores (y el defensor si arrolla).
+  // a.assign: { c: { iid: n }, def: n }. Con a.auto, el reparto automático (el anfitrión puede hacerlo por otro).
+  split(st, P, a, ctx) {
+    const ds = st.dmgSplit;
+    if (!ds) return err('Ahora no hay daño que repartir');
+    const todo = ds.need.filter((x) => !ds.plans[x.src] && (a.iid ? x.src === a.iid : true));
+    const mine = todo.filter((x) => x.ctrl === P.id);
+    const list = a.auto && ctx.isHost(P.id) ? todo : mine;
+    if (!list.length) return err(todo.length ? 'Ese daño lo reparte su controlador' : 'Ese daño ya está repartido');
+    for (const e of a.auto ? list : list.slice(0, 1)) {
+      const plan = a.auto ? autoSplit(e.power, e.rows, e.trample) : cleanPlan(e.rows, a.assign || {}, e.trample);
+      ds.plans[e.src] = plan;
+      const src = st.cards[e.src];
+      const nm = (iid) => (st.cards[iid] ? nameFor(st, st.cards[iid], ctx) : '—');
+      const parts = e.rows.filter((r) => plan.c[r.c] > 0).map((r) => `${plan.c[r.c]} a ${nm(r.c)}`);
+      if (plan.def > 0) parts.push(`${plan.def} a ${e.to?.p ? pname(st, e.to.p) : nm(e.to?.c)}`);
+      const who = e.ctrl === P.id ? P.name : `${P.name} (por ${pname(st, e.ctrl)})`;
+      log(st, `${who} reparte ${splitTotal(plan)} de daño de ${src ? nameFor(st, src, ctx) : '—'}: ${parts.join(', ') || 'nada'}${a.auto ? ' (automático)' : ''}.`, { k: 'combat', by: P.id });
+      // Avisos: se aplica igualmente
+      for (const w of a.auto ? [] : splitWarnings(e.power, e.rows, plan, e.trample)) log(st, `Aviso: ${P.name}: ${w.charAt(0).toLowerCase()}${w.slice(1)}.`, { k: 'warn', by: P.id });
+    }
+    runDamage(st, ctx);
   },
 
   note(st, P, a) {

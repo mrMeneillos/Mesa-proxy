@@ -100,6 +100,9 @@ test('arrollar, dañar primero, toque mortal y vínculo vital', () => {
   ok(apply(s.st, s.P, { type: 'attack', iid: troll }, ctx));
   ok(apply(s.st, s.P, { type: 'next' }, ctx));
   ok(apply(s.st, s.O, { type: 'blocks', assign: { [bear]: troll } }, ctx));
+  // Con arrollar, su controlador reparte (panel «Repartir daño»): aquí, el reparto automático
+  assert.equal(s.st.dmgSplit.need[0].src, troll);
+  ok(apply(s.st, s.P, { type: 'split', iid: troll, auto: true }, ctx));
   assert.equal(s.pl(s.O).life, 17);
   assert.equal(where(s.st, bear), 'graveyard');
   // Dañar primero: el caballero mata al oso antes de que este le haga daño

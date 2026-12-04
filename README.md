@@ -32,7 +32,7 @@ La **fase 5** (asistente de reglas) está empezada:
 - Cada permanente muestra botones con sus habilidades activadas, que pagan los costes que la app entiende: girar, lealtad, sacrificarlo, vidas y contadores.
 - Con la prioridad, el botón **Responder** muestra a qué respondes y lo que puedes lanzar o activar en ese momento.
 - **Maná**: cada jugador tiene una reserva. Las tierras (por su tipo básico) y los permanentes que dicen «Add…» son fuentes de maná: tocar una tierra la gira y añade su maná. Al lanzar o activar, la app paga con la reserva y gira las fuentes que hagan falta (como MTG Arena). Si no llega, no deja lanzar, aunque siempre se puede «lanzar igualmente» avisando a todos. Las cartas que no puedes pagar salen apagadas en la mano y la reserva se vacía al cambiar de paso. Se puede desactivar al crear la sala («Comprobar el maná»).
-- **Combate**: al atacar se elige a quién (jugador, planeswalker o batalla). Al pasar a «Declarar bloqueadores», a cada defensor con criaturas sin girar se le abre una hoja para bloquear o recibir el daño, con la previsión de daño. Cuando todos deciden, el daño de combate se hace solo: daño letal en orden, arrollar, dañar primero y dos veces, toque mortal, vínculo vital, infectar, marchitar, tóxico, daño de comandante y planeswalkers. Defensor y mareo se avisan.
+- **Combate**: al atacar se elige a quién (jugador, planeswalker o batalla). Al pasar a «Declarar bloqueadores», a cada defensor con criaturas sin girar se le abre una hoja para bloquear o recibir el daño, con la previsión de daño. Cuando todos deciden, se hace el daño de combate. Si una atacante está bloqueada por dos o más criaturas, o arrolla, su controlador lo reparte en el panel «Repartir daño» (con «letal», avisos que no bloquean y «Repartir automático»); los demás ven quién está repartiendo y, si no responde en un minuto, el anfitrión puede repartirlo por él. El resto se hace solo: dañar primero y dos veces (se reparte en cada paso), toque mortal, vínculo vital, infectar, marchitar, tóxico, daño de comandante y planeswalkers. Defensor y mareo se avisan.
 - **Disparos**: la app detecta los disparos más habituales y los pone solos en la pila:
   - entrar, morir o salir del campo
   - atacar, bloquear o hacer daño de combate a un jugador
@@ -154,10 +154,11 @@ js/
   glosario.js   traducción aproximada sin conexión (palabras clave y frases habituales)
   reversos.js   diseños de reverso incluidos y limpieza del mensaje del reverso
   fichas.js     fichas frecuentes, ficha de texto (personalizada o sin conexión) y lista de recientes
+  reparto.js    reparto del daño de combate entre varios bloqueadores (letal, automático y avisos)
   ui/           pantallas (con iconos.js: iconos SVG, tips.js: nombres de los iconos, cardview.js: texto de la carta en
                 castellano (el mismo en móvil y PC), settings.js: ajustes por secciones, phasehelp.js: ayuda de la fase,
                 globalfx.js: efecto global, simbolos.js: símbolos de contadores y estados, rapido.js: botones rápidos de
-                contadores y fichas, backs.js: reversos personalizados, music.js: música de fondo, sfx.js: efectos de sonido, mats.js: tapete y tu imagen, universe.js: el fondo de estrellas, priotimer.js: temporizador de la prioridad, anim.js: animaciones, stats.js: estadísticas y trigfeed.js: disparos de los rivales) (inicio, mazos, buscador, sala, partida) y componentes
+                contadores y fichas, reparto.js: panel «Repartir daño», backs.js: reversos personalizados, music.js: música de fondo, sfx.js: efectos de sonido, mats.js: tapete y tu imagen, universe.js: el fondo de estrellas, priotimer.js: temporizador de la prioridad, anim.js: animaciones, stats.js: estadísticas y trigfeed.js: disparos de los rivales) (inicio, mazos, buscador, sala, partida) y componentes
 assets/audio/   sonidos (Sonido_comandante.mp3: al entrar un comandante)
 data/precons.json                          listas de los mazos precon
 data/ayuda-fases.json                      textos editables de la ayuda de cada paso del turno

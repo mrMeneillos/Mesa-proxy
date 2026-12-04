@@ -191,6 +191,8 @@ test('bloqueos: amenaza, protección y volar contra alcance', () => {
   assert.match(blockIssue(st, st.cards[bird], st.cards[b1], getDef), /vuela/);
   assert.equal(blockIssue(st, st.cards[bird], st.cards[sp], getDef), null);
   ok(apply(st, 'b', { type: 'blocks', assign: { [b1]: gob, [b2]: gob, [sp]: bird } }, ctx));
+  // Dos bloqueadores: el atacante reparte su daño (aquí, el automático)
+  ok(apply(st, 'a', { type: 'split', iid: gob, auto: true }, ctx));
   assert.equal(st.cards[gob].z, 'graveyard');
   assert.equal(st.cards[bird].z, 'graveyard');
   assert.equal(P(st, 'b').life, 18); // el caballero no bloqueado
