@@ -7,8 +7,12 @@ import { face, typeOf, nameOf, enName, isCreature, hasKw, creatureNow, typeNow, 
 import { staticAbilities, selfKeywords, castOptions, kwName } from './effects.js';
 import { manaCostOf } from './mana.js';
 
-// «Aplicar las reglas» (al crear la sala): si está desactivado, las jugadas ilegales solo se avisan
-export const rulesOn = (settings) => settings?.rules !== false;
+// «Automatizaciones» (al crear la sala o desde Ajustes, solo el anfitrión): en modo manual la app no lee el texto de
+// las cartas (ni efectos, ni disparos, ni señores o equipos), no paga el maná, no hace el combate ni mata criaturas
+// sola, y las reglas solo se avisan. Se juega como en una mesa de verdad, moviendo las cartas a mano.
+export const autoOn = (settings) => settings?.auto !== false;
+// «Aplicar las reglas» (al crear la sala): si está desactivado (o en modo manual), las jugadas ilegales solo se avisan
+export const rulesOn = (settings) => settings?.rules !== false && autoOn(settings);
 
 const COLOR = { white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' };
 const PLURAL_TYPE = { creatures: 'Creature', artifacts: 'Artifact', enchantments: 'Enchantment', instants: 'Instant', sorceries: 'Sorcery', planeswalkers: 'Planeswalker', lands: 'Land' };
@@ -40,6 +44,7 @@ export function fieldCards(S) {
 // Habilidades estáticas que funcionan ahora: las de permanentes boca arriba de jugadores que siguen jugando
 export function fieldStatics(S, getDef) {
   const out = [];
+  if (!autoOn(S.settings)) return out; // modo manual: los señores y equipos no cambian nada
   const alive = new Set(S.players.filter((p) => !p.out).map((p) => p.id));
   for (const c of fieldCards(S)) {
     if (c.down || !alive.has(c.ctrl)) continue;

@@ -436,7 +436,7 @@ export class HostRoom extends Emitter {
     const bg = pickBackground(store.get('lastBg'));
     store.set('lastBg', bg);
     this.game = createGame({
-      settings: { life: this.lobby.settings.life, format: this.lobby.settings.format, commander: !!f.commander, freeMull: f.freeMull, smooth: this.lobby.settings.smooth !== false, mana: this.lobby.settings.mana !== false, rules: this.lobby.settings.rules !== false, autoDraw: true, bg },
+      settings: { life: this.lobby.settings.life, format: this.lobby.settings.format, commander: !!f.commander, freeMull: f.freeMull, smooth: this.lobby.settings.smooth !== false, mana: this.lobby.settings.mana !== false, rules: this.lobby.settings.rules !== false, auto: this.lobby.settings.auto !== false, autoDraw: true, bg },
       seats: seats.map((s) => ({ id: s.id, name: s.name, deck: s.deck })),
       getDef: (id) => this.defs.get(id),
       rng,
