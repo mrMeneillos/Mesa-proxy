@@ -2435,6 +2435,9 @@ function placePeek(el, iid) {
   const h = Math.max(110, Math.min(box.bottom - box.top, 300));
   const left = Math.max(4, Math.min(vw - w - 4, box.left + (box.right - box.left - w) / 2));
   Object.assign(el.style, { left: `${Math.round(left)}px`, top: `${Math.round(Math.max(top, box.bottom - h))}px`, width: `${Math.round(w)}px`, height: `${Math.round(h)}px` });
+  // La imagen de la carta mide lo que el alto de la ventana (un alto en %, dentro de la rejilla, no siempre lo coge el
+  // navegador: con imágenes grandes, como las de Scryfall en castellano, salía a su tamaño real)
+  el.style.setProperty('--pk-h', `${Math.round(h)}px`);
   // Estrecho (móvil en horizontal): sin la imagen, que ya se ve en grande en la propia carta elevada
   el.classList.toggle('narrow', w < 330);
 }
