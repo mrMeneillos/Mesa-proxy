@@ -607,17 +607,120 @@ def run_hand(ana, luis, marta):
     assert 'np' in hand_loc(ana, 'Serra Angel').get_attribute('class'), 'se ve un poco apagada'
     ana.mouse.move(900, 400)
 
-    step('PC: clic = carta en grande (a la izquierda, sobre la mesa); otro clic la oculta; doble clic la lanza')
+    step('PC: hover = solo la imagen ampliada a la izquierda, sin botones ni texto y sin recibir el ratón')
+    x, y = hand_point(ana, 'Lightning Bolt')
+    ana.mouse.move(x, y)
+    bolt = hand_loc(ana, 'Lightning Bolt').get_attribute('data-i')
+    until(lambda: ana.locator('#handPv.on').count() == 1 and ana.locator('#handPv').get_attribute('data-i') == bolt, 3, 'sale la imagen del Rayo')
+    pv = ana.evaluate("""(() => { const e = document.getElementById('handPv'); const r = e.getBoundingClientRect(); const img = e.querySelector('img');
+      const tops = [...document.querySelectorAll('#app .hud > *')].map((x) => x.getBoundingClientRect()).filter((b) => b.height);
+      return { x: r.left, y: r.top, w: r.width, h: r.height, pe: getComputedStyle(e).pointerEvents, btns: e.querySelectorAll('button, .cinfo, .zv-tr').length,
+        src: img?.getAttribute('src') || '', fit: img ? getComputedStyle(img).objectFit : '', hud: Math.max(...tops.map((b) => b.bottom)),
+        hand: Math.min(...[...document.querySelectorAll('#app .hand .hslot')].map((s) => s.getBoundingClientRect().top)) }; })()""")
+    assert pv['pe'] == 'none' and pv['btns'] == 0, f'solo la imagen y sin recibir el ratón: {pv}'
+    assert 'normal' in pv['src'] and pv['fit'] == 'contain', f'la imagen entera de Scryfall: {pv}'
+    assert pv['x'] < 400 and pv['y'] >= pv['hud'] and pv['y'] + pv['h'] <= pv['hand'], f'a la izquierda, entre la barra de arriba y la mano: {pv}'
+    assert abs(pv['h'] / pv['w'] - 680 / 488) < 0.02 and pv['h'] > 250, f'del tamaño de la carta ampliada: {pv}'
+    # No bloquea el ratón: el punto de la mesa que hay debajo sigue recibiendo los clics
+    hit = ana.evaluate("([x, y]) => !!document.elementFromPoint(x, y)?.closest('#handPv')", [pv['x'] + pv['w'] / 2, pv['y'] + pv['h'] / 2])
+    assert not hit, 'la imagen no recibe el ratón'
+    shot(ana, 'pc-06a-hover-imagen')
+    # Al pasar a otra carta de la mano cambia al instante, sin volver a esperar
+    ana.mouse.move(npt['x'], npt['y'], steps=2)
+    nb = ana.locator('#app .hand .hcard').nth(kn).get_attribute('data-i')
+    until(lambda: ana.locator('#handPv').get_attribute('data-i') == nb, 0.1, 'cambia al instante')
+    # Al sacar el ratón de la mano, desaparece
+    ana.mouse.move(900, 400)
+    until(lambda: ana.locator('#handPv.on').count() == 0, 1, 'desaparece al salir de la mano')
+    # Mientras carga la imagen, un marcador del tamaño de la carta (nunca un hueco)
+    ana.evaluate("""(() => { const e = document.getElementById('handPv'); e.classList.remove('ok'); })()""")
+    ph = ana.evaluate("(() => { const r = document.querySelector('#handPv .hpv-ph').getBoundingClientRect(); const e = document.getElementById('handPv').getBoundingClientRect(); return [r.width, r.height, e.width, e.height]; })()")
+    assert ph[0] == ph[2] and ph[1] == ph[3], f'el marcador ocupa la carta: {ph}'
+
+    step('PC: clic = información a la izquierda y acciones; el hover por otras no la cambia; otro clic la cierra')
     hand_click(ana, 'Lightning Bolt')
-    ana.wait_for_selector('.zoomv.pcv img.zv-card[alt="Lightning Bolt"]', timeout=3000)
+    ana.wait_for_selector('.zoomv.pcv.info img.zv-card[alt="Lightning Bolt"]', timeout=3000)
+    ana.wait_for_selector('#sheet.open.pin [data-a=gCast]', timeout=3000)
+    assert ana.locator('#handPv.on').count() == 0, 'la imagen del hover deja sitio a la información'
+    assert ana.locator('.zoomv.info .cinfo, .zoomv.info .zv-tr').count() >= 1, 'la información lleva el texto'
+    assert ana.locator('.zoomv [data-a=zoomCast]').count() == 0, 'las acciones van en su ventana'
     zb = box(ana, '.zoomv.pcv')
     assert zb['x'] < 400 and zb['y'] < 120, zb
     sh = ana.evaluate("getComputedStyle(document.querySelector('.zoomv .zv-shadow')).boxShadow + getComputedStyle(document.querySelector('.zoomv .zv-shadow')).filter")
     assert sh and sh != 'nonenone', sh
-    assert ana.locator('.zoomv [data-a=zoomCast]').inner_text() == 'Lanzar', 'en tu mano y pagable: «Lanzar»'
-    shot(ana, 'pc-06-carta-ampliada')
+    assert ana.locator('#sheet.pin [data-a=gCast]').inner_text().strip() == 'Lanzar', 'en tu mano: «Lanzar»'
+    assert ana.locator('#sheet.pin .scrim').evaluate('(e) => getComputedStyle(e).display') == 'none', 'sin capa oscura sobre la mesa'
+    until(lambda: ana.locator('#app .hand .hslot.pin img[alt="Lightning Bolt"]').count() == 1, 2, 'la carta elegida queda elevada')
+    assert ana.locator('#app .board .cd.pay-hi img[alt="Mountain"]').count() == 1, 'y su maná iluminado'
+    # Las ventanas no tapan el panel derecho, la barra de arriba ni la mano
+    sb = box(ana, '#sheet.pin .sheet')
+    for sel in ('#app .rp .g-bar', '#app .hud-r'):
+        assert not overlaps(sb, box(ana, sel)) and not overlaps(zb, box(ana, sel)), f'no tapa {sel}'
+    shot(ana, 'pc-06-info-acciones')
+    # Pasar el ratón por otra carta la eleva un poco, pero la información sigue con la elegida
+    ana.mouse.move(npt['x'], npt['y'], steps=3)
+    time.sleep(0.3)
+    assert ana.locator('.zoomv.info').get_attribute('data-i') == bolt and ana.locator('#handPv.on').count() == 0, 'la información no cambia'
+    assert ana.locator('#app .board .cd.pay-hi img[alt="Mountain"]').count() == 1, 'el maná sigue con la elegida'
+    # Clic en otra carta de la mano (una lejos del Rayo, que elevado tapa a sus vecinas): las ventanas pasan a esa
+    names = ana.evaluate("[...document.querySelectorAll('#app .hand .hslot')].map((s) => s.querySelector('img')?.alt)")
+    kb = names.index('Lightning Bolt')
+    other = max((n for n in names if n and n != 'Lightning Bolt' and names.count(n) == 1), key=lambda n: abs(names.index(n) - kb))
+    hand_click(ana, other)
+    until(lambda: ana.locator(f'.zoomv.info img.zv-card[alt="{other}"]').count() == 1 and other in ana.inner_text('#sheet.pin .sheet-h'), 3, f'cambian a {other}')
+    # Otra vez en la misma: se cierran y la carta vuelve a su sitio
+    hand_click(ana, other)
+    until(lambda: ana.locator('.zoomv').count() == 0 and ana.locator('#sheet.open').count() == 0 and ana.locator('#app .hand .hslot.pin').count() == 0, 3, 'se cierran')
+
+    step('PC: un clic fuera solo cierra (no hace lo de debajo); los botones de siempre cierran y actúan; Esc cierra')
     hand_click(ana, 'Lightning Bolt')
-    ana.wait_for_selector('.zoomv', state='detached', timeout=3000)
+    ana.wait_for_selector('#sheet.open.pin', timeout=3000)
+    # Una carta del campo que no tapen las ventanas
+    pt = ana.evaluate("""(() => { for (const el of document.querySelectorAll('#app .board .cd[data-a=cardZoom]')) { const r = el.getBoundingClientRect();
+        const x = r.left + r.width / 2, y = r.top + r.height / 2; if (r.width && document.elementFromPoint(x, y)?.closest('.cd') === el) return { x, y }; } return null; })()""")
+    assert pt, 'una carta del campo a la vista'
+    ana.mouse.click(pt['x'], pt['y'])
+    until(lambda: ana.locator('#sheet.open').count() == 0 and ana.locator('#app .hand .hslot.pin').count() == 0, 2, 'el clic fuera cierra')
+    time.sleep(0.4)
+    assert ana.locator('.zoomv').count() == 0, 'y no selecciona la carta del campo'
+    assert ana.locator('#app .board .cd.pay-hi').count() == 0, 'se apaga el maná'
+    # Clic dentro de la ventana de acciones: no se cierra
+    hand_click(ana, 'Lightning Bolt')
+    ana.wait_for_selector('#sheet.open.pin .amore summary', timeout=3000)
+    ana.locator('#sheet.pin .amore summary').click()
+    time.sleep(0.2)
+    assert ana.locator('#sheet.open.pin').count() == 1 and ana.locator('.zoomv.info').count() == 1, 'un clic dentro no las cierra'
+    # El menú ☰ (siempre visible): cierra las ventanas y abre el menú con un solo clic
+    ana.locator('#app .hud [data-a=gDrawer]').click()
+    until(lambda: ana.locator('#sheet.open').count() == 0 and ana.locator('#app .drawer.on').count() == 1, 2, '☰ cierra y abre el menú')
+    close_drawer(ana)
+    # Esc
+    hand_click(ana, 'Lightning Bolt')
+    ana.wait_for_selector('#sheet.open.pin', timeout=3000)
+    ana.keyboard.press('Escape')
+    until(lambda: ana.locator('#sheet.open').count() == 0 and ana.locator('.zoomv').count() == 0, 2, 'Esc cierra las dos')
+    # En 1280 × 720 tampoco tapan el panel derecho ni los botones de la barra de arriba
+    ana.set_viewport_size({'width': 1280, 'height': 720})
+    time.sleep(0.8)
+    fixed = ['#app .rp .g-bar > *', '#app .hud-r > *', '#app .hud > :not(.music-slot)', '#music']
+    def clear_of(sel_box, tag):
+        for f in fixed:
+            for k in range(ana.locator(f).count()):
+                fb = ana.locator(f).nth(k).bounding_box()
+                if fb and fb['width']:
+                    assert not overlaps(sel_box, fb), f'1280 × 720: {tag} tapa {f}: {sel_box} {fb}'
+    ana.mouse.move(*hand_point(ana, 'Lightning Bolt'))
+    until(lambda: ana.locator('#handPv.on').count() == 1, 3, 'la imagen del hover en 1280 × 720')
+    clear_of(box(ana, '#handPv'), 'la imagen del hover')
+    shot(ana, 'pc-06b-hover-1280')
+    hand_click(ana, 'Lightning Bolt')
+    ana.wait_for_selector('#sheet.open.pin', timeout=3000)
+    clear_of(box(ana, '.zoomv.info'), 'la información')
+    clear_of(box(ana, '#sheet.pin .sheet'), 'las acciones')
+    shot(ana, 'pc-06c-info-1280')
+    ana.keyboard.press('Escape')
+    ana.set_viewport_size({'width': 1920, 'height': 1080})
+    time.sleep(0.8)
     reset_toasts(ana, luis, marta)
     hand_click(ana, 'Lightning Bolt', click_count=2)
     ana.wait_for_selector('#sheet.open', timeout=5000)

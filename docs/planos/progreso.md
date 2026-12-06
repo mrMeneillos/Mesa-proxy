@@ -134,6 +134,15 @@ Al lanzar una criatura 0/0 se pregunta si al resolverse va al campo de batalla o
 - El iframe no se mueve en el DOM (moverlo lo recarga). Hoja `music` con `select[data-ch=musicPick]` y volúmenes `data-in=musicVol` / `sfxVol`.
 - Pruebas: `tests/e2e/mock_youtube.py` simula la API.
 
+### La mano en el PC: hover, clic y cerrar fuera (6 de diciembre de 2026)
+
+- **Hover**: además de elevarse, la imagen de la carta en grande a la izquierda (`#handPv`, `pvWant`/`pvShow` en `js/ui/game.js`). Solo la imagen de Scryfall (sin recortar), `pointer-events: none`, 120 ms para aparecer, cambio instantáneo entre cartas y 100 ms para irse. Centrada en vertical entre la barra de arriba y la mano elevada; mientras carga, un marcador del tamaño de la carta. Sin animación con «reducir movimiento» o «Animaciones» apagado.
+- **Clic**: `pinOpen` abre la información (`showZoom` con `info`: imagen y texto, sin botones) y la ventana de acciones (hoja `gcard` con `pin`: solo los iconos, flotante y sin capa oscura; `#sheet.pin` en `core.js`). La carta elegida (`S.handPin`) lleva `.pin` (elevada y con borde azul) y su maná iluminado; el hover por las demás solo las eleva.
+- **Cerrar**: un único `pointerdown` en la ventana, en captura. Dentro de las ventanas, de `#dialog` o de la mano no cierra; fuera cierra y se come el resto del gesto (clic, clic derecho, doble clic), salvo los botones de `.hud`, `.hud-r`, `.rp` y `#music`, que cierran y actúan. Esc también (`escClosers` con prioridad 0). Se cierran solas si la carta deja la mano o una acción abre otra hoja (`pinCheck`).
+- Pruebas: `interfaz.py` (1920 × 1080 y 1280 × 720) y `sim.py`.
+- **Falta probar en un PC real**: con ratón y con panel táctil (el clic con toque del panel, el doble toque para lanzar y que el hover no parpadee al cruzar la mano); con varias cartas en la mano a 1280 × 720; con imágenes que tardan en cargar.
+
+
 ### Disposición «Arena» (6 de diciembre de 2026): PC, móvil girado y un solo rival enfrente con pestañas
 
 | Orden | Bloque | Estado | Notas |

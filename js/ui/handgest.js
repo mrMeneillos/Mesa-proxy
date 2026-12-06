@@ -3,7 +3,7 @@
 //    («Toca otra vez o arrastra para lanzar»); el segundo toque la lanza. Si no la puedes pagar, no se eleva y sale
 //    «Puede que no tengas maná suficiente» (arrastrándola se puede lanzar igualmente: las reglas se avisan). Con
 //    «Lanzar con: un toque» (Ajustes > Juego), el primer toque ya la lanza. Mantenerla pulsada la enseña en grande;
-//  · con ratón: un clic la enseña en grande (otro clic en la misma, la oculta); doble clic, «Lanzar»; clic derecho,
+//  · con ratón: un clic abre su información y sus acciones (game.js: otro clic en la misma o fuera, las cierra); doble clic, «Lanzar»; clic derecho,
 //    sus acciones (core.js, data-lp);
 //  · arrastrarla hacia el campo de batalla (hacia arriba, o mantenerla pulsada y moverla): al soltarla en el campo,
 //    «Lanzar» igual que con el doble toque.

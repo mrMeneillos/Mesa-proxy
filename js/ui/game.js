@@ -1604,6 +1604,8 @@ A.cardZoom = (ds) => {
   const c = v?.cards[ds.i];
   if (!c) return;
   if (c.z === 'battlefield' && c.ctrl === v.me && c.tapped && isLand(def(c.def), c.face)) return landBack(ds);
+  // PC, carta de tu mano: su información a la izquierda y su ventana de acciones (otro clic en la misma, se cierran)
+  if (c.z === 'hand' && c.owner === v.me && pcView()) return S.handPin === ds.i ? pinClose() : pinOpen(ds.i);
   // Con ratón: la carta en grande; otro clic en la misma la oculta
   if (zoomEl?.dataset.i === ds.i) return closeZoom();
   showZoom(ds.i);
@@ -1661,6 +1663,9 @@ function paintPayHi() {
   document.querySelectorAll('#app .hcard.lift').forEach((el) => el.classList.remove('lift'));
   document.querySelectorAll('#app .hslot.sel').forEach((el) => el.classList.remove('sel'));
   if (S.handSel) document.querySelector(`#app .hand .hcard[data-i="${CSS.escape(S.handSel)}"]`)?.parentElement?.classList.add('sel');
+  // PC: la carta elegida con un clic queda elevada y resaltada mientras su información y sus acciones estén abiertas
+  document.querySelectorAll('#app .hand').forEach((h) => h.classList.toggle('has-pin', !!S.handPin));
+  document.querySelectorAll('#app .hand .hslot').forEach((el) => el.classList.toggle('pin', !!S.handPin && el.dataset.hs === S.handPin));
   if (!payHi?.ok) return;
   document.querySelector(`#app .hand .hcard[data-i="${CSS.escape(payHi.iid)}"]`)?.classList.add('lift');
   document.querySelectorAll('#app .board.me .cd[data-i], #app .half.mine .cd[data-i]').forEach((el) => {
@@ -1673,7 +1678,8 @@ function paintPayHi() {
   if (payHi.pool) document.querySelectorAll('#app .manabar').forEach((el) => el.classList.add('pay-hi'));
 }
 A.payHint = (iid, { drag = false } = {}) => {
-  payHi = iid ? payGlow(iid) : null;
+  // Sin carta (se suelta un arrastre, el ratón sale de la mano...), vuelve la elegida con un clic, si la hay
+  payHi = iid ? payGlow(iid) : S.handPin ? payGlow(S.handPin) : null;
   paintPayHi();
   dragShort(drag && !payHi?.ok ? iid : null);
   return payHi;
@@ -1731,6 +1737,9 @@ function handCardAt(x, y) {
   const hand = document.querySelector('#app .hand');
   if (!hand) return null;
   const hr = hand.getBoundingClientRect();
+  // La carta elegida con un clic está elevada (y derecha) por encima de sus vecinas: donde se ve, es ella
+  const pr = S.handPin && hand.querySelector('.hslot.pin .hcard > :is(img, .txtcard)')?.getBoundingClientRect();
+  if (pr && x >= pr.left && x <= pr.right && y >= pr.top && y <= pr.bottom) return S.handPin;
   let best = null;
   [...hand.querySelectorAll(':scope > .hslot')].forEach((slot, k) => {
     // El punto, pasado a las coordenadas de la carta sin girar (deshaciendo el giro del abanico)
@@ -1754,9 +1763,11 @@ function setHover(iid) {
   const was = hoverIid;
   hoverIid = iid;
   document.querySelectorAll('#app .hand .hslot').forEach((x) => x.classList.toggle('hov', !!iid && x.dataset.hs === iid));
+  // Con una carta elegida con un clic, las demás solo se elevan: su maná y la ventana de información siguen con la elegida
   if (iid) {
-    if (!payHi || payHi.iid !== iid) A.payHint(iid);
+    if (!S.handPin && (!payHi || payHi.iid !== iid)) A.payHint(iid);
   } else if (payHi?.iid === was && !lookingAt(was)) A.payHint(null);
+  pvWant(iid);
 }
 document.addEventListener('pointermove', (e) => {
   if (e.pointerType !== 'mouse' || S.screen !== 'game' || document.body.classList.contains('hand-drag')) return;
@@ -1776,12 +1787,188 @@ afterRender.push(() => {
 const lookingAt = (iid) => zoomEl?.dataset.i === iid || topSheet()?.iid === iid || document.body.classList.contains('hand-drag');
 afterRender.push(() => {
   if (S.handSel && V()?.cards[S.handSel]?.z !== 'hand') S.handSel = null;
-  if (payHi) payHi = lookingAt(payHi.iid) || payHi.iid === hoverIid || payHi.iid === S.handSel ? payGlow(payHi.iid) : null;
+  pinCheck();
+  pvCheck();
+  if (S.handPin) payHi = payGlow(S.handPin);
+  else if (payHi) payHi =lookingAt(payHi.iid) || payHi.iid === hoverIid || payHi.iid === S.handSel ? payGlow(payHi.iid) : null;
   else if (hoverIid && V()?.cards[hoverIid]?.z === 'hand') payHi = payGlow(hoverIid);
   else if (S.handSel) payHi = payGlow(S.handSel);
   paintPayHi();
   paintTargets();
+  placePin();
 });
+
+// ---------- PC: la mano con ratón (hover = imagen; clic = información y acciones) ----------
+// Lo más alto que llega la mano con una carta elevada (las ventanas de la izquierda acaban encima, sin taparla)
+function handLiftTop() {
+  const rs = [...document.querySelectorAll('#app .hand .hslot')].map((s) => s.getBoundingClientRect()).filter((r) => r.height);
+  if (!rs.length) return innerHeight - 12;
+  const h = Math.max(...rs.map((r) => r.height));
+  return Math.min(...rs.map((r) => r.top)) - 30 - 0.15 * h - 8;
+}
+const hudBottom = () => Math.max(52, ...[...document.querySelectorAll('#app .hud > *')].map((e) => e.getBoundingClientRect()).filter((r) => r.height).map((r) => r.bottom + 8));
+
+// 1. Hover: solo la IMAGEN de la carta, a la izquierda (donde sale la carta ampliada) y centrada en vertical. No
+// recibe el ratón (pointer-events: none). Sale tras 120 ms encima de la mano; al pasar a otra carta cambia al momento;
+// se va 100 ms después de salir de la mano. Mientras carga la imagen se ve un marcador del tamaño de la carta.
+const PV_IN = 120;
+const PV_OUT = 100;
+let pvEl = null;
+let pvIid = null; // la carta que enseña (null: oculta)
+let pvT = 0;
+function pvAllowed(iid) {
+  const v = V();
+  const c = iid && v?.cards[iid];
+  return !!c && c.z === 'hand' && c.owner === v.me && S.screen === 'game' && pcView() && !S.handPin && !zoomEl && !topSheet() && !document.querySelector('#dialog.open') && !document.body.classList.contains('hand-drag');
+}
+function pvWant(iid) {
+  clearTimeout(pvT);
+  if (!pvAllowed(iid)) {
+    if (!pvIid) return;
+    // Al salir de la mano espera un poco (por si vuelve); si no se puede enseñar (p. ej. se ha hecho clic), al momento
+    if (iid || S.handPin || zoomEl || topSheet()) pvHide();
+    else pvT = setTimeout(pvHide, PV_OUT);
+    return;
+  }
+  if (pvIid) return pvShow(iid); // ya se ve: cambia al instante
+  pvT = setTimeout(() => hoverIid === iid && pvAllowed(iid) && pvShow(iid), PV_IN);
+}
+function pvShow(iid) {
+  const v = V();
+  const c = v.cards[iid];
+  const d = c && def(c.def);
+  if (!d) return pvHide();
+  if (!pvEl) {
+    pvEl = document.createElement('div');
+    pvEl.id = 'handPv';
+    pvEl.className = 'hpv';
+    pvEl.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(pvEl);
+  }
+  // Tamaño: el de la carta ampliada (56 % del alto como mucho), sin tapar la barra de arriba ni la mano elevada
+  const top = hudBottom();
+  const bottom = handLiftTop();
+  const maxW = Math.min(300, Math.max(210, innerWidth * 0.19)) - 8;
+  let h = Math.max(140, Math.min(innerHeight * 0.56, bottom - top));
+  const w = Math.min(maxW, (h * 488) / 680);
+  h = (w * 680) / 488;
+  const main = document.querySelector('#app .game > .g-main')?.getBoundingClientRect();
+  const lefty = !!document.querySelector('#app .game.lefty');
+  const x = lefty && main ? main.right - w - 16 : (main?.left || 0) + 16;
+  Object.assign(pvEl.style, { left: `${Math.round(x)}px`, top: `${Math.round(top + Math.max(0, (bottom - top - h) / 2))}px`, width: `${Math.round(w)}px`, height: `${Math.round(h)}px` });
+  if (pvIid !== iid || pvEl.dataset.i !== iid) {
+    const src = imgOf(d, c.face || 0, 'normal');
+    pvEl.dataset.i = iid;
+    pvEl.classList.remove('ok');
+    // La imagen de Scryfall entera (sin recortar copyright ni artista); sin imagen, la carta de texto
+    pvEl.innerHTML = `<div class="zv-shadow"></div><div class="hpv-ph"></div>${src ? `<img src="${esc(src)}" alt="">` : `<div class="hpv-txt">${cardFace({ ...c, face: c.face || 0 }, 'normal')}</div>`}`;
+    const img = pvEl.querySelector('img');
+    if (!img || img.complete) pvEl.classList.add('ok');
+    else img.onload = () => pvEl?.dataset.i === iid && pvEl.classList.add('ok');
+  }
+  pvIid = iid;
+  pvEl.classList.add('on');
+}
+function pvHide() {
+  clearTimeout(pvT);
+  pvIid = null;
+  pvEl?.classList.remove('on');
+}
+function pvCheck() {
+  if (pvIid && (!pvAllowed(pvIid) || hoverIid !== pvIid)) pvWant(hoverIid);
+}
+
+// 2. Clic en una carta de tu mano: su información (imagen y texto en castellano) a la izquierda y su ventana de
+// acciones al lado. Mientras están abiertas, la carta queda elevada y resaltada (con su maná iluminado) y pasar el
+// ratón por las demás solo las eleva. Clic en otra carta de la mano: cambian a esa; en la misma: se cierran.
+function pinOpen(iid) {
+  pvHide();
+  closeZoom();
+  S.handPin = iid;
+  S.sheets = [{ type: 'gcard', iid, pin: true }];
+  showZoom(iid, { pc: true, info: true });
+  renderSheet();
+}
+function pinClose() {
+  if (!S.handPin) return;
+  S.handPin = null;
+  closeZoom();
+  S.sheets = S.sheets.filter((s) => !s.pin);
+  renderSheet();
+  pvWant(hoverIid);
+}
+// Se acaban solas si la carta deja la mano (se ha lanzado...), si una acción abre otra hoja o si cambia la pantalla
+function pinCheck() {
+  if (!S.handPin) return;
+  const sh = topSheet();
+  const c = V()?.cards[S.handPin];
+  if (S.screen === 'game' && c?.z === 'hand' && sh?.pin && sh.iid === S.handPin && pcView()) return;
+  const iid = S.handPin;
+  S.handPin = null;
+  if (zoomEl?.dataset.i === iid && zoomEl.classList.contains('info')) closeZoom();
+  const topPin = !!sh?.pin;
+  S.sheets = S.sheets.filter((s) => !s.pin);
+  if (topPin) queueMicrotask(() => renderSheet());
+}
+// La ventana de acciones, junto a la de información (al otro lado del panel derecho) y por encima de la mano
+function placePin() {
+  const box = document.querySelector('#sheet.pin .sheet');
+  if (!box) return;
+  const z = zoomEl?.classList.contains('info') ? zoomEl.getBoundingClientRect() : null;
+  const top = z ? z.top : hudBottom();
+  const rp = document.querySelector('#app .game > .rp')?.getBoundingClientRect();
+  const rightLim = rp?.width && rp.left > innerWidth / 2 ? rp.left - 10 : innerWidth - 10;
+  const lefty = !!z && z.left > innerWidth / 2;
+  const room = lefty ? z.left - 20 : rightLim - (z ? z.right + 10 : 16);
+  const w = Math.round(Math.max(240, Math.min(360, room)));
+  const left = lefty ? z.left - 10 - w : z ? z.right + 10 : 16;
+  Object.assign(box.style, { left: `${Math.round(left)}px`, top: `${Math.round(top)}px`, width: `${w}px`, maxHeight: `${Math.round(Math.max(200, handLiftTop() - top))}px` });
+}
+addEventListener('resize', () => {
+  placePin();
+  if (pvIid) pvShow(pvIid);
+});
+
+// 3. Con las dos ventanas abiertas, un clic en cualquier otro sitio las cierra, y SOLO las cierra: no hace además lo
+// que había debajo (seleccionar una carta del campo, pulsar un botón de la mesa), para no jugar nada sin querer.
+// Los botones de siempre (barra de arriba y panel derecho) cierran las ventanas y hacen lo suyo con un solo clic.
+// Un único escuchador de pointerdown, en la ventana y en captura (antes que los de la página), sin capas por encima
+// de la mesa (punto 17: sin barreras invisibles).
+const PIN_KEEP = '.zoomv.info, #sheet.pin .sheet, #dialog.open, #app .hand .hslot';
+const PIN_PASS = '#app .hud button, #app .hud-r button, #app .rp button, #music';
+let eatClick = false;
+let eatT = 0;
+addEventListener(
+  'pointerdown',
+  (e) => {
+    eatClick = false;
+    if (!S.handPin) return;
+    const t = e.target;
+    if (t?.closest?.(PIN_KEEP)) return;
+    pinClose();
+    if (t?.closest?.(PIN_PASS)) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    eatClick = true;
+    clearTimeout(eatT);
+  },
+  true
+);
+addEventListener('pointerup', () => eatClick && (clearTimeout(eatT), (eatT = setTimeout(() => (eatClick = false), 400))), true);
+// El clic (o el menú del clic derecho) de ese mismo gesto tampoco llega a nada
+for (const type of ['click', 'auxclick', 'contextmenu', 'dblclick'])
+  addEventListener(
+    type,
+    (e) => {
+      if (!eatClick) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    },
+    true
+  );
+// Esc las cierra a la vez (antes que la carta ampliada y las hojas)
+escClosers.push({ p: 0, fn: () => (S.handPin ? (pinClose(), true) : false) });
+afterRender.push(() => S.screen !== 'game' && pvHide());
 
 // ---------- Punto 17b: el tapete entero en la pantalla, sin desplazarse ----------
 // El tapete (el plano inclinado en 3D) se dibuja en toda la pantalla, por detrás de la barra de arriba, del panel
@@ -2147,23 +2334,26 @@ export function closeZoom() {
 // Lleva debajo una sombra suave, la imagen completa de Scryfall (sin recortar copyright ni artista), el texto en
 // castellano (cardview.js) y, si está en tu mano y la puedes pagar, «Lanzar». Nunca enseña una carta oculta de otro.
 const pcView = () => lastPointer() === 'mouse' && S.layout !== 'tall';
-function showZoom(iid, { pc = pcView(), peek = false } = {}) {
+function showZoom(iid, { pc = pcView(), peek = false, info = false } = {}) {
   closeZoom();
+  pvHide();
   if (peek) pc = false;
+  // info: la ventana de información de una carta de tu mano en el PC (solo imagen y texto; las acciones van aparte)
+  if (info) pc = true;
   const v = V();
   const c = v.cards[iid];
   const d = c && def(c.def);
   if (!c || !d || (c.down && c.ctrl !== v.me && c.owner !== v.me)) return;
   const z = { face: c.face || 0 };
   const el = document.createElement('div');
-  el.className = `zoomv ${pc ? 'pcv' : ''} ${peek ? 'peek' : ''}`;
+  el.className = `zoomv ${pc ? 'pcv' : ''} ${peek ? 'peek' : ''} ${info ? 'info' : ''}`;
   el.dataset.i = iid;
   el.dataset.z = c.z;
   payHi = payGlow(iid);
   const mineHand = c.z === 'hand' && c.owner === v.me;
   const land = isLand(d, c.face);
   // En el móvil la mesa queda detrás: lo que se giraría se enseña aquí también, iluminado
-  const pay = !pc && payHi?.ok && (payHi.taps.size || payHi.pool)
+  const pay = !pc && !info && payHi?.ok && (payHi.taps.size || payHi.pool)
     ? `<div class="zv-pay"><p>Se pagaría con ${[...Object.entries(payHi.names).map(([n, g]) => `<b>${esc(n)}${g.n > 1 ? ` ×${g.n}` : ''}</b>`), ...(payHi.pool ? ['tu reserva'] : [])].join(', ').replace(/, ([^,]*)$/, ' y $1')}</p><div class="zv-src">${Object.entries(payHi.names)
         .map(([n, g]) => {
           const src = imgOf(def(g.c?.def), g.c?.face || 0, 'small');
@@ -2189,7 +2379,7 @@ function showZoom(iid, { pc = pcView(), peek = false } = {}) {
       el.innerHTML = `<div class="pk"><div class="zv-box">${big}</div><div class="pk-t">${hint}${tr}</div>${pacts}</div>`;
       return;
     }
-    el.innerHTML = `<div class="zv-box"><div class="zv-shadow" aria-hidden="true"></div>${big}</div>${flip}${pay}${acts}${tr}`;
+    el.innerHTML = `<div class="zv-box"><div class="zv-shadow" aria-hidden="true"></div>${big}</div>${flip}${pay}${info ? '' : acts}${tr}`;
   };
   el.addEventListener('click', (e) => {
     if (e.target === el && !pc) return closeZoom();
@@ -2203,7 +2393,11 @@ function showZoom(iid, { pc = pcView(), peek = false } = {}) {
   draw();
   document.body.appendChild(el);
   zoomEl = el;
-  if (pc) placePcZoom(el, iid);
+  if (info) {
+    // A la izquierda (a la derecha con el modo zurdo), sin bajar hasta la mano: así nunca tapa la carta elegida
+    if (document.querySelector('#app .game.lefty')) placePcZoom(el, iid);
+    el.style.maxHeight = `${Math.round(Math.max(220, handLiftTop() - el.getBoundingClientRect().top))}px`;
+  } else if (pc) placePcZoom(el, iid);
   if (peek) placePeek(el, iid);
   paintPayHi();
 }
@@ -2307,6 +2501,8 @@ const B = (label, a, data = {}, cls = '') =>
 
 SHEETS.gcard = {
   wide: true,
+  // pin: la ventana de acciones de una carta de tu mano en el PC (al lado de su información, sin capa oscura)
+  cls: (sh) => (sh.pin ? 'pin-acts' : ''),
   title(sh) {
     const c = V()?.cards[sh.iid];
     const d = c && def(c.def);
@@ -2409,6 +2605,8 @@ SHEETS.gcard = {
     const gained = ch ? [...ch.kw].filter((k) => !selfKeywords(d, c.face).kw.includes(k)) : [];
     const host = c.attach && v.cards[c.attach];
     const onIt = z === 'battlefield' ? Object.values(v.cards).filter((x) => x.attach === c.iid && x.z === 'battlefield') : [];
+    // PC, carta de tu mano elegida con un clic: solo sus acciones (la imagen y el texto están en la ventana de información)
+    if (sh.pin) return `<div class="card-detail ingame pin-acts">${actTiles(c, acts, moves, sh)}${learnOn() && !hidden && d ? learnCardHtml(c, d, mine) : ''}</div>`;
     const where = `${ZONE_NAMES[z] || z}${owner && owner.id !== v.me ? ` de ${owner.name}` : ''}${c.ctrl !== c.owner && z === 'battlefield' ? ` · controlada por ${pl(c.ctrl)?.name}` : ''}`;
     return `<div class="card-detail ingame">
       <div class="imgs">${hidden ? backHtml(c.owner, 'big') : imgOf(d, c.face, 'normal') ? `<img class="card-img" src="${esc(imgOf(d, c.face, 'normal'))}" alt="${esc(nameOf(d, c.face))}">` : `<span class="txtcard big"><b>${esc(nameOf(d, c.face))}</b><i>${esc(f.ptype || f.type_line)}</i></span>`}</div>
