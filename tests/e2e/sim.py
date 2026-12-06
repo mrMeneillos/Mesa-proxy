@@ -490,8 +490,12 @@ with sync_playwright() as pw:
     step('Vehículos: Luis tripula Smuggler\'s Copter con un oso y el vehículo se coloca junto a él')
     fetch(b, [("Smuggler's Copter", 'Al campo'), ('Grizzly Bears', 'Al campo')])
     cop = '.board.me .cd:has(img[alt="Smuggler\'s Copter"])'
-    # Antes de tripularlo es un artefacto: va en la fila de abajo, no con las criaturas
-    assert b.locator('.board.me .brow').first.locator('img[alt="Smuggler\'s Copter"]').count() == 0
+    # Antes de tripularlo es un artefacto: va con los demás permanentes, después de las criaturas (en vertical, con
+    # los dos lados, delante y tras el hueco que separa las criaturas del resto)
+    pos = b.evaluate("""() => { const row = document.querySelector('.board.me .brow.front') || document.querySelector('.board.me .brow.oth');
+      const kids = [...row.children]; const cop = kids.findIndex((k) => [...k.querySelectorAll('img')].some((x) => x.alt.startsWith('Smuggler')));
+      const gap = kids.findIndex((k) => k.classList.contains('rgap')); return { cop, gap, oth: row.classList.contains('oth') }; }""")
+    assert pos['cop'] >= 0 and (pos['oth'] or pos['gap'] < pos['cop']), pos
     close_sheets(b)
     b.locator(cop).first.click(button='right')
     sheet_btn(b, 'Tripular (fuerza 1)')
@@ -713,7 +717,7 @@ with sync_playwright() as pw:
     close_sheets(b)
     b.locator('.hand .hcard:has(img[alt="Grizzly Bears"])').first.scroll_into_view_if_needed()
     x0, y0 = hand_point(b, 'Grizzly Bears')
-    bb = b.locator('#app .board').first.bounding_box()
+    bb = b.locator('#app .board.me').first.bounding_box()
     b.mouse.move(x0, y0)
     b.mouse.down()
     b.mouse.move(x0, y0 - 30, steps=4)

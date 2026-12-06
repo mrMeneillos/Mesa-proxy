@@ -469,7 +469,7 @@ function rivalTabs(viewed) {
       const label = `${p.name}: ${p.life} vida${p.life === 1 ? '' : 's'}${turn ? ', juega su turno' : ''}${atk ? ', el último que te atacó' : ''}${chipState(p)}`;
       const mt = matFor(p.id, v);
       return `<button class="pchip otok tab ${chipCls(p, viewed)} ${atk ? 'atk' : ''}" role="tab" aria-selected="${p.id === viewed}" data-a="viewP" data-lp="tabName" data-id="${esc(p.id)}" aria-label="${esc(label)}" style="--pcol:${PALETTE[colorOf(p.id)].c}${mt ? `;--omat:url('${esc(mt.url)}')` : ''}">
-        ${turn ? '<i class="tdot" aria-hidden="true"></i>' : ''}<span class="nm" aria-hidden="true">${esc(full ? p.name : initialOf(p))}</span>${atk ? `<i class="tatk" aria-hidden="true">${ico('swords')}</i>` : ''}<b class="tlife" aria-hidden="true">${p.life}</b>
+        ${turn ? '<i class="tdot" aria-hidden="true"></i>' : ''}<span class="nm" aria-hidden="true">${esc(full ? p.name : initialOf(p))}</span>${vozMarca(p.id)}${atk ? `<i class="tatk" aria-hidden="true">${ico('swords')}</i>` : ''}<b class="tlife" aria-hidden="true">${p.life}</b>
       </button>`;
     })
     .join('')}</div>`;
@@ -524,7 +524,7 @@ function applyPendingView() {
 const PICK_SHEETS = new Set(['fx', 'attackTo', 'attach', 'blockOf', 'blocks', 'crew']);
 setInterval(() => {
   if (S.screen !== 'game') return;
-  document.body.classList.toggle('pick-tabs', PICK_SHEETS.has(topSheet()?.type));
+  document.body.classList.toggle('pick-tabs', !!S.pick || PICK_SHEETS.has(topSheet()?.type));
   if (S.pendView && applyPendingView()) render();
 }, 250);
 

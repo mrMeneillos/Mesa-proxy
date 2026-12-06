@@ -33,7 +33,16 @@ def hand_point(p, name, nth=0):
     """Coordenadas en la pantalla de un punto visible de una carta de la mano."""
     loc = hand_loc(p, name, nth)
     loc.wait_for(state='visible', timeout=5000)
-    loc.scroll_into_view_if_needed(timeout=3000)
+    try:
+        loc.scroll_into_view_if_needed(timeout=3000)
+    except Exception:
+        # No se queda quieta: se apunta qué se mueve (la carta, la mano o la mesa) para poder arreglarlo
+        snap = """(e) => { const r = e.getBoundingClientRect(); const h = e.closest('.hand').getBoundingClientRect(); const g = document.querySelector('#app .game');
+          return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(h.left), Math.round(h.right), e.className, e.closest('.hslot').className, g.className, g.style.cssText.slice(0, 200), getComputedStyle(e).animationName, getComputedStyle(e.closest('.hslot')).transform]; }"""
+        for k in range(4):
+            print('    [mano inquieta]', loc.evaluate(snap), flush=True)
+            time.sleep(0.3)
+        raise
     pt = loc.evaluate(VISIBLE_JS)
     return pt['x'], pt['y']
 

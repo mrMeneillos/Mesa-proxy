@@ -228,6 +228,16 @@ def player(host, name):
     return next(p for p in G(host)['players'] if p['name'] == name)
 
 
+def life_btn(p, host, name):
+    """Las vidas de un rival: su lado enfrente (con su pestaña, si hay varios) y el botón de su vida."""
+    pid = player(host, name)['id']
+    tab = p.locator(f'#app .otabs .tab[data-id="{pid}"]')
+    if tab.count() and not p.locator(f'#app :is(.rival, .ophud)[data-id="{pid}"]').count():
+        tab.click()
+    p.wait_for_selector(f'#app :is(.rival, .ophud)[data-id="{pid}"]', timeout=4000)
+    return p.locator(f'#app button.life[data-id="{pid}"]').first
+
+
 def cards(host, name=None, z=None, owner=None):
     return [c for c in G(host)['cards'] if (not name or c['name'] == name) and (not z or c['z'] == z) and (not owner or c['owner'] == owner)]
 
@@ -513,6 +523,10 @@ def discard(p):
 
 def end_turn(host, p):
     close_sheets(p)
+    # Con algo en la pila (p. ej. el disparo de una tierra que entra) no se puede pasar el turno: antes se resuelve
+    if G(host)['stack']:
+        settle(host, list(pages.values()))
+        close_sheets(p)
     before = G(host)['turn']['n']
     try:
         p.get_by_role('button', name='Pasar turno', exact=True).first.click(timeout=10000)
@@ -1223,7 +1237,8 @@ with sync_playwright() as pw:
         assert player(a, 'Luis')['life'] == 40
         fetch(a, [('Mountain', 'Al campo')] * 4)
         close_sheets(a)
-        btn(a, 'Mando', exact=False)
+        # Tu zona de mando (en vertical se ven las dos: la del rival va antes)
+        a.locator(f'[data-z=command][data-id="{a.evaluate("window.__mesa.S.room.view.me")}"]').first.click()
         a.locator('#sheet .gcard').first.click()
         sheet_btn(a, 'Lanzar')
         settle(a, [a, b])
@@ -1235,7 +1250,7 @@ with sync_playwright() as pw:
         until(lambda: player(a, 'Luis')['life'] == 37, 8, 'Krenko hace 3 de comandante')
         assert '3 de comandante' in logs(a)
         close_sheets(a)
-        a.locator('.pchip:has-text("Luis") .life').click()
+        life_btn(a, a, 'Luis').click()
         for _ in range(18):
             tap_until_changes(a, a, 'Luis', '#sheet [data-a=cmdAdj][data-d="1"]', 'life')
         until(lambda: player(a, 'Luis')['out'], 6, 'Luis pierde por daño de comandante')
@@ -1275,7 +1290,7 @@ with sync_playwright() as pw:
         assert not b.locator('#dialog.open').count()
         until(lambda: 'que no puede: vuela' in logs(a), 6, 'aviso del bloqueo')
         close_sheets(a)
-        a.locator('.pchip:has-text("Luis") .life').click()
+        life_btn(a, a, 'Luis').click()
         for _ in range(4):
             tap_until_changes(a, a, 'Luis', '#sheet [data-a=pAdj][data-k=life][data-d="-5"]', 'life')
         until(lambda: player(a, 'Luis')['life'] <= 0, 6, 'Luis a 0')
@@ -1433,7 +1448,7 @@ with sync_playwright() as pw:
             if rnd == 1:
                 # Pablo pierde: la partida sigue con cinco y su turno se salta
                 close_sheets(a)
-                a.locator('.pchip:has-text("Pablo") .life').click()
+                life_btn(a, a, 'Pablo').click()
                 for _ in range(10):
                     pb = player(a, 'Pablo')
                     if pb['out']:

@@ -1745,6 +1745,9 @@ body:is([data-layout='wide'], [data-layout='tall']) .cd .st-tapped .ic { width: 
 #pickBar > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #pickBar .rbtn { width: 40px; height: 40px; flex: none; }
 body[data-layout='tall'] #pickBar { top: auto; bottom: calc(var(--safe-b, 0px) + 12px); max-width: calc(100vw - 24px); }
+/* En horizontal y en el PC, abajo, encima de la mano (mientras se elige no hace falta: solo se eligen cartas del campo
+   y jugadores). Arriba quedan libres las pestañas de los rivales, para cambiar de rival mientras se elige */
+body:is([data-layout='wide'], [data-layout='split']) #pickBar { top: auto; bottom: calc(var(--safe-b, 0px) + 12px); }
 @keyframes pickPulse { 50% { box-shadow: 0 0 0 3px rgba(255, 213, 74, 0.95), 0 0 14px rgba(255, 213, 74, 0.6); } }
 body.picking #app .board .cd > :is(img, .txtcard, .back) { box-shadow: 0 0 0 2px rgba(255, 213, 74, 0.7); animation: pickPulse 1.4s ease-in-out infinite; }
 body.pick-ctr #app :is(.pchip, button.life) { box-shadow: 0 0 0 3px rgba(255, 213, 74, 0.8); }
@@ -2128,7 +2131,9 @@ html:has(body[data-screen='game']), body[data-screen='game'] { height: 100dvh; o
 .game.ar2.wide .hud { gap: 6px; }
 /* Rival: retrato y vida arriba en el centro (sin indicador de fases), los dorsos de su mano asomando */
 .game.ar2.wide > .ophud { top: 0; left: max(50%, calc(var(--hud-x, 0px) + 54px)); }
-.game.ar2.wide.multi > .ophud { top: 40px; left: 50%; }
+.game.ar2.wide.multi > .ophud { top: 50px; left: 50%; }
+/* (la fila de pestañas hereda el relleno de .players: solo lo justo para que se vea el brillo de la pestaña vista) */
+#app .game.ar2 > .otabs { padding: 2px 4px; margin: 0; }
 .game.ar2.wide > .ophud > .por { margin-top: -15px; --pf: 34px; --pl: 44px; gap: 4px; }
 .game.ar2.wide .ohand-peek { min-height: 20px; }
 .game.ar2.wide .ohand-peek .ohand .back, .game.ar2.wide .ohand-peek .rvc { width: 18px; height: 25px; margin-left: -11px; border-radius: 3px; }
@@ -2171,6 +2176,9 @@ html:has(body[data-screen='game']), body[data-screen='game'] { height: 100dvh; o
 .game.ar2.wide > .rp .ask > :is(.mull, .over, .bar-pill) { font-size: 13px; }
 .game.ar2.wide > .rp .ask .bar-pill span { display: block; max-width: 40vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .game.ar2.wide > .rp .rp-ex .ib { width: 48px; height: 46px; }
+/* Panel ampliado en el móvil: los botones extra en fila a la izquierda de los de siempre (la columna de la derecha no
+   crece y tu retrato no sube hasta las pilas del rival) */
+.game.ar2.wide > .rp .rp-ex { position: absolute; right: calc(100% + 6px); bottom: 0; flex-direction: row; flex-wrap: nowrap; gap: 6px; }
 /* Pila de hechizos y guía: en el móvil, más estrechas */
 .game.ar2.wide > .g-main > .stackp { top: 50px; right: calc(var(--side) + 4px); width: min(320px, 46%); max-height: 56dvh; }
 .game.ar2.wide > .g-main > .guide { top: 50px; width: min(300px, 40%); max-height: 56dvh; }
@@ -2217,3 +2225,7 @@ body.no-anim .game.ar2.swap :is(.side.opp > .board, .ophud, .opiles), body.no-an
 /* Vertical: las pestañas arriba, en una fila que se desliza de lado */
 .game.tall > .otabs { display: flex; gap: 6px; padding: 4px 8px; overflow-x: auto; scrollbar-width: none; pointer-events: auto; justify-content: center; }
 .game.tall > .otabs::-webkit-scrollbar { display: none; }
+/* Voz en las pestañas: el micrófono de cada rival (hablando, silenciado…) se ve aunque no se esté viendo su tapete */
+.otabs .tab .vz { display: inline-flex; align-items: center; }
+.otabs .tab .vz:empty { display: none; }
+.otabs .tab .vz .ic { width: 14px; height: 14px; }
