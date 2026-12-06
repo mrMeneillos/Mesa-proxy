@@ -13,7 +13,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 exec(open(os.path.join(HERE, 'interfaz.py'), encoding='utf-8').read().split("\nif __name__ == '__main__':")[0])
-from ui import VISIBLE_JS  # noqa: E402
+from ui import VISIBLE_JS, mouse_off  # noqa: E402
 
 SHOTS = '/tmp/shots-cero'
 os.makedirs(SHOTS, exist_ok=True)
@@ -27,9 +27,17 @@ def cast_x(p, x):
     """Lanza Endless One desde la mano con ese X (menú de la carta › Lanzar › valor de X)."""
     close_sheets(p)
     # En el abanico de la mano, una carta puede tapar a otra: se toca en su punto visible (clic derecho = su menú)
+    mouse_off(p)
+    # (en vertical la mano se desliza de lado: primero, la carta a la vista)
+    p.locator('.hand .hcard:has(img[alt="Endless One"])').first.scroll_into_view_if_needed(timeout=3000)
     pt = p.locator('.hand .hcard:has(img[alt="Endless One"])').first.evaluate(VISIBLE_JS)
     p.mouse.click(pt['x'], pt['y'], button='right')
-    p.wait_for_selector('#sheet.open .card-detail', timeout=3000)
+    try:
+        p.wait_for_selector('#sheet.open .card-detail', timeout=3000)
+    except Exception:
+        shot(p, 'FALLO-menu')
+        print('    [menú]', p.viewport_size, pt, 'bajo el ratón:', p.evaluate("([x, y]) => { const e = document.elementFromPoint(x, y); return e && [e.tagName, String(e.className.baseVal ?? e.className), e.closest('[data-i]')?.dataset.i, e.closest('.hslot')?.className]; }", [pt['x'], pt['y']]), 'hoja:', p.evaluate("window.__mesa.S.sheets.map((s) => s.type)"), 'zoom:', p.locator('.zoomv').count(), flush=True)
+        raise
     sheet_btn(p, 'Lanzar')
     p.wait_for_selector('#dialog.open input[name=x]', timeout=5000)
     p.fill('#dialog input[name=x]', str(x))

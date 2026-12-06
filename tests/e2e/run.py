@@ -134,7 +134,8 @@ def to_main_if_asked(p):
 def cast_something(p, is_ana):
     """Lanza un hechizo (Ana: su comandante; Luis: una carta de la mano)."""
     if is_ana:
-        p.get_by_role('button', name='Mando').click()
+        # Tu zona de mando (en vertical, enfrente se ve también la del rival)
+        p.locator(f'[data-z=command][data-id="{p.evaluate("window.__mesa.S.room.view.me")}"]').first.click()
         p.locator('#sheet .gcard').first.click()
         sheet_btn(p, 'Lanzar')
         to_main_if_asked(p)
@@ -543,9 +544,8 @@ with sync_playwright() as pw:
     a.locator('#sheet .tk[data-src=game]').first.click()
     a.locator('#sheet [data-a=tkN][data-d="1"]').click()
     a.locator('#sheet [data-a=tkGo]').click()
-    time.sleep(0.5)
-    assert a.locator('.board .flag.tok').count() == 4
     a.wait_for_function(f"(() => {{ const t = {toks}; return t.length === 4 && t.every((d) => d === 'tsold-tst'); }})()", timeout=6000)
+    a.wait_for_function("document.querySelectorAll('.board .flag.tok').length === 4", timeout=6000)
     # mirar las 3 primeras y mandar una al fondo
     a.locator('.zone.lib').click()
     sheet_btn(a, 'Mirar las primeras…')
@@ -905,13 +905,14 @@ with sync_playwright() as pw:
     tap(act, 'Pasar prioridad')
     act.wait_for_selector('.stackp', state='detached', timeout=8000)
     other.wait_for_selector('.stackp', state='detached', timeout=8000)
-    assert a.locator('.pchip').count() == 2
+    # A dos: tu ficha junto a tu zona de mando y el rival siempre enfrente (sin pestañas)
+    assert a.locator('.pchip.me').count() == 1 and a.locator('.otabs .tab').count() == 0 and a.locator('.side.opp button.life').count() == 1
     # Deshacer en multijugador: solo quien hizo la última acción ve el botón
     time.sleep(0.4)
     last_actor_has = a.locator('.g-top [data-a=gUndo]').count() + b.locator('.g-top [data-a=gUndo]').count()
     assert last_actor_has <= 1, 'los dos pueden deshacer a la vez'
     # daño de comandante desde el móvil de Luis
-    b.locator('.pchip:not(.viewed) .life').first.click()
+    b.locator('.side.opp button.life').first.click()  # las vidas de Ana, en su lado (enfrente)
     shot(b, '16-pstats')
     b.locator('#sheet [data-a=pAdj][data-k=life][data-d="-5"]').click()
     time.sleep(0.4)
@@ -930,7 +931,7 @@ with sync_playwright() as pw:
     open_log(a)
     assert 'Luis deshace' in a.inner_text('#sheet .log'), a.inner_text('#sheet .log')[-300:]
     close_log(a)
-    b.locator('.pchip:not(.viewed) .life').first.click()
+    b.locator('.side.opp button.life').first.click()  # las vidas de Ana, en su lado (enfrente)
     b.locator('#sheet [data-a=pAdj][data-k=life][data-d="-5"]').click()
     time.sleep(0.4)
     b.locator('#sheet .sheet-h [data-a=sheetClose]').first.click()
@@ -1051,7 +1052,7 @@ with sync_playwright() as pw:
     att.keyboard.press('Space')
     att.wait_for_function(f"document.querySelector('.phase em')?.textContent !== {json.dumps(before)}", timeout=5000)
     a.set_viewport_size({'width': 390, 'height': 844})
-    a.wait_for_selector('.game.tall .players')
+    a.wait_for_selector('.game.tall .mesa3d.both .side.opp')
 
     # reconexión: Luis recarga la página y vuelve a la misma partida
     b.reload()

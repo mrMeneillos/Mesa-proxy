@@ -16,10 +16,21 @@ VISIBLE_JS = """(el) => { const r = el.getBoundingClientRect();
   const on = (x, y) => { const t = document.elementFromPoint(x, y); return !!t && (t === el || el.contains(t)); };
   // Un punto entero con margen: los eventos del navegador redondean las coordenadas (y el borde es de la vecina)
   const ok = (x, y) => [[0, 0], [-5, 0], [5, 0], [0, -5], [0, 5]].every(([dx, dy]) => on(x + dx, y + dy));
-  for (const fy of [0.4, 0.55, 0.3, 0.7, 0.2, 0.85]) for (let fx = 0.03; fx < 0.98; fx += 0.03) {
+  // (en el PC la mano asoma desde el borde: solo vale la parte de la carta que queda dentro de la pantalla)
+  for (const fy of [0.4, 0.55, 0.3, 0.7, 0.2, 0.85, 0.1]) for (let fx = 0.03; fx < 0.98; fx += 0.03) {
     const x = Math.round(r.left + r.width * fx), y = Math.round(r.top + r.height * fy);
+    if (y > innerHeight - 8 || x > innerWidth - 8) continue;
     if (ok(x, y)) return { x, y, rx: x - r.left, ry: y - r.top }; }
-  return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), rx: r.width / 2, ry: r.height / 2 }; }"""
+  const x = Math.round(r.left + r.width / 2), y = Math.round(Math.min(r.top + r.height / 2, innerHeight - 8));
+  return { x, y, rx: x - r.left, ry: y - r.top }; }"""
+
+
+def mouse_off(p):
+    """En el PC, aparta el ratón de la mano: la carta bajo el ratón sube y tapa parte de sus vecinas."""
+    if not p.context.pages or (p.viewport_size or {}).get('width', 0) < 700:
+        return
+    p.mouse.move(2, 2)
+    time.sleep(0.25)
 
 
 def visible_point(loc):
@@ -33,6 +44,7 @@ def hand_point(p, name, nth=0):
     """Coordenadas en la pantalla de un punto visible de una carta de la mano."""
     loc = hand_loc(p, name, nth)
     loc.wait_for(state='visible', timeout=5000)
+    mouse_off(p)
     try:
         loc.scroll_into_view_if_needed(timeout=3000)
     except Exception:
