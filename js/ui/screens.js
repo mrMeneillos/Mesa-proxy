@@ -609,9 +609,9 @@ function roomForm(mode) {
       <p class="hint">La mano inicial y cada mulligan se eligen entre 3 barajados, el que tenga las tierras más acordes al mazo. Casi no salen manos sin tierras o solo con tierras. Se aplica a todos los jugadores.</p></div>
       <div><label class="check-l"><input type="checkbox" name="mana" ${store.get('manaCheck') !== false ? 'checked' : ''}> Comprobar el maná</label>
       <p class="hint">Solo se puede lanzar lo que se puede pagar: la app gira tus tierras para pagar y apaga las cartas que no te llegan. Siempre se puede lanzar igualmente, avisando a todos.</p></div>
-      <div><label class="check-l"><input type="checkbox" name="rules" ${store.get('rulesCheck') !== false ? 'checked' : ''}> Aplicar las reglas</label>
+      <div><label class="check-l"><input type="checkbox" name="rules" ${store.get('reglasOn') === true ? 'checked' : ''}> Aplicar las reglas</label>
       <p class="hint">No deja hacer jugadas ilegales: lanzar sin la prioridad, elegir objetivos con antimaleficio o protección, bloqueos imposibles… Quien pierde (0 vidas, veneno, comandante, robar sin cartas) sale de la partida. Si la app lee mal una carta, siempre se puede hacer igualmente, avisando a todos.</p></div>
-      <div><label class="check-l"><input type="checkbox" name="auto" ${store.get('autoFx') !== false ? 'checked' : ''}> Automatizaciones</label>
+      <div><label class="check-l"><input type="checkbox" name="auto" ${store.get('autoOn') === true ? 'checked' : ''}> Automatizaciones</label>
       <p class="hint">La app lee las cartas y aplica sola efectos, disparos, señores y equipos, paga el maná, hace el daño de combate y manda al cementerio lo que muere. Quítalo para jugar en modo manual, como en una mesa de verdad: tú mueves las cartas, cambias vidas y contadores, y las reglas solo se avisan. El anfitrión lo puede cambiar durante la partida (Ajustes → Juego).</p></div>
       ${mode === 'solo' ? `<label class="home-lang"><span><b>Combate visual</b><small>Brillos y flechas al atacar y bloquear, como en MTG Arena. Solo cambia tu pantalla: quítalo si te da algún problema.</small></span>
         <input type="checkbox" class="switch" data-ch="fxToggle" ${store.settings().fx !== false ? 'checked' : ''}></label>` : ''}
@@ -644,9 +644,11 @@ A.roomSubmit = (f) => {
   const rules = !!e.rules?.checked;
   const auto = !!e.auto?.checked;
   store.set('smoothHand', smooth);
-  store.set('autoFx', auto);
+  // «Aplicar las reglas» y «Automatizaciones» salen desactivadas la primera vez; después se recuerda lo último elegido
+  // (claves nuevas: las de antes guardaban «sí» porque era lo que venía marcado)
+  store.set('autoOn', auto);
   store.set('manaCheck', mana);
-  store.set('rulesCheck', rules);
+  store.set('reglasOn', rules);
   hostRoom({ name, deckId, format: e.format.value, life: parseInt(e.life.value, 10) || 20, smooth, mana, rules, auto, solo: mode === 'solo' });
 };
 

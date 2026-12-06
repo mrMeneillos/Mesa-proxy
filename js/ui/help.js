@@ -53,7 +53,7 @@ const SECTIONS = [
     'Reglas y errores',
     [
       'Si intentas algo que las reglas no permiten, la app te dice por qué. Si se equivoca con una carta, pulsa <b>«Hacerlo igualmente»</b>: se hace y se avisa a todos en el registro.',
-      'Al crear la sala puedes quitar «Aplicar las reglas» (solo se avisa) o «Comprobar el maná».',
+      'Al crear la sala puedes activar «Aplicar las reglas» y «Automatizaciones» (vienen desactivadas: las reglas solo se avisan y todo se hace a mano) o quitar «Comprobar el maná».',
       'Para arreglar algo a mano: toca una carta y muévela de zona, cambia contadores o vidas (toca las vidas de un jugador). «Lanzar sin efectos automáticos» lanza sin que la app aplique el texto.',
       'Si alguien pierde por error, el anfitrión lo devuelve a la partida desde sus vidas.',
     ],
