@@ -4,7 +4,7 @@ import * as store from '../store.js';
 import { PHASES, ZONE_NAMES, phaseIndex, manaBack } from '../engine.js';
 import { imgOf, nameOf, face, boardRow, ptOf, isLand, isCreature, hasKw, abilityLines, typeOf, creatureNow, typeNow, crewOf, PT_COUNTER } from '../cardinfo.js';
 import { S, SCREENS, SHEETS, A, go, render, renderSheet, toast, openSheet, closeSheet, topSheet, ask, confirmDlg, choose, icon, symText, afterRender, lastPointer, escClosers } from './core.js';
-import { opponentsInOrder, seatPlan, teamGroups, cardTilt, pileLayers, cmdLevel } from '../layout.js';
+import { opponentsInOrder, seatPlan, teamGroups, cardTilt, pileLayers, cmdLevel, shownOpponent } from '../layout.js';
 import { PALETTE, colorIndex } from '../colors.js';
 import { matHtml, matFor } from './mats.js';
 import { BACKGROUNDS } from '../backgrounds.js';
@@ -126,39 +126,58 @@ function badges(c) {
 
 // Un toque: la carta en grande (con su traducción si está en inglés); pulsación larga o clic derecho: sus acciones.
 // En el combate visual, al elegir atacantes o bloqueadores, el toque sigue eligiendo.
-function cardBtn(c, { a = 'cardZoom', extraCls = '', count = 0, ids = '' } = {}) {
+function cardBtn(c, { a = 'cardZoom', extraCls = '', count = 0, ids = '', attrs = '', slotCls = '' } = {}) {
   const fx = a === 'cardZoom' ? fxCard(c) : null;
   if (fx) {
     a = fx.a || a;
     extraCls += ` ${fx.cls}`;
   }
-  return `<div class="slot ${c.tapped ? 'tapped' : ''} ${count > 1 ? 'pile' : ''}">
-    <button class="cd ${c.att ? 'att' : ''} ${c.blk ? 'blk' : ''} ${extraCls}" data-a="${a}" data-lp="cardMenu" data-i="${esc(c.iid)}" ${ids ? `data-ids="${esc(ids)}"` : ''}>
+  return `<div class="slot ${c.tapped ? 'tapped' : ''} ${count > 1 ? 'pile' : ''} ${slotCls}">
+    <button class="cd ${c.att ? 'att' : ''} ${c.blk ? 'blk' : ''} ${extraCls}" data-a="${a}" data-lp="cardMenu" data-i="${esc(c.iid)}" ${ids ? `data-ids="${esc(ids)}"` : ''} ${attrs}>
       ${cardFace(c)}${badges(c)}${count > 1 ? `<b class="cnt">×${count}</b>` : ''}
     </button></div>`;
 }
 
-// Agrupa las tierras iguales para que ocupen menos, aunque no se jugaran seguidas: cada una se une al
-// grupo de su misma carta (en el sitio de la primera que se jugó). Con contadores o notas van sueltas.
+// Agrupa las tierras iguales en un montón (tuyas y del rival), aunque no se jugaran seguidas: cada una se une al
+// montón de su misma carta y en el mismo estado (giradas con giradas). Si una deja de ser igual (con contadores, una
+// nota, encantada, atacando, boca abajo, con daño…), sale sola del montón; cuando vuelve a ser igual, vuelve a él.
 function landGroups(cards) {
+  const v = V();
+  const hosts = new Set();
+  for (const c of Object.values(v.cards)) if (c?.z === 'battlefield' && c.attach) hosts.add(c.attach);
   const groups = [];
   const byKey = new Map();
   for (const c of cards) {
-    const simple = !Object.keys(c.ctr || {}).length && !c.note && !c.att && !c.down && !c.attach;
-    const key = `${c.def}|${c.face || 0}`;
+    const simple = !Object.keys(c.ctr || {}).length && !c.note && !c.att && !c.blk && !c.down && !c.attach && !c.dmg && !c.crew && !hosts.has(c.iid) && !exiledWith(c).length;
+    const key = `${c.def}|${c.face || 0}|${c.tapped ? 't' : 'u'}`;
     const g = simple && byKey.get(key);
     if (g) g.items.push(c);
     else {
-      const ng = { def: c.def, face: c.face, simple, items: [c] };
+      const ng = { key, def: c.def, face: c.face, simple, items: [c] };
       groups.push(ng);
       if (simple) byKey.set(key, ng);
     }
   }
   return groups;
 }
+// Un montón de tierras: tocarlo lo despliega (para girar una sola, ponerle contadores o ver qué tiene anexado) y el
+// botón «×N» del final lo vuelve a juntar. Se recuerda cuál está desplegado (S.openPile) hasta que se pliega.
+function landPileHtml(pid, g) {
+  if (g.items.length === 1) return cardBtn(g.items[0]);
+  const k = `${pid}|${g.key}`;
+  const ids = g.items.map((c) => c.iid).join(',');
+  const nm = nameOf(def(g.def), g.face || 0) || 'Tierra';
+  if (S.openPile === k)
+    return `${g.items.map((c) => cardBtn(c, { slotCls: 'unpiled' })).join('')}<div class="slot pfold"><button class="btn pfold-b" data-a="pileOpen" data-k="${esc(k)}" aria-label="Juntar las ${g.items.length} ${esc(nm)}">×${g.items.length}</button></div>`;
+  return cardBtn(g.items[0], { a: 'pileOpen', count: g.items.length, ids, attrs: `data-k="${esc(k)}" aria-label="${esc(`${g.items.length} × ${nm}${g.items[0].tapped ? ', giradas' : ''}: tocar para desplegar`)}"` });
+}
+A.pileOpen = (ds) => {
+  S.openPile = S.openPile === ds.k ? null : ds.k;
+  render();
+};
 
 // compact (en horizontal): dos filas, criaturas delante y el resto (tierras incluidas) detrás
-function boardHtml(pid) {
+function boardHtml(pid, { front = false } = {}) {
   const v = V();
   const z = v.zones[pid];
   const cs = z.battlefield.map((i) => v.cards[i]).filter(Boolean);
@@ -172,16 +191,7 @@ function boardHtml(pid) {
   }
   const mine = pid === v.me;
   const lands = landGroups(rows.land)
-    .map((g) => {
-      if (g.items.length === 1) return cardBtn(g.items[0]);
-      const untapped = g.items.filter((c) => !c.tapped);
-      const tapped = g.items.filter((c) => c.tapped);
-      // Una pila para las enderezadas y otra para las giradas
-      return [untapped, tapped]
-        .filter((l) => l.length)
-        .map((l) => cardBtn(l[0], { count: l.length, ids: l.map((c) => c.iid).join(',') }))
-        .join('');
-    })
+    .map((g) => landPileHtml(pid, g))
     .join('');
   const inc = mine ? incomingHtml() : '';
   // Filas con borde discontinuo, como en la mesa de verdad: criaturas hacia el centro y tierras hacia fuera
@@ -189,6 +199,11 @@ function boardHtml(pid) {
   const empty = !cs.length && !inc ? `<p class="board-empty">${mine ? 'Juega una tierra desde tu mano' : 'Campo vacío'}</p>` : '';
   const row = (cls, label, html) => `<div class="brow zrow ${cls}" data-l="${label}">${html}</div>`;
   const others = rows.other.map((c) => cardBtn(c)).join('');
+  // Disposición «Arena»: dos filas por lado; delante las criaturas y los demás permanentes, detrás las tierras
+  if (front) {
+    const fr = rows.creature.map((c) => cardBtn(c)).join('') + (others && rows.creature.length ? '<i class="rgap" aria-hidden="true"></i>' : '') + others;
+    return `${inc}${row('cre front', 'Criaturas y otros permanentes', fr)}${row('lands', 'Tierras', lands)}`;
+  }
   return `${inc}${row('cre', 'Criaturas', rows.creature.map((c) => cardBtn(c)).join(''))}${others ? row('oth', 'Otros permanentes', others) : ''}${row('lands', 'Tierras', lands || empty)}`;
 }
 
@@ -302,6 +317,7 @@ function playersHtml(viewed = S.viewPid) {
 // Un montón con grosor (una capa por carta, hasta 40). La biblioteca, boca abajo con el dorso de Mesa Proxy; el
 // cementerio y el exilio, boca arriba con la de arriba a la vista y cada carta con su pequeño giro.
 const ZLABEL = { library: 'Biblioteca', graveyard: 'Cementerio', exile: 'Exilio', command: 'Mando', stack: 'Pila' };
+const ZICON = { library: 'book', graveyard: 'grave', exile: 'ban', command: 'crown', stack: 'stack' };
 // Cada capa se desplaza un poco hacia arriba y hacia ti (Y/Z) según su sitio en la pila
 const layerTr = (k, rot = 0) => `translate3d(0, ${(-k * 0.5).toFixed(1)}px, ${(k * 0.8).toFixed(1)}px) rotateZ(${rot.toFixed(1)}deg)`;
 function pileHtml(pid, z, extra = '') {
@@ -329,7 +345,7 @@ function pileHtml(pid, z, extra = '') {
   const a = z === 'library' ? (mine ? 'libMenu' : 'noop') : 'zone';
   const who = mine ? '' : ` de ${pl(pid)?.name || ''}`;
   const cls = `zone zpile z-${z} ${z === 'library' && mine ? 'lib' : ''} ${n ? '' : 'empty'} ${extra}`;
-  return `<button class="${cls}" data-a="${a}" data-id="${esc(pid)}" data-z="${z}" aria-label="${ZLABEL[z]}${esc(who)}: ${n} carta${n === 1 ? '' : 's'}"><span class="pstack" style="--th:${L};--bk:${PALETTE[colorOf(pid)].c}">${layers}</span><span class="pcap"><small>${ZLABEL[z]}</small> <b>${n}</b></span></button>`;
+  return `<button class="${cls}" data-a="${a}" data-id="${esc(pid)}" data-z="${z}" aria-label="${ZLABEL[z]}${esc(who)}: ${n} carta${n === 1 ? '' : 's'}"><span class="pstack" style="--th:${L};--bk:${PALETTE[colorOf(pid)].c}">${layers}</span><span class="pcap">${ico(ZICON[z])}<small>${ZLABEL[z]}</small> <b>${n}</b></span></button>`;
 }
 // La pila de hechizos, junto a tus pilas: cuántos hay y el de arriba (tocarla la abre)
 function stackPile() {
@@ -434,6 +450,91 @@ function rivalHtml(pid) {
   return `<section class="rival" data-id="${esc(pid)}">
       <b>Campo de ${esc(p.name)}</b>${oppHandHtml(pid)}<button class="icon-btn rclose" data-a="viewP" data-id="${esc(V().me)}" aria-label="Cerrar el campo de ${esc(p.name)}">${icon('x')}</button>
     </section>`;
+}
+
+// ---------- Disposición «Arena» (móvil girado y PC; referencia: MTG Arena) ----------
+// Un solo tapete a pantalla completa con una ligera perspectiva: arriba el rival que se está viendo y abajo tú, con
+// dos filas por lado (delante las criaturas y demás permanentes, detrás las tierras). Lo que no es campo (retratos,
+// vidas, pilas, mano y botones) va en capas planas por encima, en las esquinas y los bordes; fitAr() deja el campo en
+// el hueco libre entre ellas, y las cartas toman el tamaño del alto de su fila (unidades cqh en el CSS).
+// Indicador de fases a los lados del retrato: comienzo y principal 1 a la izquierda; principal 2 y final a la derecha.
+// El combate se marca con unas espadas en el retrato. Solo se ilumina en el retrato de quien juega su turno.
+const RAIL = {
+  L: [['beg', 'Comienzo', ['untap', 'upkeep', 'draw'], 'upkeep'], ['m1', 'Principal 1', ['main1'], 'main1']],
+  R: [['m2', 'Principal 2', ['main2'], 'main2'], ['end', 'Final', ['end', 'cleanup'], 'end']],
+};
+const COMBAT_K = ['combat', 'attack', 'block', 'damage', 'endcombat'];
+function railHtml(pid, side) {
+  const v = V();
+  const k = PHASES[v.turn.phase].k;
+  const act = v.turn.active === pid;
+  return `<span class="rail r-${side.toLowerCase()} ${act ? 'act' : ''}" aria-hidden="true">${RAIL[side].map(([id, n, ks, ic]) => `<i class="ph-${id} ${act && ks.includes(k) ? 'on' : ''}" title="${n}">${phaseIco(ic)}</i>`).join('')}</span>`;
+}
+// Inicial del jugador en su retrato (con su color)
+const initialOf = (p) => ((p?.name || '?').trim().charAt(0) || '?').toUpperCase();
+function portraitHtml(pid, { rail = true } = {}) {
+  const v = V();
+  const p = pl(pid);
+  if (!p) return '';
+  const mine = pid === v.me;
+  const fight = v.turn.active === pid && COMBAT_K.includes(PHASES[v.turn.phase].k);
+  const cmd = mine ? 0 : cmdToMe(pid);
+  const marks = `${cmd ? `<i class="cmdd ${cmdLevel(cmd)}" title="Daño de comandante que te ha hecho">${icon('crown')}${cmd}</i>` : ''}${marksHtml(p)}`;
+  return `<div class="por avatar ${mine ? 'mine' : 'op'} ${chipCls(p, S.viewPid)} ${fight ? 'fight' : ''}" data-id="${esc(pid)}" style="--pcol:${PALETTE[colorOf(pid)].c}">
+      ${rail ? railHtml(pid, 'L') : ''}<span class="pface" aria-hidden="true">${esc(initialOf(p))}${fight ? `<i class="pfight" title="Combate">${ico('swords')}</i>` : ''}</span>${lifeBtn(p)}${rail ? railHtml(pid, 'R') : ''}
+      <span class="pname"><b class="nm">${mine ? 'Tú' : esc(p.name)}${chipState(p)}${vozMarca(pid)}</b>${marks ? `<span class="mini">${marks}</span>` : ''}</span>
+    </div>`;
+}
+// Las pilas de un jugador en su esquina: la biblioteca como un dorso grande con el número, y al lado el cementerio y
+// el exilio. En el móvil, solo biblioteca y cementerio (el exilio y las demás zonas, al tocar el cementerio).
+function arPilesHtml(pid) {
+  const v = V();
+  const mine = pid === v.me;
+  const ex = S.layout === 'wide' ? '' : pileHtml(pid, 'exile');
+  const lib = pileHtml(pid, 'library', 'big');
+  const gy = pileHtml(pid, 'graveyard');
+  const nm = mine ? `<b class="arp-n">${esc(store.settings().name || me()?.name || 'Tú')}</b>` : '';
+  return `<div class="arp ${mine ? 'mpiles' : 'opiles'}" data-id="${esc(pid)}"><div class="arp-row">${mine ? lib + gy + ex : ex + gy + lib}</div>${nm}</div>`;
+}
+// Un lado del tapete en la disposición «Arena»: solo sus filas (y su tapete)
+function arSideHtml(pid) {
+  const v = V();
+  const mine = pid === v.me;
+  return `<section class="half side ${mine ? 'mine' : 'opp'}" data-id="${esc(pid)}">${matHtml(pid, v)}<div class="board ${mine ? 'me' : 'opp'}" data-id="${esc(pid)}">${boardHtml(pid, { front: true })}</div></section>`;
+}
+function arMesaHtml(opp) {
+  const v = V();
+  const parts = [opp ? arSideHtml(opp) : '', arSideHtml(v.me)].filter(Boolean);
+  return `<div class="mesa3d ar ${opp ? 'both' : 'only-me'}" data-keep="mesa"><div class="plane">${parts.join('<div class="midline" aria-hidden="true"></div>')}</div></div>`;
+}
+// El rival que se ve: arriba en el centro su retrato y, detrás, asomando, los dorsos de su mano (solo cuántas tiene);
+// su zona de mando al lado del retrato
+function arOppHudHtml(opp) {
+  if (!opp) return '';
+  return `<div class="ophud" data-id="${esc(opp)}"><div class="ohand-peek">${oppHandHtml(opp)}</div>${portraitHtml(opp, { rail: S.layout !== 'wide' })}${cmdPile(opp)}</div>`;
+}
+// Tú: retrato, vida, indicador de fases y tu zona de mando (abajo en el centro en el PC; en el móvil, abajo a la
+// derecha encima de los botones, para no quedar debajo de la mano)
+function arMeHudHtml() {
+  const v = V();
+  return `<div class="mhud">${cmdPile(v.me)}${portraitHtml(v.me, { rail: S.layout !== 'wide' })}</div>`;
+}
+// Botones de acción, abajo a la derecha y uno encima de otro: «Robar carta», «Pasar turno» y la acción principal (la
+// más destacada). En el PC llevan icono y texto; en el móvil, solo icono (salvo «Pasar turno»). Con el panel
+// ampliado, encima, el modo Aprendiz, el maná y el efecto global.
+const passIconBtn = () => `<button class="btn pass" data-a="endTurn">${ico('skip')}<span>Pasar turno</span></button>`;
+function arActHtml() {
+  const b = barParts();
+  const max = rpMax();
+  const srcs = manaOn() ? mySources().length : 0;
+  return `<div class="g-act rp ar-act" data-keep="act">
+      <div class="rp-ex" ${max ? '' : 'inert'}>
+        ${iconBtn('school', 'Modo Aprendiz', 'data-a="learnToggle"', { cls: `learn-btn ${learnOn() ? 'on' : ''}` })}
+        ${manaOn() ? iconBtn('droplet', 'Maná disponible', 'data-a="manaSheet"', { cls: 'manabar rp-mana', badge: srcs }) : ''}
+        ${iconBtn('burst', 'Efecto global', 'data-a="gGlobal"')}
+      </div>
+      <footer class="g-bar">${b.btns.map((x) => actBtn(x)).join('')}${b.draw ? drawBtn() : ''}${b.pass ? passIconBtn() : ''}${actBtn(b.main)}</footer>
+    </div>`;
 }
 
 function stackHtml() {
@@ -1063,6 +1164,43 @@ window.addEventListener('keydown', (e) => {
   b?.click();
 });
 
+// La pantalla de partida en la disposición «Arena»: el tapete a pantalla completa y, por encima, en capas planas, la
+// barra de arriba, los rivales, los retratos, las pilas, la mano y los botones
+function arHtml({ status, over, mull }) {
+  const v = V();
+  const opp = shownOpponent(v.players, v.me, S.viewPid);
+  const n = v.players.length - 1;
+  const askBox = askHtml(over, mull, barMsgPill());
+  return `<div class="game ${S.layout} arena ar2 ${rpMax() ? 'rp-max' : ''} ${uiCls()} ${askBox ? 'asking' : ''} ${n > 1 ? 'multi' : ''}">
+      <div class="g-main">
+        ${status}
+        ${stackHtml()}
+        ${guideHtml()}
+        ${arMesaHtml(opp)}
+      </div>
+      ${n > 1 ? `<div class="otabs players opps" data-keep="players">${oppTokens(opp, true)}</div>` : ''}
+      ${arOppHudHtml(opp)}
+      ${opp ? arPilesHtml(opp) : ''}
+      ${arPilesHtml(v.me)}
+      ${arMeHudHtml()}
+      <div class="hand fan" data-keep="hand" style="--n:${v.zones[v.me].hand.length || 1}">${handHtml()}</div>
+      ${arActHtml()}
+      ${hudHtml()}
+      ${arHudRHtml()}
+      ${askBox}
+      ${drawerHtml()}
+    </div>`;
+}
+// Arriba a la derecha: la ayuda de la fase, el botón del panel (amplía los botones de abajo) y los ajustes
+function arHudRHtml() {
+  const max = rpMax();
+  return `<div class="hud-r">
+      <button class="rbtn ph-help" data-a="phaseHelp" aria-label="Ayuda de la fase" data-tip="Ayuda de la fase" aria-expanded="false">${ico('help')}</button>
+      <button class="rbtn rp-tog" data-a="rpToggle" aria-label="${max ? 'Minimizar panel' : 'Ampliar panel'}" data-tip="${max ? 'Minimizar panel' : 'Ampliar panel'}" aria-expanded="${max}">${ico(max ? 'panelClose' : 'panelOpen')}</button>
+      <button class="rbtn" data-a="gSettings" aria-label="Ajustes" data-tip="Ajustes">${ico('gear')}</button>
+    </div>`;
+}
+
 // ---------- pantalla ----------
 SCREENS.game = {
   relayout: true,
@@ -1114,6 +1252,8 @@ SCREENS.game = {
     // (izquierda, enfrente y derecha) y maná y botones a la derecha. Con un solo rival en el PC, los dos lados en
     // el mismo tapete, como en la mesa de verdad. Con más, cada rival en su asiento con su lado de la mesa (PC) o
     // con su ficha (móvil girado; al tocarla, su lado frente al tuyo).
+    // PC: disposición «Arena» (un rival enfrente)
+    if (S.layout === 'split') return arHtml({ status, over, mull });
     const split = S.layout === 'split';
     const opps = opponentsInOrder(v.players, v.me).map((p) => p.id);
     // Con un solo rival en el móvil girado, su ficha va a la izquierda y no arriba: el alto es lo que falta
@@ -1744,6 +1884,7 @@ function fitPlanes() {
   if (!g) return;
   fitting = true;
   try {
+    if (g.classList.contains('ar2')) return fitAr(g);
     measureBars(g);
     for (const pl of g.querySelectorAll('.mesa3d > .plane')) {
       const box = matBox(pl);
@@ -1751,8 +1892,94 @@ function fitPlanes() {
     }
   } finally {
     fitting = false;
+    watchSizes(g);
   }
-  watchSizes(g);
+}
+// Disposición «Arena»: el tapete inclinado cubre toda la pantalla (su borde de abajo, pegado al de la pantalla, no se
+// inclina) y sus filas van en el hueco que dejan las capas planas: arriba la barra, las pestañas y el retrato del
+// rival; abajo la mano en reposo y tu retrato; a los lados, las pilas y los botones. Como rotateX y perspective
+// cambian lo que se ve, se mide el plano ya transformado y se ajusta en unos pasos.
+function arBands(g) {
+  const gr = g.getBoundingClientRect();
+  // Dónde asoma la mano en reposo (si está subida porque el ratón está encima, se deja lo de antes)
+  const hand = g.querySelector(':scope > .hand');
+  if (hand && !hand.matches(':hover') && !hand.querySelector('.hslot.sel, .hslot.hov') && !document.body.classList.contains('hand-drag')) {
+    let ht = Infinity;
+    for (const el of hand.querySelectorAll(':scope > .hslot .hcard')) ht = Math.min(ht, el.getBoundingClientRect().top);
+    setVar(g, '--hand-top', `${Math.round(Number.isFinite(ht) ? Math.max(0, gr.bottom - ht) : 24)}px`);
+  }
+  const rect = (sel) => [...g.querySelectorAll(sel)].map((e) => e.getBoundingClientRect()).filter((r) => r.width && r.height);
+  let top = 0;
+  for (const r of rect(':scope > :is(.hud, .hud-r) > *, :scope > .otabs, :scope > .ophud > :not(.ohand-peek)')) top = Math.max(top, r.bottom - gr.top);
+  let bot = 0;
+  for (const r of rect(':scope > .hand > .hslot, :scope > .mhud')) bot = Math.max(bot, gr.bottom - r.top);
+  // En el PC la mano asoma desde el borde: cuenta su parte visible, no la que queda fuera de la pantalla
+  // A los lados: arriba, las pilas del rival; abajo, tus pilas, tus botones (y en el móvil tu retrato)
+  let so = 0;
+  let sm = 0;
+  for (const r of rect(':scope > .opiles')) so = Math.max(so, gr.right - r.left);
+  for (const r of rect(':scope > .mpiles')) sm = Math.max(sm, r.right - gr.left);
+  for (const r of rect(':scope > .rp > .g-bar, :scope > .rp > .rp-ex')) sm = Math.max(sm, gr.right - r.left);
+  if (g.classList.contains('wide')) for (const r of rect(':scope > .mhud')) sm = Math.max(sm, gr.right - r.left);
+  return { top: top + 6, bot: Math.min(bot, gr.height * 0.45) + 4, so: so + 8, side: sm + 8 };
+}
+function fitAr(g) {
+  const gm = g.querySelector(':scope > .g-main');
+  const box = gm?.querySelector('.mesa3d');
+  const pl = box?.querySelector(':scope > .plane');
+  if (!pl) return;
+  const W = gm.clientWidth;
+  const H = gm.clientHeight;
+  if (W < 40 || H < 40) return;
+  const B = arBands(g);
+  const gmr = gm.getBoundingClientRect();
+  const br = box.getBoundingClientRect();
+  const ct = br.top + box.clientTop;
+  const cs = getComputedStyle(pl);
+  const tilt = (parseFloat(cs.getPropertyValue('--tilt')) || 13) * (Math.PI / 180);
+  const P = parseFloat(getComputedStyle(box).perspective) || 1000;
+  // 1) Alto del plano para que, inclinado, llene la pantalla (su borde de abajo, en el de la pantalla) y ancho para
+  // que su borde de arriba, que se ve más estrecho por la perspectiva, llegue también a los dos lados
+  let Hp = pl._ar?.Hp || H * 1.1;
+  let Wp = W;
+  for (let k = 0; k < 5; k++) {
+    Wp = W * (1 + (Hp * Math.sin(tilt)) / P) + 4;
+    setSt(pl, 'width', `${Wp.toFixed(1)}px`);
+    setSt(pl, 'left', `${((W - Wp) / 2).toFixed(1)}px`);
+    setSt(pl, 'height', `${Hp.toFixed(1)}px`);
+    setVar(pl, '--pull', `${(gmr.bottom - ct - Hp).toFixed(1)}px`);
+    const R = pl.getBoundingClientRect();
+    if (!R.height) return;
+    const d = H / R.height;
+    if (Math.abs(d - 1) < 0.002) break;
+    Hp *= d;
+  }
+  // 2) Márgenes interiores: las filas, fuera de las capas de arriba, de abajo y de los lados. El borde de arriba del
+  // primer lado y el de abajo del último solo dependen de su margen; se ajustan por pasos midiéndolos ya inclinados
+  setVar(g, '--side', `${Math.round(B.side)}px`);
+  setVar(pl, '--ps', `${((Wp - W) / 2 + B.side).toFixed(1)}px`);
+  setVar(pl, '--pso', `${((Wp - W) / 2 + B.so).toFixed(1)}px`);
+  const boards = pl.querySelectorAll(':scope > .side > .board');
+  const first = boards[0];
+  const last = boards[boards.length - 1];
+  if (!first) return;
+  let pt = pl._ar?.pt ?? B.top;
+  let pb = pl._ar?.pb ?? B.bot;
+  for (let k = 0; k < 8; k++) {
+    setVar(pl, '--apt', `${pt.toFixed(1)}px`);
+    setVar(pl, '--apb', `${pb.toFixed(1)}px`);
+    const a = first.getBoundingClientRect();
+    const z = last.getBoundingClientRect();
+    const dt = gmr.top + B.top - a.top;
+    const db = z.bottom - (gmr.bottom - B.bot);
+    if (Math.abs(dt) < 1 && Math.abs(db) < 1) break;
+    // Cuánto se encoge lo de dentro cerca de cada borde (arriba, más por la perspectiva)
+    const sa = a.height / (first.offsetHeight || 1);
+    const sz = z.height / (last.offsetHeight || 1);
+    pt = Math.max(0, pt + dt / Math.max(0.3, sa * 0.9));
+    pb = Math.max(0, pb + db / Math.max(0.3, sz));
+  }
+  pl._ar = { Hp, pt, pb };
 }
 // Se vuelve a ajustar al cambiar de tamaño la pantalla, la barra, la mano o el sitio del tapete (girar el móvil,
 // aparecer o desaparecer la barra del navegador, abrir el panel derecho…)
@@ -1765,7 +1992,7 @@ const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(refit) : nu
 let watched = [];
 function watchSizes(g) {
   if (!ro) return;
-  const els = [g, ...g.querySelectorAll(':scope > :is(.hud, .hud-r, .hand, .g-main, .mesa-slot), .mesa3d')];
+  const els = [g, ...g.querySelectorAll(':scope > :is(.hud, .hud-r, .hand, .g-main, .mesa-slot, .otabs, .ophud, .mhud, .mpiles, .opiles, .rp), .mesa3d')];
   if (els.length === watched.length && els.every((e, k) => e === watched[k])) return;
   ro.disconnect();
   for (const e of els) ro.observe(e);

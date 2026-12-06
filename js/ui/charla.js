@@ -226,7 +226,7 @@ function aros() {
   });
   for (const pid of on) {
     const q = CSS.escape(pid);
-    document.querySelectorAll(`#app .pchip[data-id="${q}"], #app .side[data-id="${q}"] .avatar, #app .seats li[data-id="${q}"]`).forEach((el) => el.classList.add('habla'));
+    document.querySelectorAll(`#app .pchip[data-id="${q}"], #app .side[data-id="${q}"] .avatar, #app .por[data-id="${q}"], #app .seats li[data-id="${q}"]`).forEach((el) => el.classList.add('habla'));
   }
 }
 

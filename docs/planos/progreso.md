@@ -1,6 +1,6 @@
 # Rediseño de la interfaz de partida · progreso
 
-Primera tarea (bloques 1 a 14): **TERMINADO** (3 de diciembre de 2026), ya en `main`. Tarea de continuación (puntos 17, 15, 18 y 16): **TERMINADA** (4 de diciembre de 2026), ya en `main`. Corrección 17b (tapete cortado en el móvil): **hecha** (4 de diciembre de 2026), en la rama `rediseno-interfaz`. Punto 19 (chat de voz, chat de texto y Discord): **hecho** (4 de diciembre de 2026), en la rama `rediseno-interfaz`.
+Primera tarea (bloques 1 a 14): **TERMINADO** (3 de diciembre de 2026), ya en `main`. Tarea de continuación (puntos 17, 15, 18 y 16): **TERMINADA** (4 de diciembre de 2026), ya en `main`. Corrección 17b (tapete cortado en el móvil): **hecha** (4 de diciembre de 2026), en la rama `rediseno-interfaz`. Punto 19 (chat de voz, chat de texto y Discord): **hecho** (4 de diciembre de 2026), en la rama `rediseno-interfaz`. Disposición «Arena» (PC, móvil girado y rivales con pestañas): **en curso** (6 de diciembre de 2026), en la rama `rediseno-interfaz`.
 
 Rama: `rediseno-interfaz` (nunca a `main`). Planos: `docs/planos/planos-interfaz.html`. Encargo: `docs/planos/prompt-interfaz.md`.
 
@@ -133,3 +133,9 @@ Al lanzar una criatura 0/0 se pregunta si al resolverse va al campo de batalla o
 - `#music` (fijo, 44 px, redondo) con `.music-frame` (iframe del reproductor oficial) y `.music-tap` (`data-a=musicSheet`). Se coloca sobre `.music-slot` de la cabecera; con la hoja «Música» abierta pasa a `.big`.
 - El iframe no se mueve en el DOM (moverlo lo recarga). Hoja `music` con `select[data-ch=musicPick]` y volúmenes `data-in=musicVol` / `sfxVol`.
 - Pruebas: `tests/e2e/mock_youtube.py` simula la API.
+
+### Disposición «Arena» (6 de diciembre de 2026): PC, móvil girado y un solo rival enfrente con pestañas
+
+| Orden | Bloque | Estado | Notas |
+|---|---|---|---|
+| 21 | 1. Disposición en PC (referencia: MTG Arena) | hecho | `arHtml()` en `js/ui/game.js` (clase `ar2`). El tapete ocupa toda la pantalla con perspectiva de 1000 px y 13°; el plano se ensancha para que su borde de arriba también llegue a los lados (`fitAr`). Encima, en capas planas: barra (☰, música, turno; a la derecha ?, panel y engranaje), el retrato del rival arriba en el centro con su vida, indicador de fases (comienzo y principal 1 a la izquierda, principal 2 y final a la derecha; el combate, espadas en el retrato) y los dorsos de su mano asomando detrás; sus pilas arriba a la derecha (biblioteca grande con su número, cementerio y exilio); las tuyas abajo a la izquierda con tu nombre; tu retrato, vida, fases y zona de mando abajo en el centro, encima de la mano que asoma desde el borde y sube al pasar el ratón; botones grandes con icono y texto abajo a la derecha («Robar carta», «Pasar turno» y la acción principal). Dos filas por lado (delante criaturas y demás permanentes; detrás tierras). Cada fila es un contenedor (`container-type: size`) y las cartas miden el 88 % de su alto; si no caben, se solapan (cada sitio encoge con `flex-shrink`). Tierras iguales en un montón «×N» (tuyas y del rival); se separa sola si una deja de ser igual (girada, contadores, nota, encantada, daño…) y al tocarlo se despliega (`S.openPile`, botón «×N» para juntarlo). `fitAr` mide las capas (`arBands`) y ajusta `--apt`, `--apb`, `--ps` y `--pso` midiendo el plano ya inclinado. |
