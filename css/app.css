@@ -1607,8 +1607,8 @@ body[data-layout='wide'] #sheet .sheet.up.gfx-sheet .sheet-b { display: grid; ov
    vecinas. Si se puede pagar, además se iluminan sus fuentes (.lift); si no, sube igual, algo apagada. */
 .game.arena .hand.fan .hslot.hov { z-index: 60; }
 .game.arena .hand.fan .hslot.hov .hcard > :is(img, .txtcard) { translate: 0 -30px; scale: 1.15; rotate: calc(-1 * var(--fa, 0deg)); transition: translate 0.12s, scale 0.12s, rotate 0.12s, box-shadow 0.12s; }
-.game.arena .hand.fan .hslot.hov ~ .hslot .hcard > :is(img, .txtcard) { translate: 16px 0; }
-.game.arena .hand.fan .hslot:has(~ .hslot.hov) .hcard > :is(img, .txtcard) { translate: -16px 0; }
+.game.arena .hand.fan .hslot.hov ~ .hslot:not(.pin) .hcard > :is(img, .txtcard) { translate: 16px 0; }
+.game.arena .hand.fan .hslot:not(.pin):has(~ .hslot.hov) .hcard > :is(img, .txtcard) { translate: -16px 0; }
 .game.arena .hand.fan .hslot.hov .hcard.np > :is(img, .txtcard) { filter: brightness(0.78) grayscale(0.35); }
 
 /* ---------- Móvil: el primer toque eleva la carta (1,3×, por delante de las demás) y enseña su información ---------- */
@@ -1970,3 +1970,32 @@ html:has(body[data-screen='game']), body[data-screen='game'] { height: 100dvh; o
 #chatNote b { flex: none; }
 #chatNote span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .voz-menu .btn.block { text-align: left; line-height: 1.2; }
+
+/* ---------- PC: la mano con ratón ---------- */
+/* Hover: solo la imagen de la carta, a la izquierda; nunca recibe el ratón */
+.hpv { position: fixed; z-index: 26; pointer-events: none; isolation: isolate; opacity: 0; visibility: hidden; transition: opacity 0.12s, visibility 0s linear 0.12s; }
+.hpv.on { opacity: 1; visibility: visible; transition: opacity 0.12s; }
+.hpv > img, .hpv > .hpv-txt, .hpv > .hpv-ph { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 4.75% / 3.4%; }
+.hpv > img { object-fit: contain; opacity: 0; }
+.hpv.ok > img { opacity: 1; }
+.hpv.ok > .hpv-ph { visibility: hidden; }
+/* Mientras carga: un marcador del tamaño de la carta (nunca un hueco que salte) */
+.hpv-ph { background: linear-gradient(155deg, #22325e, #0b1430 70%); border: 1px solid rgba(127, 176, 255, 0.35); box-sizing: border-box; }
+.hpv-txt > * { width: 100%; height: 100%; }
+body.no-anim .hpv, body.no-anim .hpv.on { transition: none; }
+@media (prefers-reduced-motion: reduce) { .hpv, .hpv.on { transition: none; } }
+
+/* Clic: la carta elegida queda elevada y resaltada; las demás, al pasar el ratón, solo se elevan un poco */
+.game.arena .hand.fan .hslot.pin { z-index: 59; }
+.game.arena .hand.fan .hslot.pin .hcard > :is(img, .txtcard) { translate: 0 -30px; scale: 1.15; rotate: calc(-1 * var(--fa, 0deg)); box-shadow: 0 0 0 3px #7fb0ff, 0 16px 28px rgba(0, 0, 0, 0.7); transition: translate 0.12s, scale 0.12s, rotate 0.12s, box-shadow 0.12s; }
+.game.arena .hand.fan.has-pin .hslot.hov:not(.pin) .hcard > :is(img, .txtcard) { translate: 0 -14px; scale: 1.06; }
+
+/* Ventana de acciones de la carta elegida: flotante, sin capa oscura (el clic fuera la cierra) */
+#sheet.pin { pointer-events: none; }
+#sheet.pin .scrim { display: none; }
+body #sheet.pin .sheet { pointer-events: auto; position: fixed; right: auto; bottom: auto; margin: 0; max-width: none; padding-right: 0; border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 12px 34px rgba(0, 0, 0, 0.55); animation: none; }
+@media (prefers-reduced-motion: no-preference) { body:not(.no-anim) #sheet.pin .sheet { animation: pin-in 0.12s ease-out; } @keyframes pin-in { from { opacity: 0; transform: translateY(6px); } } }
+#sheet.pin .sheet-h h2 { font-size: 17px; }
+#sheet.pin .sheet-b { padding: 8px 12px 12px; gap: 8px; }
+#sheet.pin .card-detail.pin-acts { display: block; }
+#sheet.pin .card-detail.pin-acts .ibar { margin-top: 0; }

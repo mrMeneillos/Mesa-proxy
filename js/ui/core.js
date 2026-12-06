@@ -124,11 +124,12 @@ function paintSheet(opts) {
   // Si la hoja tiene campos de texto y la actualización viene de la red, no la redibujamos
   if (opts.fromNet && def.form && box.dataset.type === sh.type && box.firstChild) return;
   keepScroll(box, () => {
-    box.innerHTML = `<div class="scrim" data-a="sheetClose"></div><section class="sheet ${def.wide ? 'wide' : ''} ${(typeof def.cls === 'function' ? def.cls(sh) : def.cls) || ''}" role="dialog" aria-modal="true">
+    box.innerHTML = `<div class="scrim" data-a="sheetClose"></div><section class="sheet ${def.wide ? 'wide' : ''} ${(typeof def.cls === 'function' ? def.cls(sh) : def.cls) || ''}" role="dialog" aria-modal="${sh.pin ? 'false' : 'true'}">
       <header class="sheet-h"><h2>${def.title ? esc(def.title(sh)) : ''}</h2><button class="icon-btn" data-a="sheetClose" aria-label="Cerrar">${icon('x')}</button></header>
       <div class="sheet-b" data-keep="sheet-${sh.type}">${def.html(sh)}</div></section>`;
   });
-  box.className = 'open';
+  // pin: una ventana que no tapa la mesa (sin capa oscura; el clic fuera la cierra, ver game.js)
+  box.className = sh.pin ? 'open pin' : 'open';
   box.dataset.type = sh.type;
   def.after?.(sh);
 }

@@ -144,8 +144,8 @@ with sync_playwright() as pw:
     a.mouse.move(mb['x'] + mb['width'] - 20, mb['y'] + mb['height'] - 20)
     until(lambda: a.locator('.pay-hi').count() == 0, 3, 'al quitar el ratón se apaga')
     hand_click(a, 'Lightning Bolt')
-    a.wait_for_selector('.zoomv.pcv .zv-card', timeout=3000)
-    assert not sheet_open(a), 'el clic no abre las acciones'
+    a.wait_for_selector('.zoomv.pcv.info .zv-card', timeout=3000)
+    a.wait_for_selector('#sheet.open.pin [data-a=gCast]', timeout=3000)  # el clic abre su información y sus acciones
     assert a.locator('#app .board .cd.pay-hi').count() == 1
     shot(a, 'sim-00-pc-paga')
     hand_click(a, 'Lightning Bolt')
