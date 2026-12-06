@@ -32,14 +32,15 @@ MAT_JS = r"""() => {
     return /(auto|scroll)/.test(cs.overflowY) && e.scrollHeight > e.clientHeight + 1 && e.getClientRects().length;
   }).map((e) => e.className.toString().slice(0, 60));
   const hits = {};
-  for (const [k, sel] of Object.entries({ vida: '.side.mine .avatar .life', mando: '.side.mine .zpile.z-command', cementerio: '.side.mine .zpile.z-graveyard', biblioteca: '.side.mine .zpile.z-library' })) {
+  // En horizontal y en el PC (disposición «Arena») la vida, el mando y las pilas son capas planas encima del tapete
+  for (const [k, sel] of Object.entries({ vida: ':is(.side.mine .avatar, .mhud .por) .life', mando: ':is(.side.mine, .mhud) .zpile.z-command', cementerio: ':is(.side.mine, .mpiles) .zpile.z-graveyard', biblioteca: ':is(.side.mine, .mpiles) .zpile.z-library' })) {
     const el = document.querySelector('#app ' + sel);
     if (!el) { hits[k] = 'no está'; continue; }
     const b = el.getBoundingClientRect();
     const h = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
     hits[k] = el.contains(h) ? 'ok' : (h ? (h.closest('.hand') ? 'la mano' : h.closest('.hud, .hud-r, .g-top, .g-bar, .mebar') ? 'una barra' : h.className.toString().slice(0, 40)) : 'nada');
   }
-  return { r: [r.left, r.top, r.right, r.bottom], vw: innerWidth, vh: innerHeight, page: [se.scrollHeight, se.clientHeight, se.scrollTop], scrollers, hits,
+  return { ar: !!document.querySelector('#app .game.ar2'), r: [r.left, r.top, r.right, r.bottom], vw: innerWidth, vh: innerHeight, page: [se.scrollHeight, se.clientHeight, se.scrollTop], scrollers, hits,
     tops: [...document.querySelectorAll('#app *')].filter((e) => e.scrollTop || e.scrollLeft).length };
 }"""
 
@@ -50,7 +51,12 @@ def check(p, tag):
     time.sleep(0.5)
     m = p.evaluate(MAT_JS)
     l, t, r, b = m['r']
-    assert l >= -0.5 and t >= -0.5 and r <= m['vw'] + 0.5 and b <= m['vh'] + 0.5, (tag, 'el tapete se sale de la pantalla', m['r'], m['vw'], m['vh'])
+    if m['ar']:
+        # Disposición «Arena»: el plano llena la pantalla de arriba abajo y, como la perspectiva estrecha su borde de
+        # arriba, es algo más ancho que ella (sus lados de abajo quedan fuera, sin nada que tocar)
+        assert t >= -1.5 and b <= m['vh'] + 1.5 and abs(b - m['vh']) < 2 and abs(t) < 2 and l <= 0.5 and r >= m['vw'] - 0.5, (tag, 'el tapete no llena la pantalla', m['r'], m['vw'], m['vh'])
+    else:
+        assert l >= -0.5 and t >= -0.5 and r <= m['vw'] + 0.5 and b <= m['vh'] + 0.5, (tag, 'el tapete se sale de la pantalla', m['r'], m['vw'], m['vh'])
     assert m['page'][0] <= m['page'][1] and m['page'][2] == 0, (tag, 'la página se desplaza', m['page'])
     assert not m['scrollers'], (tag, 'hay elementos con scroll', m['scrollers'])
     assert all(v == 'ok' for v in m['hits'].values()), (tag, 'algo tapa la vida, el mando o las pilas', m['hits'])
@@ -81,10 +87,11 @@ def check(p, tag):
       const slots = [...hand.querySelectorAll('.hslot')].map((s) => s.getBoundingClientRect());
       const hb = hand.getBoundingClientRect();
       const left = Math.min(...slots.map((s) => s.left));
-      out.push(field(document.elementFromPoint(Math.max(2, left - 20), hb.bottom - 30)));
+      // (en el PC la mano asoma desde el borde: parte de su caja queda fuera de la pantalla)
+      out.push(field(document.elementFromPoint(Math.max(2, left - 20), Math.min(hb.bottom, innerHeight) - 30)));
       // El hueco más ancho entre los botones de la barra de arriba (en el centro de su altura)
       const hud = document.querySelector('#app :is(.hud, .g-top)').getBoundingClientRect();
-      const rs = [...document.querySelectorAll('#app :is(.hud, .hud-r) > *, #app .g-top > :not(.g-title), #music')]
+      const rs = [...document.querySelectorAll('#app :is(.hud, .hud-r) > *, #app .g-top > :not(.g-title), #music, #app .otabs, #app .ophud > .por, #app .ophud .ohand')]
         .map((e) => e.getBoundingClientRect()).filter((r) => r.width && r.height && r.top < hud.top + 30).sort((a, b) => a.left - b.left);
       let best = null;
       for (let i = 1; i < rs.length; i++) {

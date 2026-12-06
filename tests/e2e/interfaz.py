@@ -99,6 +99,8 @@ def step(msg):
 
 def page_for(browser, name, w, h, mobile):
     ctx = browser.new_context(viewport={'width': w, 'height': h}, device_scale_factor=2 if mobile else 1, is_mobile=mobile, has_touch=mobile, locale='es-ES')
+    # Las pruebas juegan con «Aplicar las reglas» y «Automatizaciones» (en la app salen desactivadas por defecto)
+    ctx.add_init_script("for (const k of ['reglasOn', 'autoOn']) if (localStorage.getItem('mtgprox.' + k) === null) localStorage.setItem('mtgprox.' + k, 'true')")
     ctx.add_init_script(f"if (!localStorage.getItem('mtgprox.settings')) localStorage.setItem('mtgprox.settings', JSON.stringify({json.dumps(dict(NET, name=name))}))")
     ctx.add_init_script(SPY)
     ctx.add_init_script(TOASTS)
@@ -193,6 +195,15 @@ def to_main1(host, p):
         do(p, {'type': 'next'})
     until(lambda: phase_k(host) == 3, 5, 'fase principal 1')
     time.sleep(0.4)
+
+
+def view_rival(p, host, name):
+    """Enseña el lado de ese rival enfrente (con su pestaña, si hay varios rivales)."""
+    rid = pid_of(host, name)
+    tab = p.locator(f'#app .otabs .tab[data-id="{rid}"]')
+    if tab.count() and p.locator(f'#app :is(.ophud, .rival)[data-id="{rid}"]').count() == 0:
+        tab.click()
+    p.wait_for_selector(f'#app :is(.ophud, .rival)[data-id="{rid}"]', timeout=4000)
 
 
 def visible_on_top(p, sel):
@@ -404,7 +415,7 @@ def run_ui(browser):
     put(host, 'Marta', 'Grizzly Bears', 'battlefield')
     time.sleep(0.6)
 
-    step('Panel derecho minimizado: solo Robar carta y la acción principal; ampliado: Aprendiz, maná, efecto global y Pasar turno')
+    step('Botones de abajo a la derecha: Robar carta, Pasar turno y la acción principal; el panel ampliado añade Aprendiz, maná y efecto global')
     for p in (ana, luis):
         assert 'rp-max' not in p.get_attribute('#app .game', 'class')
         assert p.locator('#app .rp-ex').get_attribute('inert') is not None
@@ -413,6 +424,16 @@ def run_ui(browser):
         assert visible_on_top(p, '#app .g-bar [data-a=gDraw]'), 'Robar carta se ve'
         assert p.locator('#app .g-bar [data-a=gDraw]').get_attribute('aria-label') == 'Robar carta'
     assert visible_on_top(ana, '#app .g-bar [data-a=nextPhase]')
+    # En tu turno, «Pasar turno» siempre a la vista (con texto); en el PC todos los botones llevan su texto
+    assert visible_on_top(ana, '#app .g-bar [data-a=endTurn]') and ana.inner_text('#app .g-bar [data-a=endTurn]').strip() == 'Pasar turno'
+    for sel in ('[data-a=gDraw]', '[data-a=nextPhase]'):
+        assert ana.evaluate(f"getComputedStyle(document.querySelector('#app .g-bar {sel} .nm')).display") != 'none', f'texto en {sel}'
+    assert 'Robar carta' in ana.inner_text('#app .g-bar [data-a=gDraw]')
+    # Uno encima de otro: Robar carta, Pasar turno y, abajo, la acción principal
+    ys = [box(ana, f'#app .g-bar {s}')['y'] for s in ('[data-a=gDraw]', '[data-a=endTurn]', '[data-a=nextPhase]')]
+    assert ys == sorted(ys), ys
+    # En el móvil, solo iconos (salvo «Pasar turno»)
+    assert luis.evaluate("getComputedStyle(document.querySelector('#app .g-bar [data-a=gDraw] .nm')).display") == 'none'
     # Robar funciona con el panel minimizado (en la fase principal pregunta, porque no es el paso de robar)
     n = G(host)['players'][0]['hand'] if G(host)['players'][0]['name'] == 'Ana' else player(host, 'Ana')['hand']
     ana.locator('#app .g-bar [data-a=gDraw]').click()
@@ -424,9 +445,9 @@ def run_ui(browser):
     ana.locator('#app .hud-r .rp-tog').click()
     ana.wait_for_selector('#app .game.rp-max')
     time.sleep(0.35)
+    ana.wait_for_function("!document.getAnimations().some((a) => a instanceof CSSTransition)", timeout=5000)
     for lbl in ('Modo Aprendiz', 'Maná disponible', 'Efecto global'):
         assert visible_on_top(ana, f'#app .rp-ex [aria-label="{lbl}"]'), lbl
-    assert visible_on_top(ana, '#app .rp-ex [data-a=endTurn]') and ana.inner_text('#app .rp-ex [data-a=endTurn]').strip() == 'Pasar turno'
     assert ana.locator('#app .rp-mana .bd').inner_text().strip() == '1', ana.inner_html('#app .rp-mana')
     assert ana.evaluate("JSON.parse(localStorage.getItem('mtgprox.settings')).rpMax") is True
     shot(ana, 'pc-03-panel-ampliado')
@@ -499,18 +520,30 @@ def run_layers(ana, luis, marta):
         vw, vh = p.viewport_size['width'], p.viewport_size['height']
         g = box(p, '#app .g-main')
         assert g['x'] <= 1 and g['y'] <= 1 and g['width'] >= vw - 2 and g['height'] >= vh - 2, f'el campo ocupa toda la pantalla: {g}'
-        pl = box(p, '#app .mesa3d .side.mine')
-        assert pl['x'] >= 0 and pl['y'] >= 0 and pl['x'] + pl['width'] <= vw + 1 and pl['y'] + pl['height'] <= vh + 1, f'tu tapete entero: {pl}'
+        # Tus filas, enteras en la pantalla; el tapete (el plano) cubre la pantalla de lado a lado y de arriba abajo
+        pl = box(p, '#app .mesa3d .side.mine .board')
+        assert pl['x'] >= 0 and pl['y'] >= 0 and pl['x'] + pl['width'] <= vw + 1 and pl['y'] + pl['height'] <= vh + 1, f'tus filas enteras: {pl}'
+        mp = box(p, '#app .mesa3d > .plane')
+        assert mp['x'] <= 1 and mp['x'] + mp['width'] >= vw - 1 and abs(mp['y']) <= 1.5 and abs(mp['y'] + mp['height'] - vh) <= 1.5, f'el tapete llena la pantalla: {mp}'
         bgs = p.evaluate("[...document.querySelectorAll('#app .game > :is(.hud, .hud-r, .rp, .hand, .ask)')].map((e) => [e.className, getComputedStyle(e).backgroundColor, getComputedStyle(e).backgroundImage, getComputedStyle(e).pointerEvents])")
         for cls, bc, bi, pe in bgs:
             assert bc in ('rgba(0, 0, 0, 0)', 'transparent') and bi == 'none' and pe == 'none', (cls, bc, bi, pe)
         # Un hueco entre los botones de arriba y otro junto a la mano: llegan al campo
         hb, rb = box(p, '#app .hud'), box(p, '#app .hud-r')
-        gaps = [((hb['x'] + hb['width'] + rb['x']) / 2, hb['y'] + hb['height'] / 2), (rb['x'] + 46, rb['y'] + 22)]
+        # El hueco más ancho de la fila de arriba (entre la barra, las pestañas, el retrato del rival y los botones)
+        tops = p.evaluate("""() => [...document.querySelectorAll('#app :is(.hud, .hud-r) > *, #app .otabs > *, #app .ophud > .por, #app .ophud .ohand')]
+          .map((e) => e.getBoundingClientRect()).filter((r) => r.width && r.top < 50).map((r) => [r.left, r.right]).sort((a, b) => a[0] - b[0])""")
+        best, edge = None, 0
+        for l, r in tops:
+            if l - edge > 16 and (not best or l - edge > best[1] - best[0]):
+                best = (edge, l)
+            edge = max(edge, r)
+        gaps = [((best[0] + best[1]) / 2, hb['y'] + hb['height'] / 2), (rb['x'] + 46, rb['y'] + 22)]
         hc = box(p, '#app .hand')
         cards = p.evaluate("[...document.querySelectorAll('#app .hand .hcard')].map((e) => e.getBoundingClientRect().toJSON())")
         left = min(c['x'] for c in cards)
-        gaps.append((max(hc['x'] + 4, left - 30), hc['y'] + hc['height'] - 30))
+        # (en el PC la mano asoma desde el borde: parte de su caja queda fuera de la pantalla)
+        gaps.append((left - 14, min(hc['y'] + hc['height'], vh) - 30))
         for x, y in gaps:
             hit = p.evaluate("([x, y]) => { const e = document.elementFromPoint(x, y); return [e?.closest('#app .g-main') ? 'campo' : (e?.getAttribute('class') || e?.tagName), (e?.getAttribute('class') || '').slice(0, 30)]; }", [x, y])
             assert hit[0] == 'campo', f'{p.name}: el punto {x:.0f},{y:.0f} no llega al campo: {hit}'
@@ -553,7 +586,11 @@ def run_hand(ana, luis, marta):
       const h = document.querySelector('#app .hand .hslot.hov'); const img = h.querySelector('.hcard > img');
       return { z: +getComputedStyle(h).zIndex, max: Math.max(...zs), tr: getComputedStyle(img).translate, sc: getComputedStyle(img).scale }; })()""")
     assert st['z'] == st['max'] and st['z'] > 0, f'queda por encima de todas: {st}'
-    assert '-30px' in st['tr'] and st['sc'].startswith('1.15'), f'sube y se amplía: {st}'
+    # En el PC la mano asoma desde el borde: la carta sube entera (lo que asoma más 30 px) y crece
+    ty = float(st['tr'].split()[-1].replace('px', '')) if st['tr'] not in ('none', '') else 0
+    assert ty <= -30 and st['sc'].startswith('1.15'), f'sube y se amplía: {st}'
+    hv = ana.evaluate("document.querySelector('#app .hand .hslot.hov .hcard > img').getBoundingClientRect().toJSON()")
+    assert hv['y'] >= 0 and hv['y'] + hv['height'] <= ana.viewport_size['height'] + 1, f'la carta elevada se ve entera: {hv}'
     shot(ana, 'pc-05-raton-pagable')
     # Al pasar a la vecina (aunque la elevada la tape en parte), se eleva la vecina
     ana.mouse.move(npt['x'], npt['y'], steps=4)
@@ -787,6 +824,7 @@ def run_symbols(ana, luis, marta):
     until(lambda: luis.locator(f'{cd} .cb.menos').count() == 1 and luis.locator(f'{cd} .cb.mas').count() == 0, 5, 'queda la marca roja')
     assert 'down' in luis.locator(f'{cd} .pt').get_attribute('class'), 'la F/R baja en rojo'
     # Los demás la ven, pero no la pueden tocar
+    view_rival(ana, host, 'Luis')
     until(lambda: ana.locator(f'#app .cd[data-i="{iid}"] .cb.menos').count() >= 1, 5, 'Ana ve la marca de Luis')
     assert ana.locator(f'#app .cd[data-i="{iid}"] .cb[data-a]').count() == 0
     # Con cuatro tipos: dos marcas y «+2»
@@ -1162,8 +1200,8 @@ def run_backs(ana, luis, marta):
     color = host.evaluate(f"window.__mesa.S.room.game.players.find((p) => p.id === '{lid}').color")
     # Ana (PC, con las manos de los rivales boca abajo) y Marta (tocando la ficha de Luis: su lado de la mesa, con su
     # biblioteca boca abajo)
-    marta.locator(f'#app .otok[data-id="{lid}"] .nm').click()
-    marta.wait_for_selector('#app .game.focus', timeout=4000)
+    marta.locator(f'#app .otabs .tab[data-id="{lid}"]').click()
+    marta.wait_for_selector(f'#app .ophud[data-id="{lid}"]', timeout=4000)
     for p in (ana, marta):
         def all_use():
             r = p.evaluate(f"""(() => {{ const bs = [...document.querySelectorAll('#app .back')].filter((b) => b.classList.contains('bk-p-{lid}') || [...b.classList].some((c) => /^p\\d+$/.test(c) && c === 'p' + (window.__mesa.S.room.view.players.find((x) => x.id === '{lid}')?.color ?? -1)));
@@ -1248,7 +1286,7 @@ def run_leave(ana, luis, marta, code):
 
 def run_shots(ana, luis):
     step('Capturas en 640 × 360 y 1920 × 1080: sin solapes entre las esquinas, la fase, la música y la mano')
-    sels = ['#app .hud > :not(.music-slot)', '#app .hud-r > *', '#music', '#app .g-act .g-bar > *', '#app .hand .hcard', '#app .ask']
+    sels = ['#app .hud > :not(.music-slot)', '#app .hud-r > *', '#music', '#app .g-act .g-bar > *', '#app .hand .hcard', '#app .ask', '#app .otabs', '#app .ophud > .por', '#app .mhud', '#app .arp']
     for p, tag in ((luis, '640x360'), (ana, '1920x1080')):
         close_sheets(p)
         p.mouse.move(5, 5) if not p.mobile else None

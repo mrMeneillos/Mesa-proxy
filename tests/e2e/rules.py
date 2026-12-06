@@ -129,6 +129,8 @@ pages = {}
 
 def ctx_page(browser, name):
     ctx = browser.new_context(viewport={'width': 360, 'height': 780}, device_scale_factor=2, is_mobile=True, has_touch=True, locale='es-ES')
+    # Las pruebas juegan con «Aplicar las reglas» y «Automatizaciones» (en la app salen desactivadas por defecto)
+    ctx.add_init_script("for (const k of ['reglasOn', 'autoOn']) if (localStorage.getItem('mtgprox.' + k) === null) localStorage.setItem('mtgprox.' + k, 'true')")
     ctx.add_init_script(f"localStorage.setItem('mtgprox.settings', JSON.stringify({json.dumps(dict(NET, name=name))}))")
     # Guarda los avisos que van saliendo (duran unos segundos en pantalla)
     ctx.add_init_script("""window.addEventListener('DOMContentLoaded', () => { window.__toasts = []; if (!document.getElementById('toasts')) return; new MutationObserver(() => { document.querySelectorAll('#toasts .toast').forEach((t) => { if (!t.dataset.seen) { t.dataset.seen = 1; window.__toasts.push(t.textContent); } }); }).observe(document.getElementById('toasts'), { childList: true }); });""")
@@ -265,7 +267,7 @@ def fetch(p, items):
                 time.sleep(0.25)
             continue
         # Se descartó: está en el cementerio
-        p.locator('[data-a=zone][data-z=graveyard]').first.click()
+        p.locator(f'[data-a=zone][data-z=graveyard][data-id="{p.evaluate("window.__mesa.S.room.view.me")}"]').first.click()
         loc = p.locator(f'#sheet .gcard:has(img[alt="{nm}"])')
         assert loc.count(), f'{nm} no está en la biblioteca, la mano ni el cementerio de {p.name}'
         loc.first.click()
@@ -855,7 +857,7 @@ def rules_game(host, X, Y, tag):
     assert 'Goblin Electromancer −1' in X.inner_text('#sheet'), X.inner_text('#sheet')
     sheet_btn(X, 'Lanzar')
     settle(host, [X, Y])
-    X.locator('[data-a=zone][data-z=graveyard]').first.click()
+    X.locator(f'[data-a=zone][data-z=graveyard][data-id="{X.evaluate("window.__mesa.S.room.view.me")}"]').first.click()
     X.locator('#sheet .gcard:has(img[alt="Think Twice"])').first.click()
     sheet_btn(X, 'Lanzar')
     X.wait_for_selector('#sheet .fxl')

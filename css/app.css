@@ -1979,9 +1979,9 @@ html:has(body[data-screen='game']), body[data-screen='game'] { height: 100dvh; o
    fitAr() (js/ui/game.js) coloca las filas del campo en el hueco que dejan (--pt, --pb, --ps) y las cartas de cada
    fila toman el tamaño de su alto (unidades cqh: cada fila es un contenedor).
    ========================================================================== */
-.game.ar2 { --tilt: 13deg; --hw: clamp(70px, 11.5dvh, 150px); --side: 220px; }
-.game.ar2.hand-s { --hw: clamp(60px, 9.5dvh, 124px); }
-.game.ar2.hand-l { --hw: clamp(84px, 14dvh, 180px); }
+#app .game.arena.ar2 { --tilt: 13deg; --hw: clamp(70px, 11.5dvh, 150px); --side: 220px; }
+#app .game.arena.ar2.hand-s { --hw: clamp(60px, 9.5dvh, 124px); }
+#app .game.arena.ar2.hand-l { --hw: clamp(84px, 14dvh, 180px); }
 .game.ar2 > .g-main { top: 0; left: 0; right: 0; bottom: 0; isolation: isolate; }
 .game.ar2 .mesa3d.ar { position: absolute; inset: 0; padding: 0; overflow: visible; perspective: 1000px; perspective-origin: 50% 30%; }
 .game.ar2 .mesa3d.ar > .plane { position: relative; box-sizing: border-box; display: flex; flex-direction: column; min-height: 0; height: 100%; margin: 0; padding: 0; gap: 0; border: 0; border-radius: 0; background: none; transform-origin: 50% 100%; transform: translateY(var(--pull, 0px)) rotateX(var(--tilt)); }
@@ -2069,14 +2069,17 @@ html:has(body[data-screen='game']), body[data-screen='game'] { height: 100dvh; o
 .game.ar2 > .mhud { position: absolute; z-index: 19; left: 50%; transform: translateX(-50%); bottom: calc(var(--hand-top, 90px) + 8px); display: flex; align-items: center; gap: 12px; }
 .game.ar2 > .mhud > .zpile { --pw: 34px; }
 
-/* Tu mano asoma desde el borde de abajo (al estilo Arena) y sube entera al pasar el ratón */
-.game.ar2 > .hand { left: var(--side); right: var(--side); bottom: 0; height: calc(var(--hw) * 1.396 + 40px); padding: 10px 8px 0; z-index: 21; translate: 0 calc(var(--hw) * 1.396 * 0.58); transition: translate 0.18s ease-out, left 0.25s, right 0.25s; }
-.game.ar2 > .hand:is(:hover, :has(.hslot.sel, .hslot.hov)), body.hand-drag .game.ar2 > .hand { translate: 0 -6px; }
+/* Tu mano asoma desde el borde de abajo (al estilo Arena): al pasar el ratón por una carta, esa carta sube entera
+   (las demás se quedan en su sitio, así ninguna se mueve bajo el ratón) */
+.game.ar2 > .hand { left: var(--side); right: var(--side); bottom: 0; height: calc(var(--hw) * 1.396 + 40px); padding: 10px 8px 0; z-index: 21; translate: 0 calc(var(--hw) * 1.396 * 0.58); transition: left 0.25s, right 0.25s; }
 .game.ar2 > .hand.fan { align-items: flex-end; justify-content: center; }
+.game.ar2.split > .hand.fan .hslot.hov .hcard > :is(img, .txtcard) { translate: 0 calc(var(--hw) * -0.81 - 30px); }
+.game.ar2.split > .hand.fan .hslot.sel .hcard > :is(img, .txtcard) { translate: 0 calc(var(--hw) * -0.81 - 30px); scale: 1.15; }
 
 /* Botones de acción, abajo a la derecha y uno encima de otro; en el PC, con icono y texto */
 .game.ar2 > .rp { top: auto; bottom: calc(var(--safe-b) + 12px); right: calc(var(--safe-r) + 12px); width: auto; max-width: min(46vw, 420px); display: flex; flex-direction: column; align-items: flex-end; gap: 10px; }
-.game.ar2 > .rp .rp-ex { width: auto; justify-content: flex-end; }
+.game.ar2 > .rp .rp-ex { width: auto; justify-content: flex-end; transition: opacity 0.2s; }
+.game.ar2.rp-max > .rp .rp-ex { max-height: none; }
 .game.ar2 > .rp .g-bar { display: flex; flex-direction: column; align-items: stretch; gap: 8px; width: auto; }
 .game.ar2.split > .rp .g-bar .btn { display: flex; align-items: center; justify-content: flex-start; gap: 10px; width: 100%; min-width: 210px; height: auto; min-height: 52px; padding: 6px 16px; border-radius: 12px; font: 600 16px/1.2 system-ui, sans-serif; white-space: nowrap; }
 .game.ar2.split > .rp .g-bar .ib .nm { display: block; position: static; transform: none; order: 1; font-size: inherit; color: inherit; }
@@ -2111,9 +2114,9 @@ html:has(body[data-screen='game']), body[data-screen='game'] { height: 100dvh; o
 .ztabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 10px; }
 .ztabs .chip { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; }
 .ztabs .chip .ic { width: 16px; height: 16px; }
-.game.ar2.wide { --tilt: 11deg; --hw: clamp(42px, 13dvh, 80px); }
-.game.ar2.wide.hand-s { --hw: clamp(38px, 11dvh, 70px); }
-.game.ar2.wide.hand-l { --hw: clamp(48px, 16dvh, 96px); }
+#app .game.arena.ar2.wide { --tilt: 11deg; --hw: clamp(42px, 13dvh, 80px); }
+#app .game.arena.ar2.wide.hand-s { --hw: clamp(38px, 11dvh, 70px); }
+#app .game.arena.ar2.wide.hand-l { --hw: clamp(48px, 16dvh, 96px); }
 /* Tu lado algo más alto que el del rival (sus cartas se ven al tocarlas) */
 .game.ar2.wide .mesa3d.ar .side.mine { flex-grow: 1.25; }
 .game.ar2.wide .mesa3d.ar .brow.zrow.lands { flex-grow: 0.8; }
@@ -2150,7 +2153,9 @@ html:has(body[data-screen='game']), body[data-screen='game'] { height: 100dvh; o
 .game.ar2.wide > .mhud .por { --pf: 34px; --pl: 44px; gap: 4px; }
 .game.ar2.wide > .mhud > .zpile { --pw: 24px; }
 /* La mano, entera por encima de la zona del gesto del sistema; compacta y solapada */
-.game.ar2.wide > .hand { bottom: calc(var(--safe-b) + 22px); height: calc(var(--hw) * 1.396 + 14px); padding: 8px 4px 0; translate: none; }
+.game.ar2.wide > .hand { bottom: calc(var(--safe-b) + 24px); height: calc(var(--hw) * 1.396 + 14px); padding: 8px 4px 0; translate: none; }
+/* Abanico más plano en el móvil girado: las cartas de los extremos no bajan hasta la zona del gesto */
+.game.ar2.wide > .hand .hslot { transform: translateY(calc(var(--fy, 0px) * 0.35)) rotate(calc(var(--fa, 0deg) * 0.6)); }
 .game.ar2.wide > .hand:is(:hover, :has(.hslot.sel, .hslot.hov)), body.hand-drag .game.ar2.wide > .hand { translate: none; }
 /* Botones: solo iconos («Pasar turno», con texto); la acción principal, más grande */
 .game.ar2.wide > .rp { bottom: calc(var(--safe-b) + 10px); right: calc(var(--safe-r) + 8px); gap: 6px; max-width: 50vw; }
@@ -2181,10 +2186,10 @@ html:has(body[data-screen='game']), body[data-screen='game'] { height: 100dvh; o
 }
 
 /* ---------- Rivales: solo uno enfrente, con una pestaña por rival ---------- */
-.otabs .tab { position: relative; display: inline-flex; align-items: center; gap: 6px; flex: none; min-width: 44px; min-height: 44px; height: 44px; max-width: none; padding: 0 6px 0 10px; border-radius: 22px; border: 2px solid color-mix(in srgb, var(--pcol, #4fb0ff) 55%, transparent); background: rgba(10, 20, 48, 0.86); color: var(--ink); cursor: pointer; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45); grid-template-columns: none; }
+.otabs .tab { position: relative; display: inline-flex; align-items: center; gap: 6px; flex: none; min-width: 44px; min-height: 44px; height: 44px; max-width: none; padding: 0 6px 0 10px; border-radius: 22px; border: 2px solid color-mix(in srgb, var(--pcol, #4fb0ff) 55%, transparent); background: linear-gradient(rgba(10, 20, 48, 0.78), rgba(10, 20, 48, 0.78)), var(--omat, none) center / cover, rgba(10, 20, 48, 0.86); color: var(--ink); cursor: pointer; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45); grid-template-columns: none; }
 .otabs .tab .nm { font-weight: 700; font-size: 14px; max-width: 9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .otabs .tab .tlife { display: grid; place-items: center; min-width: 32px; height: 32px; padding: 0 4px; border-radius: 16px; background: var(--op-bg); border: 1px solid var(--op-line); color: var(--op-ink); font: 700 15px/1 system-ui, sans-serif; }
-.otabs .tab.viewed { border-color: #ffcf5a; background: rgba(40, 52, 96, 0.96); box-shadow: 0 0 0 2px rgba(255, 207, 90, 0.4), 0 4px 14px rgba(0, 0, 0, 0.5); }
+.otabs .tab.viewed { border-color: #ffcf5a; background: linear-gradient(rgba(40, 52, 96, 0.7), rgba(40, 52, 96, 0.7)), var(--omat, none) center / cover, rgba(40, 52, 96, 0.96); box-shadow: 0 0 0 2px rgba(255, 207, 90, 0.4), 0 4px 14px rgba(0, 0, 0, 0.5); }
 .otabs .tab.out { opacity: 0.55; }
 .otabs .tab.off .nm { text-decoration: line-through; }
 .otabs .tab .tdot { position: absolute; left: 2px; top: 2px; width: 11px; height: 11px; border-radius: 50%; background: #ff8a2a; box-shadow: 0 0 0 2px #10183a, 0 0 8px #ff8a2a; }

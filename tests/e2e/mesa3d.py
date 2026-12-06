@@ -64,6 +64,8 @@ pages = {}
 
 def ctx_page(browser, name, anim=False):
     ctx = browser.new_context(viewport={'width': 360, 'height': 780}, device_scale_factor=2, is_mobile=True, has_touch=True, locale='es-ES')
+    # Las pruebas juegan con «Aplicar las reglas» y «Automatizaciones» (en la app salen desactivadas por defecto)
+    ctx.add_init_script("for (const k of ['reglasOn', 'autoOn']) if (localStorage.getItem('mtgprox.' + k) === null) localStorage.setItem('mtgprox.' + k, 'true')")
     # Los ajustes de prueba se ponen la primera vez; después se respetan los cambios (p. ej. el tapete elegido)
     ctx.add_init_script(f"if (!localStorage.getItem('mtgprox.settings')) localStorage.setItem('mtgprox.settings', JSON.stringify({json.dumps(dict(NET, name=name, anim=anim))}))")
     ctx.add_init_script(SPY)
@@ -285,51 +287,52 @@ def table_game(n, browser_pages):
     aid = pid_of(a, 'Ana')
     b = ps[1]
 
-    # ---------- fichas de los rivales en vertical ----------
+    # ---------- vertical: un rival enfrente y, con varios, una pestaña por rival ----------
+    tabs = n - 1 if n > 2 else 0
     for p in ps:
-        assert p.locator('.players.opps .otok').count() == n - 1, f'{p.name}: fichas {p.locator(".players.opps .otok").count()}'
+        assert p.locator('.otabs .tab').count() == tabs, f'{p.name}: pestañas {p.locator(".otabs .tab").count()}'
         assert p.locator('.pbar .phase em').count() == 1 and p.locator('.pbar .stk').count() == 1
         assert p.locator('.mesa3d .plane .side.mine .board.me').count() == 1
+        assert p.locator('.mesa3d.both .plane > .side.opp + .midline + .side.mine').count() == 1, 'tu lado y, enfrente, el de un rival'
+        assert p.locator('.rival .ohand').count() == 1 and p.locator('.rival .rclose').count() == 0, 'siempre hay un rival enfrente (sin ✕)'
         assert p.locator('.side.mine .piles .zone').count() == 4, 'pila, exilio, cementerio y biblioteca'
         assert p.locator('.side.mine .strip .pchip.me .life').count() == 1, 'tu vida, junto a tu zona de mando'
         no_overflow(p, f'{tag} vertical {p.name}')
         min_44(p, f'{tag} vertical {p.name}')
     if n >= 5:
-        assert a.locator('.players.opps.many').count() == 1, 'con 4 rivales o más, la fila se desplaza'
-        assert a.evaluate("getComputedStyle(document.querySelector('.players.opps')).scrollSnapType").startswith('x')
+        assert a.evaluate("getComputedStyle(document.querySelector('.otabs')).overflowX") in ('auto', 'scroll'), 'con muchos rivales, la fila se desliza'
     # El tablero se inclina y la mano no
     tr = a.evaluate("getComputedStyle(document.querySelector('.mesa3d .plane')).transform")
     assert tr.startswith('matrix3d'), f'el tablero va inclinado en 3D: {tr}'
     assert a.evaluate("getComputedStyle(document.querySelector('.hand')).transform") == 'none'
-    # Orden de turno: la primera ficha es el siguiente jugador
     order = [p['id'] for p in G(a)['players']]
     i = order.index(aid)
-    assert a.locator('.players.opps .otok').first.get_attribute('data-id') == order[(i + 1) % n]
-    # El jugador activo lleva el borde resaltado
     act = G(a)['turn']['active']
+    if tabs:
+        # Orden de turno: la primera pestaña es el siguiente jugador; el que juega su turno lleva el punto naranja
+        assert a.locator('.otabs .tab').first.get_attribute('data-id') == order[(i + 1) % n]
+        for p in ps:
+            if act != pid_of(a, p.name):
+                assert p.locator(f'.otabs .tab.active[data-id="{act}"] .tdot').count() == 1
+    # Se ve el rival que juega su turno (o, en tu turno, el siguiente en la mesa)
     for p in ps:
-        assert p.locator(f'.pchip.active[data-id="{act}"]').count() == 1
+        me_id = pid_of(a, p.name)
+        want = act if act != me_id else order[(order.index(me_id) + 1) % n]
+        until(lambda: p.locator('.rival').get_attribute('data-id') == want, 4, f'{p.name} ve al rival que toca')
     shot(a, f'{tag}-01-vertical')
-
-    # ---------- rival ampliado: se abre, se desliza al siguiente y se cierra ----------
-    a.locator('.players.opps .otok').first.click()
-    a.wait_for_selector('.rival .rclose')
-    first = a.locator('.rival').get_attribute('data-id')
-    assert a.locator('.players.opps.mini .otok.mini').count() == n - 1
-    assert a.locator('.rival .ohand').count() == 1 and a.locator('.mesa3d.both .side.opp .zone[data-z=graveyard]').count() == 1
-    # Los dos lados en el mismo tapete inclinado, con una línea en medio
-    assert a.locator('.mesa3d.both .plane > .side.opp + .midline + .side.mine').count() == 1
-    assert a.evaluate("getComputedStyle(document.querySelector('.mesa3d.both .plane')).transform").startswith('matrix3d')
-    no_overflow(a, f'{tag} rival ampliado')
-    min_44(a, f'{tag} rival ampliado')
-    shot(a, f'{tag}-02-rival')
+    no_overflow(a, f'{tag} rival enfrente')
     if n > 2:
+        # Las pestañas cambian de rival; deslizar el dedo sobre su lado pasa al siguiente
+        first = a.locator('.rival').get_attribute('data-id')
+        other = [t for t in a.locator('.otabs .tab').evaluate_all('(ts) => ts.map((t) => t.dataset.id)') if t != first][0]
+        a.locator(f'.otabs .tab[data-id="{other}"]').click()
+        until(lambda: a.locator('.rival').get_attribute('data-id') == other, 3, 'la pestaña enseña a ese rival')
+        assert a.locator(f'.otabs .tab.viewed[data-id="{other}"]').count() == 1
         box = a.locator('.mesa3d.both .side.opp').bounding_box()
         y = box['y'] + box['height'] / 2
         swipe(a, box['x'] + box['width'] * 0.8, box['x'] + box['width'] * 0.2, y)
-        until(lambda: a.locator('.rival').get_attribute('data-id') != first, 3, 'deslizar pasa al siguiente rival')
-    a.locator('.rival .rclose').click()
-    a.wait_for_selector('.rival', state='detached')
+        until(lambda: a.locator('.rival').get_attribute('data-id') != other, 3, 'deslizar pasa al siguiente rival')
+    shot(a, f'{tag}-02-rival')
 
     # ---------- barajar: los demás lo ven, pero no reciben el orden ----------
     a.locator('.zone.lib').first.click()
@@ -354,17 +357,13 @@ def table_game(n, browser_pages):
     assert want['graveyard'] == 3 and want['exile'] == 2, want
     assert pile_counts(a, aid) == want, (pile_counts(a, aid), want)
     for p in ps[1:]:
-        # En su ficha: la biblioteca y el cementerio
-        chip = p.locator(f'.players.opps .otok[data-id="{aid}"]')
-        until(lambda: chip.locator('.gyt b').inner_text() == str(want['graveyard']), 4, f'cementerio de Ana en la ficha de {p.name}')
-        assert chip.locator('.mini').first.inner_text().split()[1] == str(want['library']), chip.inner_text()
-        # Y en su campo ampliado, las pilas
-        chip.click()
+        # Su lado enfrente (con su pestaña, si hay varios rivales): sus pilas
+        if n > 2:
+            p.locator(f'.otabs .tab[data-id="{aid}"]').click()
         p.wait_for_selector(f'.rival[data-id="{aid}"]')
         until(lambda: pile_counts(p, aid) == want, 4, f'pilas de Ana en el móvil de {p.name}: {pile_counts(p, aid)} != {want}')
         if p is b:
             shot(p, f'{tag}-03-pilas-ana')
-        p.locator('.rival .rclose').click()
     # El cementerio se abre al tocarlo, con la lista completa
     a.locator(f'.zone[data-z=graveyard][data-id="{aid}"]').click()
     a.wait_for_selector('#sheet.open')
@@ -372,41 +371,27 @@ def table_game(n, browser_pages):
     close_sheets(a)
     shot(a, f'{tag}-04-pilas')
 
-    # ---------- horizontal (móvil girado) y PC ----------
+    # ---------- horizontal (móvil girado) y PC: disposición «Arena», un rival enfrente ----------
     for (w, h, lay) in ((844, 390, 'wide'), (1280, 800, 'split')):
         for p in (a, ps[-1]):
             p.set_viewport_size({'width': w, 'height': h})
-            p.wait_for_selector(f'.game.{lay}', timeout=5000)
+            p.wait_for_selector(f'.game.{lay}.ar2', timeout=5000)
             no_overflow(p, f'{tag} {lay} {p.name}')
-            if lay == 'split':
-                if n == 2:
-                    assert p.locator('.mesa3d.both .side.opp').count() == 1, 'con un rival, los dos en el mismo tapete'
-                else:
-                    assert p.locator('.seat-b .side.opp').count() == n - 1
-                assert p.locator('.half.mine .board.me').count() == 1
-            else:
-                assert p.locator('.table .seat .otok').count() == n - 1
-            if not p.locator('.seat.sm').count():
-                shot(p, f'{tag}-05-{lay}-{p.name}')
-                continue
-            mine = p.locator('.seat.sm').bounding_box()
-            if n == 3 or n == 4:
-                # dos rivales: a izquierda y derecha; tres: izquierda, enfrente y derecha
-                assert p.locator('.seat.sl').bounding_box()['x'] < mine['x'] and p.locator('.seat.sr').bounding_box()['x'] > mine['x']
-            if n == 4 or (n == 2 and lay != 'wide'):
-                assert p.locator('.seat.st').bounding_box()['y'] < mine['y']
-            if n == 2 and lay == 'wide':
-                # con un solo rival en el móvil girado, su ficha a la izquierda: el tapete gana alto
-                assert p.locator('.seat.sl').bounding_box()['x'] < mine['x']
+            assert p.locator('.mesa3d.both .side.opp').count() == 1, 'un solo rival enfrente, en el mismo tapete'
+            assert p.locator('.half.mine .board.me').count() == 1
+            assert p.locator('.otabs .tab').count() == (n - 1 if n > 2 else 0)
+            assert p.locator('.ophud .por .life').count() == 1 and p.locator('.mhud .por .life').count() == 1
+            assert p.locator('.mpiles .z-library').count() == 1 and p.locator('.opiles .z-library').count() == 1
+            # El rival que se ve es el de su retrato y sus pilas
+            seen = p.locator('.ophud').get_attribute('data-id')
+            assert p.locator(f'.opiles[data-id="{seen}"]').count() == 1 and p.locator(f'.mesa3d .side.opp[data-id="{seen}"]').count() == 1
             shot(p, f'{tag}-05-{lay}-{p.name}')
-        # En el móvil girado, tocar una ficha amplía ese rival
-        if lay == 'wide':
-            a.locator('.table .seat .otok').first.click()
-            a.wait_for_selector('.game.wide.focus .rival')
-            no_overflow(a, f'{tag} wide rival')
-            shot(a, f'{tag}-06-wide-rival')
-            a.locator('.rival .rclose').click()
-            a.wait_for_selector('.rival', state='detached')
+        if n > 2:
+            other = [t for t in a.locator('.otabs .tab').evaluate_all('(ts) => ts.map((t) => t.dataset.id)') if t != a.locator('.ophud').get_attribute('data-id')][0]
+            a.locator(f'.otabs .tab[data-id="{other}"]').click()
+            a.wait_for_selector(f'.ophud[data-id="{other}"]')
+            no_overflow(a, f'{tag} {lay} otro rival')
+            shot(a, f'{tag}-06-{lay}-otro-rival')
     for p in (a, ps[-1]):
         p.set_viewport_size({'width': 360, 'height': 780})
     if n == 4:
@@ -542,7 +527,8 @@ def touch_drag(a):
           const el = h.querySelector(`.hcard[data-i="${iid}"]`);
           el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
           const r = el.getBoundingClientRect();
-          const z = document.querySelector('#app .game .half.mine').getBoundingClientRect();
+          // Hacia el centro de tus filas (en la disposición «Arena», tu lado del tapete llega por detrás de la mano)
+          const z = document.querySelector('#app .game .half.mine .board.me').getBoundingClientRect();
           const x0 = r.left + r.width / 2, y0 = r.top + r.height / 2, x1 = z.left + z.width / 2, y1 = z.top + z.height / 2;
           const at = (t, x, y) => el.dispatchEvent(new PointerEvent(t, { bubbles: true, cancelable: true, composed: true, pointerId: 78, pointerType: 'touch', isPrimary: true, button: 0, buttons: t === 'pointerup' ? 0 : 1, clientX: x, clientY: y }));
           const ev = (t, k) => at(t, x0 + ((x1 - x0) * k) / 12, y0 + ((y1 - y0) * k) / 12);

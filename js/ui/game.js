@@ -467,7 +467,8 @@ function rivalTabs(viewed) {
       const turn = p.id === v.turn.active;
       const atk = p.id === S.lastAtk;
       const label = `${p.name}: ${p.life} vida${p.life === 1 ? '' : 's'}${turn ? ', juega su turno' : ''}${atk ? ', el último que te atacó' : ''}${chipState(p)}`;
-      return `<button class="pchip otok tab ${chipCls(p, viewed)} ${atk ? 'atk' : ''}" role="tab" aria-selected="${p.id === viewed}" data-a="viewP" data-lp="tabName" data-id="${esc(p.id)}" aria-label="${esc(label)}" style="--pcol:${PALETTE[colorOf(p.id)].c}">
+      const mt = matFor(p.id, v);
+      return `<button class="pchip otok tab ${chipCls(p, viewed)} ${atk ? 'atk' : ''}" role="tab" aria-selected="${p.id === viewed}" data-a="viewP" data-lp="tabName" data-id="${esc(p.id)}" aria-label="${esc(label)}" style="--pcol:${PALETTE[colorOf(p.id)].c}${mt ? `;--omat:url('${esc(mt.url)}')` : ''}">
         ${turn ? '<i class="tdot" aria-hidden="true"></i>' : ''}<span class="nm" aria-hidden="true">${esc(full ? p.name : initialOf(p))}</span>${atk ? `<i class="tatk" aria-hidden="true">${ico('swords')}</i>` : ''}<b class="tlife" aria-hidden="true">${p.life}</b>
       </button>`;
     })
@@ -1980,7 +1981,8 @@ function arBands(g) {
   const gr = g.getBoundingClientRect();
   // Dónde asoma la mano en reposo (si está subida porque el ratón está encima, se deja lo de antes)
   const hand = g.querySelector(':scope > .hand');
-  if (hand && !hand.matches(':hover') && !hand.querySelector('.hslot.sel, .hslot.hov') && !document.body.classList.contains('hand-drag')) {
+  if (hand) {
+    // (el sitio de cada carta: el de la elegida o bajo el ratón no cambia aunque su imagen suba)
     let ht = Infinity;
     for (const el of hand.querySelectorAll(':scope > .hslot .hcard')) ht = Math.min(ht, el.getBoundingClientRect().top);
     setVar(g, '--hand-top', `${Math.round(Number.isFinite(ht) ? Math.max(0, gr.bottom - ht) : 24)}px`);
@@ -1997,7 +1999,7 @@ function arBands(g) {
   for (const r of rect(`:scope > .hand > .hslot${g.classList.contains('wide') ? '' : ', :scope > .mhud'}`)) bot = Math.max(bot, gr.bottom - r.top);
   // En el PC la mano asoma desde el borde: cuenta su parte visible, no la que queda fuera de la pantalla
   // En el móvil tu retrato va encima de los botones: se mide su alto
-  const bar = g.querySelector(':scope > .rp > .g-bar');
+  const bar = g.querySelector(':scope > .rp');
   if (bar) setVar(g, '--rp-h', `${Math.round(bar.getBoundingClientRect().height)}px`);
   // A los lados: arriba, las pilas del rival; abajo, tus pilas, tus botones (y en el móvil tu retrato)
   let so = 0;
@@ -2027,7 +2029,7 @@ function fitAr(g) {
   // que su borde de arriba, que se ve más estrecho por la perspectiva, llegue también a los dos lados
   let Hp = pl._ar?.Hp || H * 1.1;
   let Wp = W;
-  for (let k = 0; k < 5; k++) {
+  for (let k = 0; k < 8; k++) {
     Wp = W * (1 + (Hp * Math.sin(tilt)) / P) + 4;
     setSt(pl, 'width', `${Wp.toFixed(1)}px`);
     setSt(pl, 'left', `${((W - Wp) / 2).toFixed(1)}px`);
@@ -2035,9 +2037,8 @@ function fitAr(g) {
     setVar(pl, '--pull', `${(gmr.bottom - ct - Hp).toFixed(1)}px`);
     const R = pl.getBoundingClientRect();
     if (!R.height) return;
-    const d = H / R.height;
-    if (Math.abs(d - 1) < 0.002) break;
-    Hp *= d;
+    if (Math.abs(R.height - H) < 0.5) break;
+    Hp *= H / R.height;
   }
   // 2) Márgenes interiores: las filas, fuera de las capas de arriba, de abajo y de los lados. El borde de arriba del
   // primer lado y el de abajo del último solo dependen de su margen; se ajustan por pasos midiéndolos ya inclinados
@@ -4088,7 +4089,12 @@ setArrowSource(() => {
   const game = document.querySelector('#app .game');
   if (!game) return [];
   const el = (iid) => (iid ? game.querySelector(`.board .cd[data-i="${CSS.escape(iid)}"]`) : null);
-  const chip = (pid) => (pid ? game.querySelector(`.pchip[data-id="${CSS.escape(pid)}"]`) : null);
+  // Un jugador: su retrato (disposición «Arena»), su pestaña o su ficha, o su vida en el tapete (vertical)
+  const chip = (pid) => {
+    if (!pid) return null;
+    const q = CSS.escape(pid);
+    return game.querySelector(`.por[data-id="${q}"] .pface`) || game.querySelector(`.pchip[data-id="${q}"]`) || game.querySelector(`.side[data-id="${q}"] .avatar .life`);
+  };
   const out = [];
   for (const c of Object.values(v.cards)) {
     if (c.z !== 'battlefield') continue;

@@ -204,7 +204,7 @@ with sync_playwright() as pw:
         # El reverso no revela nada de la carta: ni imagen, ni texto, ni nombre
         assert el.inner_html().strip() == '' and not el.get_attribute('title') and not el.get_attribute('data-i')
     shot(a, '03-reversos-luis')
-    a.locator('.rival .rclose').click()
+    pass  # siempre hay un rival enfrente (sin ✕)
 
     # ---------- tapetes ----------
     step('El mismo tapete para el mismo jugador; tu imagen solo la ves tú')
@@ -223,7 +223,7 @@ with sync_playwright() as pw:
         p.wait_for_selector(f'.side.opp[data-id="{ids["Luis"]}"] .mat img')
         src = p.locator(f'.side.opp[data-id="{ids["Luis"]}"] .mat img').get_attribute('src')
         assert src.endswith(f"/img/mesa/{mats[0][ids['Luis']]}.webp"), src
-        p.locator('.rival .rclose').click()
+        pass  # siempre hay un rival enfrente (sin ✕)
     # La imagen subida no viaja por la red: ningún mensaje con datos de imagen (ni hacia el anfitrión ni desde él)
     for p in ps:
         rx = rx_all(p)
@@ -283,15 +283,16 @@ with sync_playwright() as pw:
         rx = rx_all(p)
         leaked = [i for i in hand if f'"{i}"' in rx]
         assert not leaked, f'{p.name} ha recibido cartas de la mano de Ana: {leaked}'
-        # En su ficha, la miniatura junto al número de cartas
-        assert p.locator(f'.players.opps .otok[data-id="{aid}"] .rvmini').count() == 1
+        # Mirando a Ana (con su pestaña), la carta boca arriba en su mano
+        p.locator(f'.otabs .tab[data-id="{aid}"]').click()
+        M.until(lambda: p.locator(f'.rival[data-id="{aid}"] .ohand .rvc').count() == 1, 4, f'{p.name} ve la carta revelada en la mano de Ana')
         assert any('Ana revela Serra Angel' in e['m'] for e in view(p)['log'])
     # El dueño ve el ojo en su carta (y a quién)
     assert hand_card(a, angel).locator('.eye').inner_text().strip() == 'Todos'
     shot(a, '05-ojo-revelada')
     # Luis la ve en el abanico de la mano de Ana (boca arriba, con la marca) y, al tocarla, en grande
     b.locator(f'.players.opps .otok[data-id="{aid}"]').click()
-    b.wait_for_selector('.rival .ohand .rvc')
+    b.wait_for_selector(f'.rival[data-id="{aid}"] .ohand .rvc')
     assert b.locator('.rival .ohand .rvc .rvtag').inner_text() == 'Revelada'
     assert b.locator('.rival .ohand .rvc img[alt="Serra Angel"]').count() == 1
     shot(b, '06-revelada-rival')
@@ -309,7 +310,7 @@ with sync_playwright() as pw:
     M.until(lambda: b.locator('.rival .ohand .rvc:not(.flip-out)').count() == 0, 3, 'Luis vuelve a ver dorsos')
     # El móvil de Luis olvida la carta (solo la conocía por el revelado)
     assert not b.evaluate("(id) => !!window.__mesa.S.room.defs?.get?.(id)", M.G(a)['cards'][angel]['def'])
-    b.locator('.rival .rclose').click()
+    pass  # siempre hay un rival enfrente (sin ✕)
 
     step('Revelar a un solo jugador: solo ese la recibe (los demás, ni el nombre)')
     # Una carta que solo tiene Ana y que nadie ha visto todavía

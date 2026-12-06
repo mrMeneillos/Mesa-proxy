@@ -49,6 +49,8 @@ def lives(p):
 
 def ctx_page(browser, name):
     ctx = browser.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2, is_mobile=True, has_touch=True, locale='es-ES')
+    # Las pruebas juegan con «Aplicar las reglas» y «Automatizaciones» (en la app salen desactivadas por defecto)
+    ctx.add_init_script("for (const k of ['reglasOn', 'autoOn']) if (localStorage.getItem('mtgprox.' + k) === null) localStorage.setItem('mtgprox.' + k, 'true')")
     ctx.add_init_script(f"localStorage.setItem('mtgprox.settings', JSON.stringify({json.dumps(dict(NET, name=name))}))")
     ctx.route(lambda u: '.scryfall.' in u or 'mymemory' in u or 'fonts.g' in u or 'images.unsplash.com' in u, handle)
     mock_youtube(ctx)
@@ -989,8 +991,10 @@ with sync_playwright() as pw:
     assert 'Daño de combate' in log_txt and 'Grizzly Bears muere' in log_txt, log_txt[:600]
     close_log(att)
     shot(att, '16c-after-combat')
-    # ver el campo del rival
-    a.locator('.pchip.otok').first.click()
+    # el campo del rival: siempre enfrente (con varios rivales, con su pestaña)
+    if a.locator('.otabs .tab').count():
+        a.locator('.otabs .tab').first.click()
+    assert a.locator('.mesa3d.both .side.opp').count() == 1
     time.sleep(0.2)
     shot(a, '17-view-opponent')
     # registro
@@ -1004,10 +1008,8 @@ with sync_playwright() as pw:
     # derecha la ayuda de la fase y el botón del panel; la mesa ocupa casi todo y las hojas salen por la derecha
     a.set_viewport_size({'width': 844, 'height': 390})
     a.wait_for_selector('.game.wide.arena .hud [data-a=gDrawer]', timeout=5000)
-    # (venía mirando el campo del rival: en el móvil girado solo se ve su lado; se cierra para ver el tuyo)
-    if a.locator('.rival .rclose').count():
-        a.locator('.rival .rclose').click()
-        a.wait_for_selector('.rival', state='detached')
+    # Disposición «Arena»: tu lado y, enfrente, el del rival en el mismo tapete
+    assert a.locator('#app .game.ar2 .mesa3d.both .side.opp').count() == 1 and a.locator('#app .mhud .life').count() == 1
     assert a.locator('#app .g-side').count() == 0, 'la columna izquierda fija desaparece'
     assert a.evaluate('document.documentElement.scrollWidth') <= 844
     # La mesa ocupa casi todo el alto entre la barra de arriba y la mano
@@ -1064,7 +1066,7 @@ with sync_playwright() as pw:
 
     # el anfitrión recarga la app: recupera la partida y el invitado se reconecta solo
     a.on('dialog', lambda d: d.accept())
-    hand_a = int(b.locator('.pchip.otok').first.locator('.mini').first.inner_text().split()[0])
+    hand_a = int(b.locator('.rival .ohand > b').inner_text())
     a.reload()
     a.wait_for_selector('.home')
     tap(a, 'Recuperar partida')
@@ -1076,10 +1078,10 @@ with sync_playwright() as pw:
         assert 'No te toca robar' in a.inner_text('#dialog')
         a.locator('#dialog [data-x="1"]').click()
     try:
-        b.wait_for_function(f"document.querySelector('.pchip.otok').querySelector('.mini').innerText.trim().startsWith('{hand_a + 1}')", timeout=10000)
+        b.wait_for_function(f"document.querySelector('.rival .ohand > b')?.innerText.trim() === '{hand_a + 1}'", timeout=10000)
     except Exception:
         shot(a, 'FAIL-restore-a'); shot(b, 'FAIL-restore-b')
-        print('ERR', errors); print('TOASTS A', a.evaluate('window.__toasts')[-8:]); print('MINI', hand_a, b.locator('.pchip.otok').first.inner_text())
+        print('ERR', errors); print('TOASTS A', a.evaluate('window.__toasts')[-8:]); print('MANO', hand_a, b.locator('.rival .ohand > b').inner_text())
         raise
     shot(a, '20-host-restored')
     for ctx in browser.contexts:

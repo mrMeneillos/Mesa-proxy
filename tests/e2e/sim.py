@@ -223,7 +223,7 @@ with sync_playwright() as pw:
     until(lambda: any(c['att'] for c in cards(a, 'Goblin Guide', z='battlefield')), 5, 'Goblin Guide ataca otra vez')
     btn(a, 'Ir a bloqueos')
     b.wait_for_selector('.incoming .cd.att', timeout=8000)
-    bear = b.locator('.board .brow:not(.incoming .brow) .cd.can-blk:has(img[alt="Grizzly Bears"])')
+    bear = b.locator('.board.me .brow:not(.incoming .brow) .cd.can-blk:has(img[alt="Grizzly Bears"])')
     bear.first.click()
     until(lambda: b.locator('#fxArrows path.arr.plan').count() == 1, 4, 'flecha de bloqueo a trazos')
     shot(b, 'sim-02-bloqueo')
@@ -434,8 +434,8 @@ with sync_playwright() as pw:
     fetch(b, [('Forest', 'Al campo'), ('Karplusan Forest', 'Al campo'), ('Forest', 'Al campo'), ('Leatherback Baloth', 'A la mano')])
     until(lambda: 'cant' not in (b.locator('.hcard:has(img[alt="Leatherback Baloth"])').first.get_attribute('class') or ''), 5, 'Baloth ({G}{G}{G}) se puede pagar con 2 bosques y la tierra de dolor')
     # Los dos bosques forman una sola pila aunque se jugaran con la tierra de dolor en medio
-    assert b.locator('.board .brow.lands .cd:has(img[alt="Forest"])').count() == 1
-    assert '×2' in b.inner_text('.board .brow.lands .cd:has(img[alt="Forest"])')
+    assert b.locator('.board.me .brow.lands .cd:has(img[alt="Forest"])').count() == 1
+    assert '×2' in b.inner_text('.board.me .brow.lands .cd:has(img[alt="Forest"])')
     life0 = player(a, 'Luis')['life']
     close_sheets(b)
     hand_card(b, 'Leatherback Baloth')
@@ -454,8 +454,8 @@ with sync_playwright() as pw:
     until(lambda: '−1' in b.evaluate('window.__anim.floats'), 4, 'Luis ve su vida bajar')
 
     step('El mareo de invocación se ve en el centro de la carta')
-    sick = b.locator('.board .cd:has(img[alt="Leatherback Baloth"]) .st-sick')
-    cb = b.locator('.board .cd:has(img[alt="Leatherback Baloth"])').bounding_box()
+    sick = b.locator('.board.me .cd:has(img[alt="Leatherback Baloth"]) .st-sick')
+    cb = b.locator('.board.me .cd:has(img[alt="Leatherback Baloth"])').bounding_box()
     sb = sick.bounding_box()
     assert abs((sb['x'] + sb['width'] / 2) - (cb['x'] + cb['width'] / 2)) < 3 and cb['y'] + cb['height'] * 0.2 < sb['y'] + sb['height'] / 2 < cb['y'] + cb['height'] * 0.6, (sb, cb)
 
@@ -463,7 +463,7 @@ with sync_playwright() as pw:
     fetch(b, [('City of Brass', 'Al campo')])
     life0 = player(a, 'Luis')['life']
     close_sheets(b)
-    b.locator('.board .cd:has(img[alt="City of Brass"])').first.click(button='right')
+    b.locator('.board.me .cd:has(img[alt="City of Brass"])').first.click(button='right')
     sheet_btn(b, 'Girar y añadir su maná')
     time.sleep(0.4)
     if sheet_open(b):  # elige el color
@@ -476,7 +476,7 @@ with sync_playwright() as pw:
     fetch(b, [('Karplusan Forest', 'Al campo')])
     life0 = player(a, 'Luis')['life']
     close_sheets(b)
-    b.locator('.board .slot:not(.tapped) .cd:has(img[alt="Karplusan Forest"])').first.click(button='right')
+    b.locator('.board.me .slot:not(.tapped) .cd:has(img[alt="Karplusan Forest"])').first.click(button='right')
     sheet_btn(b, 'Girar y añadir su maná')
     b.wait_for_selector('#sheet .manapick')
     opts = b.locator('#sheet .manapick .btn')
@@ -489,9 +489,9 @@ with sync_playwright() as pw:
 
     step('Vehículos: Luis tripula Smuggler\'s Copter con un oso y el vehículo se coloca junto a él')
     fetch(b, [("Smuggler's Copter", 'Al campo'), ('Grizzly Bears', 'Al campo')])
-    cop = '.board .cd:has(img[alt="Smuggler\'s Copter"])'
+    cop = '.board.me .cd:has(img[alt="Smuggler\'s Copter"])'
     # Antes de tripularlo es un artefacto: va en la fila de abajo, no con las criaturas
-    assert b.locator('.board .brow').first.locator('img[alt="Smuggler\'s Copter"]').count() == 0
+    assert b.locator('.board.me .brow').first.locator('img[alt="Smuggler\'s Copter"]').count() == 0
     close_sheets(b)
     b.locator(cop).first.click(button='right')
     sheet_btn(b, 'Tripular (fuerza 1)')
@@ -506,7 +506,7 @@ with sync_playwright() as pw:
     until(lambda: a.evaluate(f"!!window.__mesa.S.room.game.cards['{copter_iid}'].crew"), 6, 'el vehículo queda tripulado')
     assert cards(a, 'Grizzly Bears', z='battlefield')[0]['tapped'], 'el oso se gira al tripular'
     until(lambda: b.locator(cop + ' .flag.crew').count() == 1, 5, 'Luis ve «Tripulado»')
-    row = b.locator('.board .brow').first.locator('.cd img').evaluate_all('(xs) => xs.map((x) => x.alt)')
+    row = b.locator('.board.me .brow').first.locator('.cd img').evaluate_all('(xs) => xs.map((x) => x.alt)')
     assert "Smuggler's Copter" in row and row.index("Smuggler's Copter") == row.index('Grizzly Bears') + 1, row
     shot(b, 'sim-09-tripulado')
     check_views(a, both)
@@ -517,16 +517,16 @@ with sync_playwright() as pw:
     fetch(a, [('Lightning Bolt', 'A la mano')])
     cast_at(a, 'Lightning Bolt', 'Leatherback Baloth')
     settle(a, both)
-    until(lambda: b.locator('.board .cd:has(img[alt="Leatherback Baloth"]) .pt.hurt').count() == 1, 5, 'Luis ve el daño en Baloth')
+    until(lambda: b.locator('.board.me .cd:has(img[alt="Leatherback Baloth"]) .pt.hurt').count() == 1, 5, 'Luis ve el daño en Baloth')
     # La resistencia baja poco a poco (animación) hasta 4/2
-    until(lambda: b.inner_text('.board .cd:has(img[alt="Leatherback Baloth"]) .pt.hurt').strip() == '4/2', 3, 'Baloth queda 4/2')
+    until(lambda: b.inner_text('.board.me .cd:has(img[alt="Leatherback Baloth"]) .pt.hurt').strip() == '4/2', 3, 'Baloth queda 4/2')
     # Ana (que en vertical ve su campo) recibe el mismo daño y lo ve al mirar el campo de Luis
     baloth = cards(a, 'Leatherback Baloth', z='battlefield')[0]['iid']
     until(lambda: a.evaluate(f"window.__mesa.S.room.view.cards['{baloth}'].dmg") == 3, 5, 'Ana recibe el daño de Baloth')
     shot(b, 'sim-07-dano-visible')
     # Al final del turno se cura: vuelve a 4/5 sin marca
     end_turn(a, a)
-    until(lambda: b.locator('.board .cd:has(img[alt="Leatherback Baloth"]) .pt.hurt').count() == 0, 5, 'el daño se cura al final del turno')
+    until(lambda: b.locator('.board.me .cd:has(img[alt="Leatherback Baloth"]) .pt.hurt').count() == 0, 5, 'el daño se cura al final del turno')
     until(lambda: not a.evaluate(f"!!window.__mesa.S.room.game.cards['{copter_iid}'].crew"), 5, 'el vehículo deja de estar tripulado al final del turno')
 
     step('Duplicant exilia una criatura de Luis enlazada a él y copia su fuerza y resistencia')
@@ -655,7 +655,7 @@ with sync_playwright() as pw:
     s0 = [q.evaluate('window.__anim.striker') for q in both]
     f0 = len(a.evaluate('window.__anim.floats'))
     close_sheets(b)
-    b.locator('.board .cd:has(img[alt="Grizzly Bears"])').first.click()
+    b.locator('.board.me .cd:has(img[alt="Grizzly Bears"])').first.click()
     until(lambda: any(c['att'] for c in cards(a, 'Grizzly Bears', z='battlefield')), 5, 'el oso ataca')
     btn(b, 'Ir a bloqueos')
     until(lambda: player(a, 'Ana')['life'] == life_a - 2, 8, 'Ana recibe 2')
@@ -668,7 +668,7 @@ with sync_playwright() as pw:
     # Repetir su daño (lo que la app no aplica sola, como duplicarlo): el oso vuelve a golpear a Ana
     s1 = a.evaluate('window.__anim.striker')
     close_sheets(b)
-    b.locator('.board .cd.att:has(img[alt="Grizzly Bears"])').first.click(button='right')
+    b.locator('.board.me .cd.att:has(img[alt="Grizzly Bears"])').first.click(button='right')
     sheet_btn(b, 'Repetir su daño (volver a atacar)')
     assert '2 a Ana' in dialog_text(b), b.inner_text('#dialog')
     dialog(b, True)
@@ -677,12 +677,12 @@ with sync_playwright() as pw:
     assert 'Luis repite el daño de Grizzly Bears: 2 a Ana' in logs(a)
     # Duplicar su daño (antes de atacar): se marca ×2 en la carta
     close_sheets(b)
-    b.locator('.board .cd.att:has(img[alt="Grizzly Bears"])').first.click(button='right')
+    b.locator('.board.me .cd.att:has(img[alt="Grizzly Bears"])').first.click(button='right')
     sheet_btn(b, 'Duplicar su daño')
-    until(lambda: b.locator('.board .cd:has(img[alt="Grizzly Bears"]) .flag.dbl').count() == 1, 4, 'la marca ×2')
+    until(lambda: b.locator('.board.me .cd:has(img[alt="Grizzly Bears"]) .flag.dbl').count() == 1, 4, 'la marca ×2')
     shot(b, 'sim-11c2-duplicar')
     close_sheets(b)
-    b.locator('.board .cd:has(.flag.dbl)').first.click(button='right')
+    b.locator('.board.me .cd:has(.flag.dbl)').first.click(button='right')
     sheet_btn(b, 'Dejar de duplicar su daño')
     until(lambda: b.locator('.flag.dbl').count() == 0, 4, 'sin la marca')
     close_sheets(b)
@@ -741,7 +741,7 @@ with sync_playwright() as pw:
             print('DIAG', b.evaluate("() => [document.body.className, !!document.querySelector('.drag-ghost'), document.querySelector('.hand .hcard:has(img[alt=\"Leatherback Baloth\"])')?.className, window.__mesa.S.handSel]"))
             raise
         assert 'Puede que no tengas maná suficiente' in b.inner_text('#payMsg'), 'texto del aviso de maná'
-        assert b.locator('.board .cd.pay-hi').count() == 0
+        assert b.locator('.board.me .cd.pay-hi').count() == 0
         shot(b, 'sim-11d2-sin-mana')
         b.mouse.move(x0, y0, steps=6)
         b.mouse.up()
@@ -767,7 +767,7 @@ with sync_playwright() as pw:
     b.wait_for_selector('#sheet .card-detail', timeout=3000)
     close_sheets(b)
     # En el campo igual: un toque en una carta en inglés la amplía y el botón la traduce
-    b.locator('.board .cd:has(img[alt="Smuggler\'s Copter"])').first.tap()
+    b.locator('.board.me .cd:has(img[alt="Smuggler\'s Copter"])').first.tap()
     b.locator('.zoomv [data-z=tr]').click()
     until(lambda: '[ES]' in b.inner_text('.zoomv'), 6, 'traducción automática del vehículo')
     assert 'automática' in b.inner_text('.zoomv .zv-tr'), b.inner_text('.zoomv .zv-tr')
