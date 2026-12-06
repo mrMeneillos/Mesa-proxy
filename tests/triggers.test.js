@@ -201,3 +201,49 @@ test('robar a mano activa «whenever you draw a card»', () => {
   passAll(st);
   assert.equal(P(st, 'a').life, 22);
 });
+
+// ---------- modo manual (Automatizaciones desactivadas) ----------
+test('modo manual: sin efectos, sin disparos y sin daño de combate automático', () => {
+  const st = setup();
+  st.settings.auto = false;
+  const act = st.turn.active;
+  const opp = act === 'a' ? 'b' : 'a';
+  // Un hechizo con objetivo se lanza y se resuelve sin aplicar su texto
+  const bear = give(st, opp, 'bear');
+  const bolt = give(st, act, 'bolt', 'hand');
+  ok(apply(st, act, { type: 'cast', iid: bolt, tg: [{ c: bear }] }, ctx));
+  passAll(st);
+  assert.equal(st.cards[bear].z, 'battlefield');
+  assert.equal(st.cards[bear].dmg || 0, 0);
+  assert.equal(st.cards[bolt].z, 'graveyard');
+  // Una criatura con «al entrar, roba» no dispara nada
+  const vis = give(st, act, 'visionary', 'hand');
+  const hand = st.zones[act].hand.length;
+  ok(apply(st, act, { type: 'cast', iid: vis }, ctx));
+  passAll(st);
+  assert.equal(st.cards[vis].z, 'battlefield');
+  assert.equal(st.zones[act].hand.length, hand - 1);
+  // El daño de combate no se hace solo
+  const raider = give(st, act, 'raider');
+  ok(apply(st, act, { type: 'phase', to: phaseIndex('attack') }, ctx));
+  ok(apply(st, act, { type: 'attack', iid: raider }, ctx));
+  assert.equal(st.stack.length, 0); // sin disparo de ataque
+  ok(apply(st, act, { type: 'next' }, ctx)); // bloqueos
+  ok(apply(st, opp, { type: 'blocks', assign: {} }, ctx));
+  ok(apply(st, act, { type: 'next' }, ctx));
+  assert.equal(P(st, opp).life, 20);
+  assert.ok(st.log.some((e) => /hacedlo a mano/.test(e.m)));
+});
+
+test('modo manual: el daño marcado no mata y el anfitrión lo cambia en la partida', () => {
+  const st = setup();
+  const act = st.turn.active;
+  assert.equal(apply(st, 'b', { type: 'roomSet', auto: false }, ctx).ok, false); // solo el anfitrión
+  ok(apply(st, 'a', { type: 'roomSet', auto: false }, ctx));
+  assert.equal(st.settings.auto, false);
+  const bear = give(st, act, 'bear');
+  ok(apply(st, act, { type: 'hurt', iid: bear, n: 5 }, ctx));
+  assert.equal(st.cards[bear].z, 'battlefield');
+  ok(apply(st, 'a', { type: 'roomSet', auto: true }, ctx));
+  assert.equal(st.cards[bear].z, 'graveyard'); // al volver, las acciones basadas en estado se aplican
+});

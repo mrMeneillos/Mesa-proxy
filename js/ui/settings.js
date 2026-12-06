@@ -210,10 +210,15 @@ function gameHtml() {
     ${sw('prioTimer', 'Temporizador de la prioridad', s.prioTimer !== false, 'Si quien la tiene tarda, pasa sola tras una cuenta atrás')}
     ${
       v
-        ? `<label class="set-row ${host ? '' : 'off'}"><span><b>Avisos de acciones fuera de fase</b><small>${host ? 'Para toda la sala' : 'Lo decide el anfitrión para toda la sala'}</small></span><input type="checkbox" class="switch" data-ch="roomOffWarn" ${v.settings.offWarn !== false ? 'checked' : ''} ${host ? '' : 'disabled'}></label>`
+        ? `<label class="set-row ${host ? '' : 'off'}"><span><b>Automatizaciones</b><small>${v.settings.auto !== false ? 'La app aplica efectos, disparos, maná y combate. Quítalo para jugar a mano' : 'Modo manual: todo se hace a mano'}${host ? '' : ' · Lo decide el anfitrión'}</small></span><input type="checkbox" class="switch" data-ch="roomAuto" ${v.settings.auto !== false ? 'checked' : ''} ${host ? '' : 'disabled'}></label>
+          <label class="set-row ${host ? '' : 'off'}"><span><b>Avisos de acciones fuera de fase</b><small>${host ? 'Para toda la sala' : 'Lo decide el anfitrión para toda la sala'}</small></span><input type="checkbox" class="switch" data-ch="roomOffWarn" ${v.settings.offWarn !== false ? 'checked' : ''} ${host ? '' : 'disabled'}></label>`
         : ''
     }`;
 }
+A.roomAuto = (on) => {
+  if (!S.room?.isHost) return;
+  S.room.do({ type: 'roomSet', auto: !!on });
+};
 A.roomOffWarn = (on) => {
   if (!S.room?.isHost) return;
   S.room.do({ type: 'roomSet', offWarn: !!on });
@@ -239,7 +244,7 @@ function roomHtml() {
   return `<dl class="room-info">
       ${r.offline ? '<dt>Partida</dt><dd>En solitario</dd>' : `<dt>Sala</dt><dd><b>${esc(r.code || '')}</b></dd>`}
       <dt>Jugadores</dt><dd>${players.map((p) => esc(p.name)).join(', ') || '—'}</dd>
-      ${v ? `<dt>Formato</dt><dd>${v.settings.life} vidas · ${v.settings.mana !== false ? 'maná comprobado' : 'maná libre'} · ${v.settings.rules !== false ? 'reglas aplicadas' : 'reglas solo avisadas'}</dd>` : ''}
+      ${v ? `<dt>Formato</dt><dd>${v.settings.life} vidas · ${v.settings.mana !== false ? 'maná comprobado' : 'maná libre'} · ${v.settings.rules !== false ? 'reglas aplicadas' : 'reglas solo avisadas'}${v.settings.auto === false ? ' · modo manual' : ''}</dd>` : ''}
       ${r.offline ? '' : `<dt>Conexión</dt><dd>${esc(st)}</dd>`}
     </dl>
     ${r.offline ? '' : `<button type="button" class="btn" data-a="roomReconnect">${ico('refresh')} Reconectar</button>`}

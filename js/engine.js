@@ -8,7 +8,7 @@ import { castEffects, activatedAbilities, triggeredAbilities, entersWith, descri
 import { lethalOf, autoSplit, cleanPlan, splitTotal, splitWarnings } from './reparto.js';
 import { initStats, statTurn, statDamage, lifeSnap, statLife, statCount, statOut, statEnd, statRevive } from './stats.js';
 import { emptyPool, parseCost, manaCostOf, manaSources, planPayment, allocate, costText, manaOptions, convokeApply, MANA, manaPain, commanderIdentity } from './mana.js';
-import { rulesOn, fieldCards, fieldStatics, charsOf, sourceOf, canTarget, quality, qualityName, blockIssue, legendDupes, maxHand, spellCost, colorsOf, landIssues, castTiming, abilityTiming, attackIssues, tapIssues } from './rules.js';
+import { autoOn, rulesOn, fieldCards, fieldStatics, charsOf, sourceOf, canTarget, quality, qualityName, blockIssue, legendDupes, maxHand, spellCost, colorsOf, landIssues, castTiming, abilityTiming, attackIssues, tapIssues } from './rules.js';
 
 export const PHASES = [
   { k: 'untap', n: 'Enderezar', s: 'enderezar' },
@@ -845,7 +845,8 @@ function stateChecks(st, ctx) {
       if (c.die0) {
         // Criatura 0/0 que quien la lanzó ha mandado al cementerio
         dead.push([c, `muere (0/0: va al cementerio, como ha elegido ${player(st, c.ctrl)?.name || 'su jugador'})`]);
-      } else if (creatureNow(d, c) && !c.down) {
+      } else if (!autoOn(st.settings)) continue; // modo manual: nada muere ni se cae solo
+      else if (creatureNow(d, c) && !c.down) {
         const ch = charsOf(st, c, ctx.getDef, sts);
         const t = parseInt(ch.t, 10);
         // Criatura 0/0 que se ha quedado en el campo por decisión de su jugador: no muere por resistencia 0 hasta que
@@ -923,6 +924,15 @@ function roomSetting(st, P, a, ctx) {
   if ('offWarn' in a) {
     st.settings.offWarn = !!a.offWarn;
     log(st, `${P.name} ${a.offWarn ? 'activa' : 'quita'} los avisos de acciones fuera de fase.`, { by: P.id });
+  }
+  if ('auto' in a && !!a.auto !== autoOn(st.settings)) {
+    st.settings.auto = !!a.auto;
+    // Los disparos que esperaban a su dueño ya no se ponen en la pila: se hacen a mano
+    if (!a.auto) {
+      st.trigQ = [];
+      st.pendingTrig = [];
+    }
+    log(st, a.auto ? `${P.name} activa las automatizaciones: la app vuelve a leer las cartas, pagar el maná y hacer el combate.` : `${P.name} pasa a modo manual: la app ya no aplica efectos, disparos, maná ni daño de combate; todo se hace a mano.`, { k: 'warn', by: P.id, gfx: a.auto ? 'Automatizaciones activadas' : 'Modo manual' });
   }
   return null;
 }
@@ -1175,7 +1185,7 @@ function tapCard(st, c, ctx) {
 
 // Un evento: se buscan disparos en las cartas del campo (y en la que sale, si sale del campo)
 function raise(st, ev, ctx) {
-  if (!ctx?.getDef) return;
+  if (!ctx?.getDef || !autoOn(st.settings)) return; // modo manual: los disparos se hacen a mano
   const listeners = [];
   for (const p of st.players) for (const iid of st.zones[p.id].battlefield) listeners.push(st.cards[iid]);
   if (ev.type === 'leave') listeners.push(ev.card);
@@ -1228,7 +1238,7 @@ const trigPending = (st, ctx) => (st.pendingTrig || []).filter((t) => isConnecte
 
 // ---------- maná ----------
 
-const manaOn = (st) => st.settings.mana !== false;
+const manaOn = (st) => st.settings.mana !== false && autoOn(st.settings);
 
 // Paga un coste de maná con la reserva y, si no llega, girando fuentes (como MTG Arena).
 // skip: la carta que se gira como parte del coste (no puede pagarse a sí misma).
@@ -1588,7 +1598,10 @@ function advance(st, ctx) {
     // Si nadie tiene que decidir, se pasa directamente al daño
     if (st.combat && !blocksPending(st, ctx)) return advance(st, ctx);
   }
-  if (k === 'damage') combatDamage(st, ctx);
+  if (k === 'damage') {
+    if (autoOn(st.settings)) combatDamage(st, ctx);
+    else if (attackers(st).length) log(st, 'Daño de combate: hacedlo a mano (modo manual).', { k: 'combat' });
+  }
   if (k === 'endcombat') clearCombat(st);
   if (k === 'cleanup') cleanupHand(st, ctx);
 }
@@ -1845,7 +1858,7 @@ const ACTIONS = {
     const owner = player(st, c.owner);
     const nm0 = nameFor(st, c, ctx);
     // Efectos del hechizo con los objetivos elegidos (antes de ponerlo en la pila: no puede apuntarse a sí mismo)
-    const parsed = a.auto === false ? null : castEffects(d, c.face);
+    const parsed = a.auto === false || !autoOn(st.settings) ? null : castEffects(d, c.face);
     const bound = parsed && (parsed.fx.length || parsed.rest.length) ? bindFx(st, parsed, a, ctx) : null;
     // Reglas: prioridad y objetivos protegidos (antimaleficio, velo, protección). Guarda: se paga con el coste.
     const problems = [];
@@ -1915,7 +1928,8 @@ const ACTIONS = {
     const warns = [];
     const paid = [];
     // Reglas: prioridad (las de maná no la necesitan) y objetivos protegidos; la guarda se paga con el coste
-    const bound = ab.mana ? null : bindFx(st, ab, a, ctx);
+    // En modo manual la habilidad va a la pila solo con su texto: se resuelve a mano
+    const bound = ab.mana ? null : autoOn(st.settings) ? bindFx(st, ab, a, ctx) : { fx: [], rest: [], text: '' };
     const problems = [];
     if (!ab.mana && st.stack.length && st.turn.prio !== P.id) problems.push({ me: 'No tienes la prioridad: espera a que te la pasen', all: `activa ${nm} sin tener la prioridad` });
     problems.push(...abilityTiming(st, P.id, ab, PHASES[st.turn.phase].k, nm));
@@ -1977,7 +1991,7 @@ const ACTIONS = {
       const later = ab.side && ab.rest.find((r) => /when(?:ever)? that mana is spent/i.test(r));
       if (later) log(st, `${nm}: si ese maná se gasta como dice la carta, hazlo a mano: «${later.replace(/~/g, nm)}»`, { by: P.id });
       // Lo demás que haga (tierras de dolor y talismanes: daño) se aplica al momento
-      else if (ab.side) {
+      else if (ab.side && autoOn(st.settings)) {
         const sideFx = bindFx(st, { fx: ab.fx.filter((x) => x.t !== 'mana'), rest: ab.rest }, {}, ctx);
         applyFx(st, { ctrl: P.id, src: c.iid, srcName: nm, fx: sideFx.fx, rest: sideFx.rest }, ctx);
       }

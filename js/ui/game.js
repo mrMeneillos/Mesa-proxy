@@ -15,7 +15,7 @@ import { setArrowSource } from './arrows.js';
 import { musicSettings } from './music.js';
 import { trigNote } from './trigfeed.js';
 import { MANA, parseCost, manaCostOf, manaSources, planPayment, costText, manaOptions, potential, poolSize, convokeApply, commanderIdentity, payEstimate } from '../mana.js';
-import { combatPreview, rulesOn, fieldStatics, charsOf, sourceOf, canTarget, blockIssue, spellCost, colorsOf, landIssues, castTiming, abilityTiming, attackIssues, tapIssues, maxHand } from '../rules.js';
+import { autoOn, combatPreview, rulesOn, fieldStatics, charsOf, sourceOf, canTarget, blockIssue, spellCost, colorsOf, landIssues, castTiming, abilityTiming, attackIssues, tapIssues, maxHand } from '../rules.js';
 import { guideTips, cardHelp, PHASE_HELP, KW_HELP, TYPE_HELP } from '../guide.js';
 import { cardTextHtml, requestTr } from './cardview.js';
 import { ico, iconBtn, phaseIco, PHASE_UI } from './iconos.js';
@@ -780,7 +780,7 @@ SHEETS.guide = {
 // Va en un elemento fijo detrás de todo (body::before), así no parpadea al redibujar la partida
 
 // ---------- maná ----------
-const manaOn = () => V()?.settings.mana !== false;
+const manaOn = () => V()?.settings.mana !== false && autoOn(V()?.settings);
 // Fuentes de maná sin girar del jugador (skip: carta que se gira como parte del coste)
 function mySources(skip = null) {
   const v = V();
@@ -2281,7 +2281,7 @@ async function castFlow(iid, { free = false, force = false, pay = null } = {}) {
     if (!cp.plan.ok) return openSheet('nomana', { kind: 'cast', iid, name, cost, missing: costText(cp.plan.missing), force, pay });
     payTxt = payPreview(cp.plan, cp);
   }
-  const parsed = !c.down ? castEffects(d, c.face) : null;
+  const parsed = !c.down && autoOn(v.settings) ? castEffects(d, c.face) : null;
   const src = { ctrl: v.me, colors: colorsOf(d), typeLine: typeNow(d, c) };
   if (parsed?.fx.length) return openFx({ mode: 'cast', iid, parsed, d, c, free, force, pay, src, costX: hasX, cost, payTxt, notes: cp.sc.notes.filter((n) => !/^impuesto/.test(n)) });
   let x;
@@ -3070,7 +3070,7 @@ async function activateFlow(iid, n, { free = false, force = false, pick = null }
     if (items.length > 1 && manaOn()) return openSheet('manaPick', { iid, name: nameOf(d, c.face), items, free, force });
     return doClose({ type: 'activate', iid, idx: n, free, force });
   }
-  if (!(ab.fx.some((e) => e.tg) || needsX(ab) || ab.modal)) return doClose({ type: 'activate', iid, idx: n, free, force, tokDefs: tokenDefs(d, ab.fx) });
+  if (!autoOn(v.settings) || !(ab.fx.some((e) => e.tg) || needsX(ab) || ab.modal)) return doClose({ type: 'activate', iid, idx: n, free, force, tokDefs: tokenDefs(d, ab.fx) });
   openFx({ mode: 'act', iid, idx: n, parsed: ab, d, c, free, force, src: sourceOf(v, c, def, v.me, statics()) });
 }
 // Las opciones de maná de una carta: cada color de cada habilidad de maná (las de «tu comandante», solo sus colores)
