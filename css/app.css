@@ -1995,7 +1995,7 @@ html:has(body[data-screen='game']), body[data-screen='game'] { height: 100dvh; o
 .game.ar2 .mesa3d.ar .side .board { position: relative; flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; gap: 6px; padding: 6px 0; }
 .game.ar2 .mesa3d.ar .side .board.opp { flex-direction: column-reverse; }
 /* Cada fila es un contenedor: las cartas miden el 88 % de su alto (sin pasar de 260 px) */
-.game.ar2 .brow.zrow { flex: 1 1 0; min-height: 0; container-type: size; display: flex; flex-wrap: nowrap; align-items: center; justify-content: center; gap: 0; padding: 0 6px; border: 1px dashed rgba(220, 235, 255, 0.16); border-radius: 10px; --ch: min(88cqh, 260px); --cw: calc(var(--ch) / 1.396); }
+.game.ar2 .mesa3d.ar .brow.zrow { flex: 1 1 0; min-height: 0; container-type: size; display: flex; flex-wrap: nowrap; align-items: center; justify-content: center; gap: 0; padding: 0 6px; border: 1px dashed rgba(220, 235, 255, 0.16); border-radius: 10px; --ch: min(88cqh, 260px); --cw: calc(var(--ch) / 1.396); }
 .game.ar2 .brow.zrow::before { content: none; }
 /* Si una fila no cabe, las cartas se solapan (cada sitio encoge y la carta, de su tamaño, asoma por encima) */
 .game.ar2 .brow.zrow > .slot { flex: 0 1 var(--cw); min-width: 14px; width: auto; margin-right: 8px; }
@@ -2106,3 +2106,76 @@ html:has(body[data-screen='game']), body[data-screen='game'] { height: 100dvh; o
 .game.ar2 > .arp .zpile:not(.big) .pcap small, .game.ar2 > :is(.mhud, .ophud) .zpile .pcap small { display: none; }
 .game.ar2 > .arp .zpile:not(.big) .pcap > .ic, .game.ar2 > :is(.mhud, .ophud) .zpile .pcap > .ic { display: inline-block; }
 .game.ar2 .zpile:not(.big) .pcap b::before, .game.ar2 > :is(.mhud, .ophud) .zpile .pcap b::before { content: none; }
+
+/* ---------- Disposición «Arena» en el móvil girado: la misma idea, compacta ---------- */
+.ztabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 10px; }
+.ztabs .chip { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; }
+.ztabs .chip .ic { width: 16px; height: 16px; }
+.game.ar2.wide { --tilt: 11deg; --hw: clamp(42px, 13dvh, 80px); }
+.game.ar2.wide.hand-s { --hw: clamp(38px, 11dvh, 70px); }
+.game.ar2.wide.hand-l { --hw: clamp(48px, 16dvh, 96px); }
+/* Tu lado algo más alto que el del rival (sus cartas se ven al tocarlas) */
+.game.ar2.wide .mesa3d.ar .side.mine { flex-grow: 1.25; }
+.game.ar2.wide .mesa3d.ar .brow.zrow.lands { flex-grow: 0.8; }
+.game.ar2.wide .mesa3d.ar .brow.zrow { --ch: min(90cqh, 200px); border-radius: 6px; padding: 0 3px; }
+.game.ar2.wide .brow.zrow > .slot { margin-right: 4px; min-width: 10px; }
+.game.ar2.wide .mesa3d.ar .side .board { gap: 3px; padding: 3px 0; }
+/* Barra de arriba: solo el icono de la fase y el turno (el nombre del paso está en «?») */
+.game.ar2.wide .hud-phase :is(.sep, em, small) { display: none; }
+.game.ar2.wide .hud { gap: 6px; }
+/* Rival: retrato y vida arriba en el centro (sin indicador de fases), los dorsos de su mano asomando */
+.game.ar2.wide > .ophud { top: 0; left: max(50%, calc(var(--hud-x, 0px) + 54px)); }
+.game.ar2.wide.multi > .ophud { top: 40px; left: 50%; }
+.game.ar2.wide > .ophud > .por { margin-top: -15px; --pf: 34px; --pl: 44px; gap: 4px; }
+.game.ar2.wide .ohand-peek { min-height: 20px; }
+.game.ar2.wide .ohand-peek .ohand .back, .game.ar2.wide .ohand-peek .rvc { width: 18px; height: 25px; margin-left: -11px; border-radius: 3px; }
+.game.ar2.wide .ohand-peek .ohand .back::after { content: none; }
+.game.ar2.wide .ohand-peek .ohand > b { top: 0; font-size: 11px; padding: 0 4px; }
+.game.ar2.wide > .ophud .por .pname { display: none; }
+.game.ar2.wide > .ophud > .zpile { --pw: 22px; top: 18px; }
+/* Pilas: la del rival arriba a la derecha, debajo de sus botones; la tuya abajo a la izquierda (sin tu nombre) */
+.game.ar2.wide > .opiles { top: 54px; right: calc(var(--safe-r) + 8px); }
+.game.ar2.wide > .mpiles { left: calc(var(--safe-l) + 8px); bottom: calc(var(--safe-b) + 22px); }
+.game.ar2.wide > .arp .arp-row { gap: 6px; }
+.game.ar2.wide > .arp .zpile { --pw: 32px; }
+.game.ar2.wide > .arp .zpile.big { --pw: 46px; }
+.game.ar2.wide > .arp .zpile .pcap { font-size: 11px; padding: 0 4px; }
+.game.ar2.wide > .arp .zpile.big .pcap small { display: none; }
+.game.ar2.wide > .arp .zpile.big .pcap > .ic { display: inline-block; }
+.game.ar2.wide > .arp .zpile.big .pcap b { font-size: 13px; }
+.game.ar2.wide > .arp .zpile.big .pcap b::before { content: none; }
+.game.ar2.wide > .mpiles .arp-n { display: none; }
+/* Tú: retrato, vida y zona de mando abajo a la derecha, encima de los botones (nunca debajo de la mano) */
+.game.ar2.wide > .mhud { left: auto; transform: none; right: calc(var(--safe-r) + 8px); bottom: calc(var(--rp-h, 120px) + var(--safe-b) + 18px); gap: 6px; }
+.game.ar2.wide > .mhud .por { --pf: 34px; --pl: 44px; gap: 4px; }
+.game.ar2.wide > .mhud > .zpile { --pw: 24px; }
+/* La mano, entera por encima de la zona del gesto del sistema; compacta y solapada */
+.game.ar2.wide > .hand { bottom: calc(var(--safe-b) + 22px); height: calc(var(--hw) * 1.396 + 14px); padding: 8px 4px 0; translate: none; }
+.game.ar2.wide > .hand:is(:hover, :has(.hslot.sel, .hslot.hov)), body.hand-drag .game.ar2.wide > .hand { translate: none; }
+/* Botones: solo iconos («Pasar turno», con texto); la acción principal, más grande */
+.game.ar2.wide > .rp { bottom: calc(var(--safe-b) + 10px); right: calc(var(--safe-r) + 8px); gap: 6px; max-width: 50vw; }
+.game.ar2.wide > .rp .g-bar { display: grid; grid-template-columns: repeat(2, auto); grid-auto-flow: row dense; justify-content: end; align-items: end; gap: 6px; }
+.game.ar2.wide > .rp .g-bar > * { grid-column: auto; }
+.game.ar2.wide > .rp .g-bar .ib.btn { width: 50px; height: 46px; }
+.game.ar2.wide > .rp .g-bar .ib.btn.primary { order: 9; width: 58px; height: 58px; }
+.game.ar2.wide > .rp .g-bar .btn.pass { order: 0; grid-column: 1 / -1; justify-self: end; min-height: 44px; padding: 0 12px; font-size: 14px; white-space: nowrap; }
+.game.ar2.wide > .rp .g-bar .btn.pass .ic { display: none; }
+.game.ar2.wide > .rp .g-bar .btn.draw { order: 8; }
+.game.ar2.wide > .rp .g-bar .btn.main:not(.ib) { grid-column: 1 / -1; max-width: 46vw; min-height: 48px; font-size: 14px; }
+.game.ar2.wide > .rp .ask { max-width: 46vw; }
+.game.ar2.wide > .rp .ask > :is(.mull, .over, .bar-pill) { font-size: 13px; }
+.game.ar2.wide > .rp .ask .bar-pill span { display: block; max-width: 40vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.game.ar2.wide > .rp .rp-ex .ib { width: 48px; height: 46px; }
+/* Pila de hechizos y guía: en el móvil, más estrechas */
+.game.ar2.wide > .g-main > .stackp { top: 50px; right: calc(var(--side) + 4px); width: min(320px, 46%); max-height: 56dvh; }
+.game.ar2.wide > .g-main > .guide { top: 50px; width: min(300px, 40%); max-height: 56dvh; }
+/* Cartas pequeñas (móvil): marcas más compactas para que no tapen la carta */
+@container (max-height: 70px) {
+  .game.ar2 .cd .sick, .game.ar2 .cd .flag { font-size: 8px; padding: 0 3px; line-height: 11px; }
+  .game.ar2 .cd .cnt { font-size: 10px; padding: 0 4px; top: -5px; right: -3px; }
+  .game.ar2 .cd .pt, .game.ar2 .cd .dmg { font-size: 9px; padding: 0 3px; }
+  body .game.ar2 .cd .st-sick { font-size: 8px; padding: 0 3px; line-height: 11px; }
+  body .game.ar2 .cd .st-tapped { width: 13px; height: 13px; }
+  body .game.ar2 .cd .st .ic { width: 9px; height: 9px; }
+  .game.ar2 .cd .ctrs { top: 1px; left: 1px; scale: 0.75; transform-origin: 0 0; }
+}

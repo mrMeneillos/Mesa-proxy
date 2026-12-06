@@ -1197,7 +1197,7 @@ function arHudRHtml() {
   return `<div class="hud-r">
       <button class="rbtn ph-help" data-a="phaseHelp" aria-label="Ayuda de la fase" data-tip="Ayuda de la fase" aria-expanded="false">${ico('help')}</button>
       <button class="rbtn rp-tog" data-a="rpToggle" aria-label="${max ? 'Minimizar panel' : 'Ampliar panel'}" data-tip="${max ? 'Minimizar panel' : 'Ampliar panel'}" aria-expanded="${max}">${ico(max ? 'panelClose' : 'panelOpen')}</button>
-      <button class="rbtn" data-a="gSettings" aria-label="Ajustes" data-tip="Ajustes">${ico('gear')}</button>
+      ${S.layout === 'wide' ? '' : `<button class="rbtn" data-a="gSettings" aria-label="Ajustes" data-tip="Ajustes">${ico('gear')}</button>`}
     </div>`;
 }
 
@@ -1252,8 +1252,8 @@ SCREENS.game = {
     // (izquierda, enfrente y derecha) y maná y botones a la derecha. Con un solo rival en el PC, los dos lados en
     // el mismo tapete, como en la mesa de verdad. Con más, cada rival en su asiento con su lado de la mesa (PC) o
     // con su ficha (móvil girado; al tocarla, su lado frente al tuyo).
-    // PC: disposición «Arena» (un rival enfrente)
-    if (S.layout === 'split') return arHtml({ status, over, mull });
+    // PC y móvil girado: disposición «Arena» (un rival enfrente)
+    return arHtml({ status, over, mull });
     const split = S.layout === 'split';
     const opps = opponentsInOrder(v.players, v.me).map((p) => p.id);
     // Con un solo rival en el móvil girado, su ficha va a la izquierda y no arriba: el alto es lo que falta
@@ -1911,9 +1911,17 @@ function arBands(g) {
   const rect = (sel) => [...g.querySelectorAll(sel)].map((e) => e.getBoundingClientRect()).filter((r) => r.width && r.height);
   let top = 0;
   for (const r of rect(':scope > :is(.hud, .hud-r) > *, :scope > .otabs, :scope > .ophud > :not(.ohand-peek)')) top = Math.max(top, r.bottom - gr.top);
+  // Hasta dónde llega la barra de la izquierda (en el móvil, el retrato del rival se aparta si no cabe en el centro)
+  let hx = 0;
+  for (const r of rect(':scope > .hud > *')) hx = Math.max(hx, r.right - gr.left);
+  setVar(g, '--hud-x', `${Math.round(hx)}px`);
   let bot = 0;
-  for (const r of rect(':scope > .hand > .hslot, :scope > .mhud')) bot = Math.max(bot, gr.bottom - r.top);
+  // Abajo: la mano y, en el PC, tu retrato (en el móvil va a la derecha, encima de los botones)
+  for (const r of rect(`:scope > .hand > .hslot${g.classList.contains('wide') ? '' : ', :scope > .mhud'}`)) bot = Math.max(bot, gr.bottom - r.top);
   // En el PC la mano asoma desde el borde: cuenta su parte visible, no la que queda fuera de la pantalla
+  // En el móvil tu retrato va encima de los botones: se mide su alto
+  const bar = g.querySelector(':scope > .rp > .g-bar');
+  if (bar) setVar(g, '--rp-h', `${Math.round(bar.getBoundingClientRect().height)}px`);
   // A los lados: arriba, las pilas del rival; abajo, tus pilas, tus botones (y en el móvil tu retrato)
   let so = 0;
   let sm = 0;
@@ -3629,13 +3637,32 @@ A.revive = async () => {
 
 // ---------- zonas ----------
 A.zone = (ds) => openSheet('zone', { pid: ds.id, z: ds.z });
+// Pestañas para pasar del cementerio al exilio y a la zona de mando sin cerrar la hoja (en el móvil girado el exilio
+// no tiene pila propia: se llega desde el cementerio)
+function zoneTabs(sh) {
+  const v = V();
+  const zs = ['graveyard', 'exile', ...(v.zones[sh.pid]?.command?.length || v.settings.commander ? ['command'] : [])];
+  if (!zs.includes(sh.z)) return '';
+  return `<div class="ztabs" role="tablist">${zs
+    .map((z) => {
+      const n = (v.zones[sh.pid]?.[z] || []).length;
+      return `<button class="chip ${z === sh.z ? 'on' : ''}" role="tab" aria-selected="${z === sh.z}" data-a="zoneTab" data-z="${z}">${ico(ZICON[z])} ${ZLABEL[z]} <b>${n}</b></button>`;
+    })
+    .join('')}</div>`;
+}
+A.zoneTab = (ds) => {
+  const sh = topSheet();
+  if (!sh || sh.type !== 'zone') return;
+  sh.z = ds.z;
+  renderSheet();
+};
 SHEETS.zone = {
   title: (sh) => `${ZONE_NAMES[sh.z][0].toUpperCase() + ZONE_NAMES[sh.z].slice(1)}${sh.pid !== V()?.me ? ` de ${pl(sh.pid)?.name || ''}` : ''}`,
   html(sh) {
     const v = V();
     const ids = [...(v.zones[sh.pid]?.[sh.z] || [])].reverse();
-    if (!ids.length) return '<p class="empty">Vacío.</p>';
-    return `<div class="grid">${ids
+    if (!ids.length) return `${zoneTabs(sh)}<p class="empty">Vacío.</p>`;
+    return `${zoneTabs(sh)}<div class="grid">${ids
       .map((i) => {
         const c = v.cards[i];
         if (!c) return '';
