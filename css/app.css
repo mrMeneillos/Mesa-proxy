@@ -2179,3 +2179,36 @@ html:has(body[data-screen='game']), body[data-screen='game'] { height: 100dvh; o
   body .game.ar2 .cd .st .ic { width: 9px; height: 9px; }
   .game.ar2 .cd .ctrs { top: 1px; left: 1px; scale: 0.75; transform-origin: 0 0; }
 }
+
+/* ---------- Rivales: solo uno enfrente, con una pestaña por rival ---------- */
+.otabs .tab { position: relative; display: inline-flex; align-items: center; gap: 6px; flex: none; min-width: 44px; min-height: 44px; height: 44px; max-width: none; padding: 0 6px 0 10px; border-radius: 22px; border: 2px solid color-mix(in srgb, var(--pcol, #4fb0ff) 55%, transparent); background: rgba(10, 20, 48, 0.86); color: var(--ink); cursor: pointer; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45); grid-template-columns: none; }
+.otabs .tab .nm { font-weight: 700; font-size: 14px; max-width: 9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.otabs .tab .tlife { display: grid; place-items: center; min-width: 32px; height: 32px; padding: 0 4px; border-radius: 16px; background: var(--op-bg); border: 1px solid var(--op-line); color: var(--op-ink); font: 700 15px/1 system-ui, sans-serif; }
+.otabs .tab.viewed { border-color: #ffcf5a; background: rgba(40, 52, 96, 0.96); box-shadow: 0 0 0 2px rgba(255, 207, 90, 0.4), 0 4px 14px rgba(0, 0, 0, 0.5); }
+.otabs .tab.out { opacity: 0.55; }
+.otabs .tab.off .nm { text-decoration: line-through; }
+.otabs .tab .tdot { position: absolute; left: 2px; top: 2px; width: 11px; height: 11px; border-radius: 50%; background: #ff8a2a; box-shadow: 0 0 0 2px #10183a, 0 0 8px #ff8a2a; }
+.otabs .tab .tatk { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: #e2533c; color: #fff; }
+.otabs .tab .tatk .ic { width: 13px; height: 13px; }
+.otabs .tab.tgt-ok { box-shadow: 0 0 0 3px #ff8a2a, 0 0 16px rgba(255, 138, 42, 0.8); }
+.otabs .tab.flash { animation: tab-flash 0.6s ease-out; }
+@keyframes tab-flash { 0% { filter: brightness(1); scale: 1; } 30% { filter: brightness(1.8); scale: 1.12; } 100% { filter: brightness(1); scale: 1; } }
+/* Mientras se eligen objetivos o a quién se ataca, las pestañas quedan por encima del panel */
+body.pick-tabs .game > .otabs { z-index: 31; }
+/* El rival que aparece al cambiar de pestaña: una transición corta */
+.game.ar2.swap .mesa3d.ar .side.opp > .board, .game.ar2.swap > :is(.ophud, .opiles) { animation: rival-in 0.2s ease-out; }
+@keyframes rival-in { from { opacity: 0; translate: 0 -10px; } to { opacity: 1; translate: 0 0; } }
+body.no-anim .game.ar2.swap :is(.side.opp > .board, .ophud, .opiles), body.no-anim .otabs .tab.flash { animation: none; }
+@media (prefers-reduced-motion: reduce) { .game.ar2.swap :is(.side.opp > .board, .ophud, .opiles), .otabs .tab.flash { animation: none; } }
+/* Avisos de un rival: tocarlos enseña su tapete */
+#toasts .toast.to-p { pointer-events: auto; cursor: pointer; }
+/* En el móvil (girado y vertical): inicial y vida */
+.game:is(.wide, .tall) .otabs .tab { padding: 0 4px 0 8px; gap: 4px; }
+.game:is(.wide, .tall) .otabs .tab .nm { font-size: 15px; }
+.game:is(.wide, .tall) .otabs .tab .tlife { min-width: 30px; height: 30px; font-size: 14px; }
+.game.ar2.wide > .otabs { max-width: none; left: calc(var(--hud-x, 300px) + 8px); right: calc(var(--safe-r) + 112px); transform: none; }
+.game.ar2 > .otabs > :first-child { margin-left: auto; }
+.game.ar2 > .otabs > :last-child { margin-right: auto; }
+/* Vertical: las pestañas arriba, en una fila que se desliza de lado */
+.game.tall > .otabs { display: flex; gap: 6px; padding: 4px 8px; overflow-x: auto; scrollbar-width: none; pointer-events: auto; justify-content: center; }
+.game.tall > .otabs::-webkit-scrollbar { display: none; }

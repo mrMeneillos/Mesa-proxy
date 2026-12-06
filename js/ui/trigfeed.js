@@ -18,7 +18,7 @@ export function trigNote(e, v) {
   // El mismo disparo puede avisar dos veces (cuando su dueño elige objetivo): se actualiza el aviso
   const same = notes.find((n) => n.src && n.src === e.src && now - n.t < SHOW_MS);
   if (same) Object.assign(same, { what, t: now });
-  else notes.push({ id: e.i, src: e.src, name, who, img: d ? imgOf(d, c.face || 0, 'small') : null, tt: e.tt || '', what, t: now });
+  else notes.push({ id: e.i, pid: e.trig, src: e.src, name, who, img: d ? imgOf(d, c.face || 0, 'small') : null, tt: e.tt || '', what, t: now });
   notes = notes.slice(-2);
   (window.__trigNotes ||= []).push(`${name} | ${e.tt || ''} | ${what}`); // para las pruebas (también sirve de historial)
   paint();
@@ -51,9 +51,12 @@ function paint() {
     .join('');
 }
 
+// Tocar el aviso lo cierra y enseña el tapete de ese rival
 A.trigNoteClose = (ds) => {
-  notes = notes.filter((n) => String(n.id) !== ds.k);
+  const n = notes.find((x) => String(x.id) === ds.k);
+  notes = notes.filter((x) => String(x.id) !== ds.k);
   paint();
+  if (n?.pid) A.viewP?.({ id: n.pid });
 };
 
 // Al salir de la partida se quitan

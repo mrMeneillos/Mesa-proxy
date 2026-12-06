@@ -241,6 +241,13 @@ function moveAnim(iid, o, c, R = rects, afterCombat = false, wait0 = 0) {
   // En la ficha de un rival no hay sitio: la carta llega pequeña, centrada en ella
   const chip = !to && !pile;
   const rect = chip ? shrink(land, from) : land;
+  // Hacia un rival que no se está viendo: la carta vuela a su pestaña, que hace un pequeño destello al llegar
+  if (chip && dest.classList.contains('tab')) setTimeout(() => {
+    dest.classList.remove('flash');
+    void dest.offsetWidth;
+    dest.classList.add('flash');
+    setTimeout(() => dest.classList.remove('flash'), 700);
+  }, 560 + wait0);
   const rot = pile && ['graveyard', 'exile'].includes(c?.z) ? cardTilt(iid) : 0;
   fly(iid, from, proto, rect, !!to || pile, { rot, flipTo, delay: wait0, fade: chip });
 }

@@ -4,7 +4,7 @@ import * as store from '../store.js';
 import { PHASES, ZONE_NAMES, phaseIndex, manaBack } from '../engine.js';
 import { imgOf, nameOf, face, boardRow, ptOf, isLand, isCreature, hasKw, abilityLines, typeOf, creatureNow, typeNow, crewOf, PT_COUNTER } from '../cardinfo.js';
 import { S, SCREENS, SHEETS, A, go, render, renderSheet, toast, openSheet, closeSheet, topSheet, ask, confirmDlg, choose, icon, symText, afterRender, lastPointer, escClosers } from './core.js';
-import { opponentsInOrder, seatPlan, teamGroups, cardTilt, pileLayers, cmdLevel, shownOpponent } from '../layout.js';
+import { opponentsInOrder, seatPlan, teamGroups, cardTilt, pileLayers, cmdLevel, shownOpponent, viewRule } from '../layout.js';
 import { PALETTE, colorIndex } from '../colors.js';
 import { matHtml, matFor } from './mats.js';
 import { BACKGROUNDS } from '../backgrounds.js';
@@ -361,7 +361,7 @@ function stackPile() {
 
 // Un lado de la mesa en 3D: tus filas con tus pilas a la derecha y, abajo, tu zona de mando y tu vida; el rival, al
 // revés (arriba su mando y su vida, sus pilas a la izquierda). chip: tu vida es tu ficha (en vertical).
-function sideHtml(pid, { chip = false } = {}) {
+function sideHtml(pid, { chip = false, front = false } = {}) {
   const v = V();
   const p = pl(pid);
   if (!p) return '';
@@ -371,7 +371,7 @@ function sideHtml(pid, { chip = false } = {}) {
   const marks = `${cmd ? `<i class="cmdd ${cmdLevel(cmd)}" title="Daño de comandante que te ha hecho">${icon('crown')}${cmd}</i>` : ''}${marksHtml(p)}`;
   const avatar = `<div class="${mine && chip ? 'pchip me ' : ''}avatar ${mine ? 'mine' : 'op'} ${chipCls(p, S.viewPid)}" ${mine && chip ? `data-a="viewP" data-id="${esc(pid)}" role="button" tabindex="0" aria-label="Tu campo"` : ''}>${lifeBtn(p)}<span class="avl"><b class="nm">${mine ? 'Tu vida' : esc(p.name)}${chipState(p)}${vozMarca(pid)}</b>${marks ? `<span class="mini">${marks}</span>` : ''}</span></div>`;
   const strip = `<div class="bhead strip">${cmdPile(pid)}${avatar}</div>`;
-  const board = `<div class="board ${mine ? 'me' : 'opp'}" data-id="${esc(pid)}">${boardHtml(pid)}</div>`;
+  const board = `<div class="board ${mine ? 'me' : 'opp'}" data-id="${esc(pid)}">${boardHtml(pid, { front })}</div>`;
   const zones = `<div class="zones piles">${piles}</div>`;
   const grid = `<div class="sgrid">${mine ? board + zones : zones + board}</div>`;
   return `<section class="half side ${mine ? 'mine' : 'opp'}" data-id="${esc(pid)}">${matHtml(pid, v)}${mine ? grid + strip : strip + grid}</section>`;
@@ -379,8 +379,9 @@ function sideHtml(pid, { chip = false } = {}) {
 // La mesa: un solo tapete inclinado con perspectiva; arriba el rival (si lo hay), una línea en medio y tu lado
 function mesaHtml(pids, { chip = false, key = 'mesa' } = {}) {
   const v = V();
-  const parts = pids.map((pid) => sideHtml(pid, { chip: chip && pid === v.me }));
   const both = pids.length > 1;
+  // Con los dos lados (vertical): dos filas por lado, como en la disposición «Arena»
+  const parts = pids.map((pid) => sideHtml(pid, { chip: chip && pid === v.me, front: both }));
   return `<div class="mesa3d ${both ? 'both' : pids[0] === v.me ? 'only-me' : 'only-opp'}" data-keep="${esc(key)}"><div class="plane">${parts.join(both ? '<div class="midline" aria-hidden="true"></div>' : '')}</div></div>`;
 }
 
@@ -448,9 +449,83 @@ function rivalHtml(pid) {
   const p = pl(pid);
   if (!p) return '';
   return `<section class="rival" data-id="${esc(pid)}">
-      <b>Campo de ${esc(p.name)}</b>${oppHandHtml(pid)}<button class="icon-btn rclose" data-a="viewP" data-id="${esc(V().me)}" aria-label="Cerrar el campo de ${esc(p.name)}">${icon('x')}</button>
+      <b>Campo de ${esc(p.name)}</b>${oppHandHtml(pid)}
     </section>`;
 }
+
+// ---------- Rivales: solo uno enfrente, con pestañas ----------
+// Una pestaña por rival, en el orden de turno (PC: nombre y vida; móvil: inicial y vida, con el nombre en aria-label y
+// al mantenerla pulsada). Un punto naranja marca al que juega su turno, unas espadas al último que te atacó y la del
+// rival que se ve va resaltada. Con un solo rival no hay pestañas.
+function rivalTabs(viewed) {
+  const v = V();
+  const opps = opponentsInOrder(v.players, v.me);
+  if (opps.length < 2) return '';
+  const full = S.layout === 'split';
+  return `<div class="otabs players opps" role="tablist" aria-label="Rivales" data-keep="players">${opps
+    .map((p) => {
+      const turn = p.id === v.turn.active;
+      const atk = p.id === S.lastAtk;
+      const label = `${p.name}: ${p.life} vida${p.life === 1 ? '' : 's'}${turn ? ', juega su turno' : ''}${atk ? ', el último que te atacó' : ''}${chipState(p)}`;
+      return `<button class="pchip otok tab ${chipCls(p, viewed)} ${atk ? 'atk' : ''}" role="tab" aria-selected="${p.id === viewed}" data-a="viewP" data-lp="tabName" data-id="${esc(p.id)}" aria-label="${esc(label)}" style="--pcol:${PALETTE[colorOf(p.id)].c}">
+        ${turn ? '<i class="tdot" aria-hidden="true"></i>' : ''}<span class="nm" aria-hidden="true">${esc(full ? p.name : initialOf(p))}</span>${atk ? `<i class="tatk" aria-hidden="true">${ico('swords')}</i>` : ''}<b class="tlife" aria-hidden="true">${p.life}</b>
+      </button>`;
+    })
+    .join('')}</div>`;
+}
+// Mantener pulsada una pestaña (móvil): su nombre
+A.tabName = (ds) => {
+  const p = pl(ds.id);
+  if (p) toast(`${p.name} · ${p.life} vida${p.life === 1 ? '' : 's'}${chipState(p)}`);
+};
+
+// Qué rival se ve en cada momento (lo decide cada móvil con lo que ya recibe; no viaja nada nuevo):
+// · cuando empieza el turno de un rival, ese rival (aunque estuvieras viendo a otro);
+// · cuando empieza tu turno, el último rival que te atacó (si nadie te ha atacado, el que estabas viendo);
+// · si un rival te declara atacantes (a ti o a tus planeswalkers), ese rival.
+// Mientras eliges objetivos, declaras atacantes o bloqueadores, repartes daño o tienes un panel o un diálogo abierto, la
+// vista no cambia: se apunta (S.pendView) y cambia sola al terminar.
+function viewBusy() {
+  const v = V();
+  if (!v) return true;
+  if (S.sheets.length || document.getElementById('dialog')?.className === 'open' || S.drawer || S.pick || zoomEl) return true;
+  if (document.body.classList.contains('hand-drag')) return true;
+  if (fxOn() && blocksPendingFor(v, v.me)) return true;
+  if (fxOn() && v.turn.active === v.me && PHASES[v.turn.phase]?.k === 'attack') return true;
+  if ((v.dmgSplit?.need || []).some((x) => x.ctrl === v.me && !v.dmgSplit.plans?.[x.src])) return true;
+  return false;
+}
+function autoView(v) {
+  if (v.players.length < 2) return false;
+  if (S.avGid !== v.gid) {
+    S.avGid = v.gid;
+    S.avTrack = null;
+    S.lastAtk = null;
+    S.pendView = null;
+  }
+  const r = viewRule(S.avTrack, v);
+  S.avTrack = r.track;
+  S.lastAtk = r.track.lastAtk;
+  if (r.want) S.pendView = r.want;
+  return applyPendingView();
+}
+function applyPendingView() {
+  const v = V();
+  if (!S.pendView || !v || viewBusy()) return false;
+  const pid = S.pendView;
+  S.pendView = null;
+  if (pid === shownOpponent(v.players, v.me, S.viewPid)) return false;
+  S.viewPid = pid;
+  return true;
+}
+// La vista que esperaba (porque había un panel abierto, etc.) cambia en cuanto se termina. Mientras se eligen objetivos
+// o a quién se ataca, las pestañas quedan por encima del panel para poder mirar a cualquier rival sin cancelar nada.
+const PICK_SHEETS = new Set(['fx', 'attackTo', 'attach', 'blockOf', 'blocks', 'crew']);
+setInterval(() => {
+  if (S.screen !== 'game') return;
+  document.body.classList.toggle('pick-tabs', PICK_SHEETS.has(topSheet()?.type));
+  if (S.pendView && applyPendingView()) render();
+}, 250);
 
 // ---------- Disposición «Arena» (móvil girado y PC; referencia: MTG Arena) ----------
 // Un solo tapete a pantalla completa con una ligera perspectiva: arriba el rival que se está viendo y abajo tú, con
@@ -1171,14 +1246,18 @@ function arHtml({ status, over, mull }) {
   const opp = shownOpponent(v.players, v.me, S.viewPid);
   const n = v.players.length - 1;
   const askBox = askHtml(over, mull, barMsgPill());
-  return `<div class="game ${S.layout} arena ar2 ${rpMax() ? 'rp-max' : ''} ${uiCls()} ${askBox ? 'asking' : ''} ${n > 1 ? 'multi' : ''}">
+  // Al cambiar de rival, su lado aparece con una transición corta (sin animaciones, directo)
+  const swap = opp && S.lastShown && S.lastShown !== opp && S.lastShownGid === v.gid;
+  S.lastShown = opp;
+  S.lastShownGid = v.gid;
+  return `<div class="game ${S.layout} arena ar2 ${rpMax() ? 'rp-max' : ''} ${uiCls()} ${askBox ? 'asking' : ''} ${n > 1 ? 'multi' : ''} ${swap ? 'swap' : ''}">
       <div class="g-main">
         ${status}
         ${stackHtml()}
         ${guideHtml()}
         ${arMesaHtml(opp)}
       </div>
-      ${n > 1 ? `<div class="otabs players opps" data-keep="players">${oppTokens(opp, true)}</div>` : ''}
+      ${rivalTabs(opp)}
       ${arOppHudHtml(opp)}
       ${opp ? arPilesHtml(opp) : ''}
       ${arPilesHtml(v.me)}
@@ -1224,9 +1303,9 @@ SCREENS.game = {
     // Deshacer: solo aparece si tu última acción es la última de la partida
     const undoBtn = v.undo ? `<button class="icon-btn undo-btn" data-a="gUndo" aria-label="Deshacer: ${esc(v.undo)}" title="Deshacer: ${esc(v.undo)}">${icon('undo')}</button>` : '';
     const phase = `<button class="phase" data-a="phaseSheet"><b>T${v.turn.n}</b><span>${esc(pl(v.turn.active)?.id === v.me ? 'Tu turno' : pl(v.turn.active)?.name || '')}</span><em>${esc(ph.n)}</em></button>`;
-    // El rival que estás mirando en grande (en vertical y en el móvil girado); en el PC se ven todos a la vez
-    const focus = S.viewPid !== v.me && S.layout !== 'split' ? S.viewPid : null;
+    // El rival que se ve enfrente (uno solo; con varios, se elige con las pestañas)
     const n = v.players.length - 1;
+    const focus = n ? shownOpponent(v.players, v.me, S.viewPid) : null;
 
     // Móvil en vertical: los rivales arriba en fichas, la barra de fase y la mesa en 3D: tu lado (y, si tocas una
     // ficha, el de ese rival enfrente, en el mismo tapete); debajo, tu maná, la mano en abanico y los botones
@@ -1235,7 +1314,7 @@ SCREENS.game = {
       <header class="g-top">${menuBtn}<span class="g-title">Mesa Proxy</span>${learnBtn()}${undoBtn}${musicSlot()}${r.offline ? fsBtn() + logBtn : comHtml('top')}<button class="icon-btn ph-help" data-a="phaseHelp" aria-label="Ayuda de la fase" title="Ayuda de la fase" aria-expanded="false">${icon('help')}</button></header>
       ${status}
       ${over}
-      ${n ? `<div class="players opps ${focus ? 'mini' : ''} ${n >= 4 && !focus ? 'many' : `n${n}`}" data-keep="players">${oppTokens(S.viewPid, !!focus)}</div>` : ''}
+      ${rivalTabs(focus)}
       ${pbarHtml()}
       ${stackHtml()}
       ${mull}
@@ -1288,6 +1367,7 @@ SCREENS.game = {
   after() {
     const v = V();
     if (!v) return;
+    if (autoView(v)) return setTimeout(render);
     if (v.turn.prio === v.me && S.lastPrio !== v.v && v.stack.length) {
       if (S.lastPrioState !== `${v.stack.length}:${v.turn.prio}:${v.stack.at(-1)?.sid}`) navigator.vibrate?.([30, 40, 30]);
     }
@@ -1311,13 +1391,7 @@ SCREENS.game = {
       S.blockAsked = `${v.turn.n}`;
       navigator.vibrate?.([40, 60, 40]);
       if (!fxOn()) openSheet('blocks', {});
-      else {
-        toast('Te atacan: toca una criatura tuya y luego al atacante para bloquear', 'warn');
-        if (S.viewPid !== v.me) {
-          S.viewPid = v.me;
-          setTimeout(render);
-        }
-      }
+      else toast('Te atacan: toca una criatura tuya y luego al atacante para bloquear', 'warn');
     }
     keepAwake();
   },
@@ -1359,9 +1433,9 @@ function notifyWarnings(v) {
   S.owSeen = Math.max(S.owSeen, last);
   for (const e of fresh.slice(-3)) {
     // Efecto global: todos reciben la notificación
-    if (e.gfx) toast(e.gfx, 'warn');
+    if (e.gfx) toast(e.gfx, 'warn', { pid: e.by !== v.me ? e.by : null });
     else if (e.by === v.me) toast(v.undo ? 'Se ha avisado al resto de jugadores (si fue un error, puedes deshacerlo)' : 'Se ha avisado al resto de jugadores', 'warn');
-    else if (store.settings().ruleWarn !== false) toast(`⚠ ${e.ow}`, 'ow');
+    else if (store.settings().ruleWarn !== false) toast(`⚠ ${e.ow}`, 'ow', { pid: e.by });
   }
 }
 
@@ -1387,9 +1461,12 @@ document.addEventListener('visibilitychange', () => {
 
 // ---------- acciones generales ----------
 A.noop = () => {};
+// Ver a un rival (pestaña, notificación). No cancela lo que se esté haciendo (objetivos, atacantes…)
 A.viewP = (ds) => {
-  // Tocar otra vez el rival que ya miras lo cierra
-  S.viewPid = S.viewPid === ds.id && ds.id !== V()?.me && S.layout !== 'split' ? V()?.me : ds.id;
+  const v = V();
+  if (!v || ds.id === v.me || !v.players.some((p) => p.id === ds.id)) return;
+  S.viewPid = ds.id;
+  S.pendView = null;
   render();
 };
 // La pila en una hoja (desde la barra de fase)

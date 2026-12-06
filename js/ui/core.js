@@ -134,8 +134,9 @@ function paintSheet(opts) {
 }
 
 // ---------- avisos ----------
-export function toast(msg, kind = '') {
-  const t = { id: Math.random(), msg, kind };
+// pid: el aviso es de un rival; tocarlo enseña su tapete
+export function toast(msg, kind = '', { pid = null } = {}) {
+  const t = { id: Math.random(), msg, kind, pid };
   S.toasts.push(t);
   if (S.toasts.length > 3) S.toasts.shift();
   renderToasts();
@@ -147,7 +148,7 @@ export function toast(msg, kind = '') {
 function renderToasts() {
   // Cada aviso con su símbolo: disparo (rayo), aviso de reglas (triángulo), error (aspa)
   const sym = { trig: 'bolt', warn: 'alert', ow: 'alert', err: 'x', split: 'swords' };
-  $('#toasts').innerHTML = S.toasts.map((t) => `<div class="toast ${t.kind}">${sym[t.kind] ? ico(sym[t.kind], 'tsym') : ''}${t.kind === 'trig' ? '<b>Disparo</b> ' : ''}${esc(t.msg)}</div>`).join('');
+  $('#toasts').innerHTML = S.toasts.map((t) => `<div class="toast ${t.kind} ${t.pid ? 'to-p' : ''}" ${t.pid ? `data-a="viewP" data-id="${esc(t.pid)}" role="button" tabindex="0"` : ''}>${sym[t.kind] ? ico(sym[t.kind], 'tsym') : ''}${t.kind === 'trig' ? '<b>Disparo</b> ' : ''}${esc(t.msg)}</div>`).join('');
 }
 
 // ---------- diálogos (sustituyen a prompt/confirm) ----------

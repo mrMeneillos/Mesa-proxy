@@ -76,3 +76,30 @@ export const pileLayers = (n) => Math.max(0, Math.min(PILE_MAX, n | 0));
 
 // Daño de comandante: aviso a partir de 15 y a los 21 (solo se avisa)
 export const cmdLevel = (n) => (n >= 21 ? 'lethal' : n >= 15 ? 'warn' : '');
+
+// ---------- qué rival se ve enfrente (un solo rival, con pestañas) ----------
+// Lo decide cada móvil con lo que ya recibe (turno y atacantes). track: { turn, atk, lastAtk } de la vez anterior.
+// · Empieza el turno de un rival: ese rival.
+// · Empieza tu turno: el último rival que te atacó (si nadie te ha atacado, null: se queda el que estabas viendo).
+// · Un rival te declara atacantes (a ti o a tus planeswalkers): ese rival; pasa a ser el último que te atacó.
+// Devuelve { track, want } (want: el rival que hay que enseñar ahora, o null si no cambia).
+export function viewRule(track, v) {
+  const t = { turn: track?.turn ?? null, atk: track?.atk ?? null, lastAtk: track?.lastAtk ?? null };
+  const cards = v.cards || {};
+  const defender = (c) => c.attTo?.p || cards[c.attTo?.c]?.ctrl;
+  const atk = Object.values(cards).filter((c) => c?.z === 'battlefield' && c.att && c.ctrl !== v.me && defender(c) === v.me);
+  let want = null;
+  const aKey = atk.length ? `${v.turn.n}:${v.turn.active}` : null;
+  if (aKey && aKey !== t.atk) {
+    t.atk = aKey;
+    t.lastAtk = atk[0].ctrl;
+    want = atk[0].ctrl;
+  }
+  const tKey = `${v.turn.n}:${v.turn.active}`;
+  if (tKey !== t.turn) {
+    t.turn = tKey;
+    want = v.turn.active !== v.me ? v.turn.active : t.lastAtk;
+  }
+  if (want === v.me || !v.players.some((p) => p.id === want)) want = null;
+  return { track: t, want };
+}
