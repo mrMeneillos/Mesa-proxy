@@ -2262,3 +2262,11 @@ body #sheet.pin .sheet { pointer-events: auto; position: fixed; right: auto; bot
    debajo del ratón (con una elegida, las demás solo suben un poco al pasar el ratón) */
 .game.ar2.split > .hand.fan .hslot.pin .hcard > :is(img, .txtcard) { translate: 0 calc(var(--hw) * -0.81 - 30px); }
 .game.ar2.split > .hand.fan.has-pin .hslot.hov:not(.pin) .hcard > :is(img, .txtcard) { translate: 0 -14px; scale: 1.06; }
+
+/* Móvil girado: botón para minimizar la mano (en la columna de la izquierda, encima de tu biblioteca). Minimizada, la
+   mano no se ve y el campo baja hasta el borde: las cartas se ven más grandes, como con la mano vacía. El botón lleva
+   el número de cartas de la mano */
+.game.ar2.wide > .hand-tog { position: absolute; z-index: 22; left: calc(var(--safe-l) + 8px); bottom: calc(var(--safe-b) + 166px); width: 46px; height: 46px; }
+.game.ar2.wide > .hand-tog .bd { position: absolute; right: -4px; top: -4px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; background: #021029; color: #fff; border: 1px solid var(--brass); font: 700 12px/18px system-ui, sans-serif; }
+.game.ar2.wide > .hand-tog.on { background: var(--brass); color: #021029; }
+.game.ar2.wide.hand-min > .hand { display: none; }

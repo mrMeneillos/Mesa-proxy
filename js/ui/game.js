@@ -1251,7 +1251,13 @@ function arHtml({ status, over, mull }) {
   const swap = opp && S.lastShown && S.lastShown !== opp && S.lastShownGid === v.gid;
   S.lastShown = opp;
   S.lastShownGid = v.gid;
-  return `<div class="game ${S.layout} arena ar2 ${rpMax() ? 'rp-max' : ''} ${uiCls()} ${askBox ? 'asking' : ''} ${n > 1 ? 'multi' : ''} ${swap ? 'swap' : ''}">
+  // Móvil girado: la mano se puede minimizar (se recuerda en el móvil); el campo ocupa entonces su sitio y las cartas
+  // se ven más grandes, como con la mano vacía
+  const wide = S.layout === 'wide';
+  const hmin = wide && store.get('handMin') === true;
+  const nh = v.zones[v.me].hand.length;
+  const htog = wide ? iconBtn('hand', hmin ? `Enseñar la mano (${nh} carta${nh === 1 ? '' : 's'})` : 'Minimizar la mano', 'data-a="handMin"', { cls: `rbtn hand-tog ${hmin ? 'on' : ''}`, badge: hmin ? nh : '' }) : '';
+  return `<div class="game ${S.layout} arena ar2 ${rpMax() ? 'rp-max' : ''} ${uiCls()} ${askBox ? 'asking' : ''} ${n > 1 ? 'multi' : ''} ${swap ? 'swap' : ''} ${hmin ? 'hand-min' : ''}">
       <div class="g-main">
         ${status}
         ${stackHtml()}
@@ -1264,6 +1270,7 @@ function arHtml({ status, over, mull }) {
       ${arPilesHtml(v.me)}
       ${arMeHudHtml()}
       <div class="hand fan" data-keep="hand" style="--n:${v.zones[v.me].hand.length || 1}">${handHtml()}</div>
+      ${htog}
       ${arActHtml()}
       ${hudHtml()}
       ${arHudRHtml()}
@@ -1271,6 +1278,10 @@ function arHtml({ status, over, mull }) {
       ${drawerHtml()}
     </div>`;
 }
+A.handMin = () => {
+  store.set('handMin', store.get('handMin') !== true);
+  render();
+};
 // Arriba a la derecha: la ayuda de la fase, el botón del panel (amplía los botones de abajo) y los ajustes
 function arHudRHtml() {
   const max = rpMax();
