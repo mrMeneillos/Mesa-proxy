@@ -2270,3 +2270,45 @@ body #sheet.pin .sheet { pointer-events: auto; position: fixed; right: auto; bot
 .game.ar2.wide > .hand-tog .bd { position: absolute; right: -4px; top: -4px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; background: #021029; color: #fff; border: 1px solid var(--brass); font: 700 12px/18px system-ui, sans-serif; }
 .game.ar2.wide > .hand-tog.on { background: var(--brass); color: #021029; }
 .game.ar2.wide.hand-min > .hand { display: none; }
+
+/* ---------- Punto 22 (PC) ---------- */
+/* Las preguntas de la pastilla (mulligan, fin de la partida…): centradas justo encima de la mano y por encima de todo */
+.game.ar2.split > .ask { top: auto; bottom: calc(var(--hand-top, 90px) + var(--mhud-h, 64px) + 16px); z-index: 70; max-width: min(720px, calc(100% - 40px)); }
+/* Botón «Vista: Un rival / Cuadrícula», arriba en el centro */
+.game.ar2 > .vtog { position: absolute; z-index: 24; top: 6px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 4px; padding: 0 4px 0 12px; border-radius: 24px; background: rgba(10, 20, 48, 0.86); border: 1px solid rgba(58, 160, 255, 0.4); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45); pointer-events: auto; font-size: 13px; color: var(--muted); }
+.game.ar2 > .vtog .btn { min-height: 44px; border-radius: 22px; padding: 4px 12px; }
+.game.ar2 > .vtog .btn.on { background: var(--accent, #3aa0ff); border-color: transparent; color: #fff; }
+.game.ar2.has-vtog > .otabs { top: 58px; }
+.game.ar2.has-vtog.multi > .ophud { top: 106px; }
+/* La cuadrícula: la mitad de arriba, un mini tapete por rival, sin scroll */
+.game.ar2 > .ogrid { position: absolute; z-index: 17; top: 58px; left: calc(var(--safe-l, 0px) + 10px); right: calc(var(--safe-r, 0px) + 10px); height: calc(50% - 64px); display: grid; grid-template-columns: repeat(var(--gc, 2), minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); gap: 8px; pointer-events: none; overflow: hidden; }
+.ogrid > .omini { pointer-events: auto; position: relative; min-width: 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; border-radius: 12px; border: 2px solid color-mix(in srgb, var(--pcol, #4fb0ff) 45%, transparent); background: rgba(8, 16, 40, 0.84); cursor: zoom-in; }
+.ogrid > .omini > .mat { position: absolute; inset: 0; z-index: 0; overflow: hidden; opacity: 0.5; pointer-events: none; }
+.ogrid > .omini > .mat img { width: 100%; height: 100%; object-fit: cover; }
+.ogrid > .omini > :not(.mat) { position: relative; z-index: 1; }
+.ogrid > .omini.turn { border-color: #ff8a2a; box-shadow: 0 0 0 1px #ff8a2a, 0 0 14px rgba(255, 138, 42, 0.55); }
+.ogrid > .omini.tgt-ok { box-shadow: 0 0 0 3px #ff8a2a, 0 0 16px rgba(255, 138, 42, 0.8); }
+.ogrid > .omini.out { opacity: 0.55; }
+.omini .om-h { flex: none; display: flex; align-items: center; gap: 8px; padding: 3px 6px 3px 10px; font-size: 13px; background: rgba(10, 20, 48, 0.6); }
+.omini .om-h .nm { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.omini .om-h .tdot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: #ff8a2a; box-shadow: 0 0 8px #ff8a2a; }
+.omini .om-h .tatk { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: #e2533c; color: #fff; }
+.omini .om-h .tatk .ic { width: 13px; height: 13px; }
+.omini .om-h .om-hn { flex: none; color: var(--muted); white-space: nowrap; }
+.omini .om-h .zpile { --pw: 20px; min-width: 0; min-height: 0; }
+.omini .om-h .zpile .pcap { display: none; }
+.omini .om-h .life { flex: none; min-width: 44px; min-height: 32px; border-radius: 16px; background: var(--op-bg); border: 1px solid var(--op-line); color: var(--op-ink); font: 700 15px/1 system-ui, sans-serif; }
+.omini .om-body { flex: 1 1 0; min-height: 0; display: flex; gap: 6px; padding: 4px 6px 6px; }
+.omini .om-body > .board { flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column-reverse; gap: 4px; }
+.omini .brow.zrow { flex: 1 1 0; min-height: 0; min-width: 0; container-type: size; display: flex; flex-wrap: nowrap; align-items: center; justify-content: center; gap: 0; padding: 0 4px; border: 1px dashed rgba(220, 235, 255, 0.16); border-radius: 8px; --ch: min(86cqh, 220px); --cw: calc(var(--ch) / 1.396); }
+.omini .brow.zrow::before { content: none; }
+.omini .om-piles { flex: none; display: flex; flex-direction: column; justify-content: space-around; gap: 2px; }
+.omini .om-piles .zpile { --pw: clamp(20px, 3dvh, 40px); min-width: 0; min-height: 0; }
+.omini .om-piles .zpile .pcap small { display: none; }
+.omini .om-piles .zpile .pcap { font-size: 11px; }
+/* Ampliado: ocupa toda la cuadrícula; se cierra con ✕, Esc o clic fuera */
+.ogrid > .omini.zoomed { position: absolute; inset: 0; z-index: 5; cursor: default; }
+.omini.zoomed .om-h { padding-right: 56px; }
+.omini > .om-x { position: absolute; top: 2px; right: 4px; z-index: 3; min-width: 44px; min-height: 44px; }
+/* Vista de una carta de un rival (PC): sin botones */
+.zoomv.rinfo .zv-acts { display: none; }

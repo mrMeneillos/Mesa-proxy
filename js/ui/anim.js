@@ -200,7 +200,8 @@ function zoneEl(z, pid) {
     q(`#app .zone[data-z="${z}"][data-id="${esc(pid)}"]`) ||
     (z === 'library' ? q(`#app .zone.lib[data-id="${esc(pid)}"]`) : null) ||
     (z === 'stack' ? q('#app .zone.z-stack') || q('#app .pbar .stk') || q('#app .stackp') : null) ||
-    q(`#app .pchip[data-id="${esc(pid)}"]`)
+    q(`#app .pchip[data-id="${esc(pid)}"]`) ||
+    q(`#app .omini[data-id="${esc(pid)}"] .om-h`)
   );
 }
 const zpid = (z, c) => (z === 'battlefield' ? c.ctrl || c.owner : c.owner);

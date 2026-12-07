@@ -230,6 +230,7 @@ function uiHtml() {
   return `${sw('rememberPanel', 'Recordar el panel derecho', s.rememberPanel !== false, 'Si lo dejaste minimizado o ampliado')}
     ${sw('lefty', 'Modo zurdo', !!s.lefty, 'Intercambia los lados de los paneles y de la barra de arriba')}
     ${seg('handSize', 'Tamaño de la mano', [['s', 'Pequeño'], ['m', 'Normal'], ['l', 'Grande']], ['s', 'l'].includes(s.handSize) ? s.handSize : 'm')}
+    ${seg('grid4', 'Cuadrícula con 4 rivales (PC)', [['row', 'En fila'], ['2x2', '2 × 2']], s.grid4 === '2x2' ? '2x2' : 'row')}
     ${sw('iconNames', 'Nombres bajo los iconos', !!s.iconNames, 'Para ver el texto además del icono')}`;
 }
 

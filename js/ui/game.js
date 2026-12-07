@@ -1240,11 +1240,88 @@ window.addEventListener('keydown', (e) => {
   b?.click();
 });
 
+// ---------- PC: cuadrícula de rivales (punto 22) ----------
+// Con 2 o más rivales, en el PC, la mitad de arriba se divide en un mini tapete por rival (en orden de turno). Un botón
+// arriba en el centro cambia entre la cuadrícula y las pestañas (un rival); se recuerda en este navegador. En el
+// móvil no cambia nada. Solo se pinta lo que cada jugador ya recibe: nada nuevo viaja por la red.
+const rivView = () => (store.get('rivView') === 'tabs' ? 'tabs' : 'grid');
+const vtogOn = (opps) => S.layout === 'split' && opps.length >= 2;
+const gridOn = (opps) => vtogOn(opps) && rivView() === 'grid';
+function vtogHtml(opps, grid) {
+  if (!vtogOn(opps)) return '';
+  const b = (k, t, on) => `<button class="btn small ${on ? 'on' : ''}" data-a="rivView" data-v="${k}" aria-pressed="${on}">${t}</button>`;
+  return `<div class="vtog" role="group" aria-label="Vista de los rivales"><span>Vista:</span>${b('tabs', 'Un rival', !grid)}${b('grid', 'Cuadrícula', grid)}</div>`;
+}
+A.rivView = (ds) => {
+  store.set('rivView', ds.v === 'tabs' ? 'tabs' : 'grid');
+  S.gridZoom = null;
+  render();
+};
+// 2-3 rivales en fila; 4 en fila o en 2 × 2 (Ajustes > Interfaz); 5 o más, en 2 filas
+function gridCols(n) {
+  if (n >= 5 || (n === 4 && ui().grid4 === '2x2')) return Math.ceil(n / 2);
+  return n;
+}
+function ogridHtml(opps) {
+  return `<div class="ogrid ${S.gridZoom ? 'has-zoom' : ''}" style="--gc:${gridCols(opps.length)}" role="group" aria-label="Rivales">${opps.map((p) => miniMatHtml(p.id)).join('')}</div>`;
+}
+// Un mini tapete: el tapete del rival a escala (cabecera con nombre, vida y cartas en mano; tierras agrupadas ×N,
+// permanentes, biblioteca, cementerio y exilio). Borde naranja si juega su turno y espadas si fue el último que te
+// atacó. Clic en un hueco: se amplía sobre la cuadrícula (o, eligiendo a quién atacar, se le ataca).
+function miniMatHtml(pid) {
+  const v = V();
+  const p = pl(pid);
+  if (!p) return '';
+  const turn = v.turn.active === pid;
+  const atk = S.lastAtk === pid;
+  const zoom = S.gridZoom === pid;
+  const nh = v.zones[pid].handN;
+  const cmd = cmdToMe(pid);
+  const marks = `${cmd ? `<i class="cmdd ${cmdLevel(cmd)}" title="Daño de comandante que te ha hecho">${icon('crown')}${cmd}</i>` : ''}${marksHtml(p)}`;
+  const piles = `${pileHtml(pid, 'library')}${pileHtml(pid, 'graveyard')}${pileHtml(pid, 'exile')}`;
+  return `<section class="omini ${chipCls(p, null)} ${turn ? 'turn' : ''} ${atk ? 'atk' : ''} ${zoom ? 'zoomed' : ''}" data-id="${esc(pid)}" data-a="gridOpen" aria-label="Tapete de ${esc(p.name)}" style="--pcol:${PALETTE[colorOf(pid)].c}">
+      ${matHtml(pid, v)}
+      <header class="om-h">${turn ? '<i class="tdot" title="Juega su turno"></i>' : ''}<b class="nm">${esc(p.name)}${chipState(p)}${vozMarca(pid)}</b>${atk ? `<i class="tatk" title="El último que te atacó">${ico('swords')}</i>` : ''}${marks ? `<span class="mini">${marks}</span>` : ''}<span class="om-hn" title="Cartas en mano">${nh} en mano</span>${cmdPile(pid)}${lifeBtn(p)}</header>
+      <div class="om-body"><div class="board opp" data-id="${esc(pid)}">${boardHtml(pid, { front: true })}</div><div class="om-piles">${piles}</div></div>
+      ${zoom ? `<button class="rbtn om-x" data-a="gridClose" aria-label="Cerrar" data-tip="Cerrar">${ico('x')}</button>` : ''}
+    </section>`;
+}
+A.gridOpen = (ds) => {
+  const v = V();
+  if (!v || !pl(ds.id)) return;
+  // Eligiendo a quién atacar: clic en el tapete de un rival = atacarle
+  if (topSheet()?.type === 'attackTo' && attackOptions().some((o) => o.ref.p === ds.id)) return A.attTo({ r: refKey({ p: ds.id }) });
+  if (S.gridZoom === ds.id) return;
+  S.gridZoom = ds.id;
+  render();
+};
+A.gridClose = () => {
+  if (!S.gridZoom) return false;
+  S.gridZoom = null;
+  render();
+  return true;
+};
+escClosers.push({ p: 2, fn: () => S.screen === 'game' && A.gridClose() });
+// Clic fuera del tapete ampliado lo cierra (sin tocar hojas, diálogos ni la carta ampliada: no cancela nada)
+addEventListener(
+  'pointerdown',
+  (e) => {
+    if (!S.gridZoom || S.screen !== 'game') return;
+    if (e.target?.closest?.('.omini.zoomed, #sheet, #dialog, .zoomv, #pickBar')) return;
+    S.gridZoom = null;
+    queueMicrotask(render);
+  },
+  true
+);
+
 // La pantalla de partida en la disposición «Arena»: el tapete a pantalla completa y, por encima, en capas planas, la
 // barra de arriba, los rivales, los retratos, las pilas, la mano y los botones
 function arHtml({ status, over, mull }) {
   const v = V();
-  const opp = shownOpponent(v.players, v.me, S.viewPid);
+  const opps = opponentsInOrder(v.players, v.me);
+  const grid = gridOn(opps);
+  if (!grid) S.gridZoom = null;
+  const opp = grid ? null : shownOpponent(v.players, v.me, S.viewPid);
   const n = v.players.length - 1;
   const askBox = askHtml(over, mull, barMsgPill());
   // Al cambiar de rival, su lado aparece con una transición corta (sin animaciones, directo)
@@ -1257,14 +1334,15 @@ function arHtml({ status, over, mull }) {
   const hmin = wide && store.get('handMin') === true;
   const nh = v.zones[v.me].hand.length;
   const htog = wide ? iconBtn('hand', hmin ? `Enseñar la mano (${nh} carta${nh === 1 ? '' : 's'})` : 'Minimizar la mano', 'data-a="handMin"', { cls: `rbtn hand-tog ${hmin ? 'on' : ''}`, badge: hmin ? nh : '' }) : '';
-  return `<div class="game ${S.layout} arena ar2 ${rpMax() ? 'rp-max' : ''} ${uiCls()} ${askBox ? 'asking' : ''} ${n > 1 ? 'multi' : ''} ${swap ? 'swap' : ''} ${hmin ? 'hand-min' : ''}">
+  return `<div class="game ${S.layout} arena ar2 ${rpMax() ? 'rp-max' : ''} ${uiCls()} ${askBox ? 'asking' : ''} ${n > 1 ? 'multi' : ''} ${swap ? 'swap' : ''} ${hmin ? 'hand-min' : ''} ${grid ? 'grid' : ''} ${vtogOn(opps) ? 'has-vtog' : ''}">
       <div class="g-main">
         ${status}
         ${stackHtml()}
         ${guideHtml()}
         ${arMesaHtml(opp)}
       </div>
-      ${rivalTabs(opp)}
+      ${vtogHtml(opps, grid)}
+      ${grid ? ogridHtml(opps) : rivalTabs(opp)}
       ${arOppHudHtml(opp)}
       ${opp ? arPilesHtml(opp) : ''}
       ${arPilesHtml(v.me)}
@@ -1614,13 +1692,61 @@ A.cardZoom = (ds) => {
   const v = V();
   const c = v?.cards[ds.i];
   if (!c) return;
-  if (c.z === 'battlefield' && c.ctrl === v.me && c.tapped && isLand(def(c.def), c.face)) return landBack(ds);
+  // Doble clic (o doble toque) en una carta tuya del campo: se gira o se endereza
+  if (landDouble(c)) return;
+  // (una tierra tuya girada: se espera un momento por si es un doble clic, que la endereza sin preguntar)
+  if (c.z === 'battlefield' && c.ctrl === v.me && c.tapped && isLand(def(c.def), c.face)) {
+    clearTimeout(landT);
+    landT = setTimeout(() => landBack(ds), 350);
+    return;
+  }
+  // PC: carta pública de un rival (campo, cementerio o exilio): imagen y texto, sin botones; otro clic la cierra
+  if (pcView() && rivalPublic(ds.i)) {
+    if (zoomEl?.dataset.i === ds.i) return closeZoom();
+    return showZoom(ds.i, { info: true, rival: true });
+  }
   // PC, carta de tu mano: su información a la izquierda y su ventana de acciones (otro clic en la misma, se cierran)
   if (c.z === 'hand' && c.owner === v.me && pcView()) return S.handPin === ds.i ? pinClose() : pinOpen(ds.i);
   // Con ratón: la carta en grande; otro clic en la misma la oculta
   if (zoomEl?.dataset.i === ds.i) return closeZoom();
   showZoom(ds.i);
 };
+
+// Doble clic o doble toque en una carta tuya del campo (menos de 350 ms entre los dos): la gira o, si está girada, la
+// endereza. El primer clic hace lo de siempre (verla en grande; con una tierra girada, preguntar por su maná).
+// Girar una carta que da maná lo añade, como desde su menú.
+let lastLand = null; // { iid, t }
+let landT = 0;
+const ownPerm = (c) => !!c && c.z === 'battlefield' && c.ctrl === V()?.me;
+function landDouble(c) {
+  if (!ownPerm(c)) return false;
+  const now = Date.now();
+  const prev = lastLand;
+  if (prev && prev.iid === c.iid && now - prev.t < 350) {
+    lastLand = null;
+    clearTimeout(landT);
+    closeZoom();
+    A.gTap({ i: c.iid });
+    return true;
+  }
+  lastLand = { iid: c.iid, t: now };
+  return false;
+}
+// Carta pública de un rival: en el campo (boca arriba), en su cementerio o en su exilio. Las ocultas, nunca.
+function rivalPublic(iid) {
+  const v = V();
+  const c = iid && v?.cards[iid];
+  if (!c || !c.def || c.down || !def(c.def)) return false;
+  if (c.z === 'battlefield') return c.ctrl !== v.me;
+  return ['graveyard', 'exile'].includes(c.z) && c.owner !== v.me;
+}
+// La carta de un rival bajo el ratón: una del campo o la de arriba de su cementerio o su exilio
+function rivalCardAt(t) {
+  const cd = t?.closest?.('#app .cd[data-i]');
+  if (cd) return rivalPublic(cd.dataset.i) ? cd.dataset.i : null;
+  const top = t?.closest?.('#app .zpile:is(.z-graveyard, .z-exile)')?.querySelector('[data-top]')?.dataset.top;
+  return top && rivalPublic(top) ? top : null;
+}
 
 // ---------- el maná que se gastaría ----------
 // Al pasar el ratón por una carta de tu mano (o con el primer toque en el móvil, o al tocarla para verla) que puedes
@@ -1885,7 +2011,26 @@ function pvHide() {
   pvIid = null;
   pvEl?.classList.remove('on');
 }
+// Cartas públicas de los rivales (PC, en las dos vistas): al pasar el ratón, solo su imagen, a la izquierda. También
+// mientras se eligen objetivos (ahí el clic elige el objetivo).
+let rHov = null;
+const rpvAllowed = (iid) => !!iid && rivalPublic(iid) && S.screen === 'game' && pcView() && !S.handPin && !zoomEl && !document.querySelector('#dialog.open') && !document.body.classList.contains('hand-drag');
+document.addEventListener('pointermove', (e) => {
+  if (e.pointerType !== 'mouse' || S.screen !== 'game' || hoverIid) return;
+  const iid = rivalCardAt(e.target);
+  if (iid === rHov) return;
+  rHov = iid;
+  clearTimeout(pvT);
+  if (rpvAllowed(iid)) {
+    if (pvIid) pvShow(iid);
+    else pvT = setTimeout(() => rHov === iid && rpvAllowed(iid) && pvShow(iid), PV_IN);
+  } else if (pvIid && !hoverIid) pvT = setTimeout(pvHide, PV_OUT);
+});
 function pvCheck() {
+  if (pvIid && pvIid === rHov && !hoverIid) {
+    if (!rpvAllowed(pvIid)) pvHide();
+    return;
+  }
   if (pvIid && (!pvAllowed(pvIid) || hoverIid !== pvIid)) pvWant(hoverIid);
 }
 
@@ -2187,7 +2332,7 @@ function arBands(g) {
   }
   const rect = (sel) => [...g.querySelectorAll(sel)].map((e) => e.getBoundingClientRect()).filter((r) => r.width && r.height);
   let top = 0;
-  for (const r of rect(':scope > :is(.hud, .hud-r) > *, :scope > .otabs, :scope > .ophud > :not(.ohand-peek)')) top = Math.max(top, r.bottom - gr.top);
+  for (const r of rect(':scope > :is(.hud, .hud-r) > *, :scope > .otabs, :scope > .vtog, :scope > .ogrid, :scope > .ophud > :not(.ohand-peek)')) top = Math.max(top, r.bottom - gr.top);
   // Hasta dónde llega la barra de la izquierda (en el móvil, el retrato del rival se aparta si no cabe en el centro)
   let hx = 0;
   for (const r of rect(':scope > .hud > *')) hx = Math.max(hx, r.right - gr.left);
@@ -2197,6 +2342,8 @@ function arBands(g) {
   for (const r of rect(`:scope > .hand > .hslot${g.classList.contains('wide') ? '' : ', :scope > .mhud'}`)) bot = Math.max(bot, gr.bottom - r.top);
   // En el PC la mano asoma desde el borde: cuenta su parte visible, no la que queda fuera de la pantalla
   // En el móvil tu retrato va encima de los botones: se mide su alto
+  const mh = g.querySelector(':scope > .mhud')?.getBoundingClientRect();
+  if (mh?.height) setVar(g, '--mhud-h', `${Math.round(mh.height)}px`);
   const bar = g.querySelector(':scope > .rp');
   if (bar) setVar(g, '--rp-h', `${Math.round(bar.getBoundingClientRect().height)}px`);
   // A los lados: arriba, las pilas del rival; abajo, tus pilas, tus botones (y en el móvil tu retrato)
@@ -2276,7 +2423,7 @@ const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(refit) : nu
 let watched = [];
 function watchSizes(g) {
   if (!ro) return;
-  const els = [g, ...g.querySelectorAll(':scope > :is(.hud, .hud-r, .hand, .g-main, .mesa-slot, .otabs, .ophud, .mhud, .mpiles, .opiles, .rp), .mesa3d')];
+  const els = [g, ...g.querySelectorAll(':scope > :is(.hud, .hud-r, .hand, .g-main, .mesa-slot, .otabs, .vtog, .ogrid, .ophud, .mhud, .mpiles, .opiles, .rp), .mesa3d')];
   if (els.length === watched.length && els.every((e, k) => e === watched[k])) return;
   ro.disconnect();
   for (const e of els) ro.observe(e);
@@ -2307,7 +2454,7 @@ function paintTargets() {
       document.querySelectorAll(`#app .board .cd[data-i="${CSS.escape(x.ref.c)}"]`).forEach((el) => el.classList.add('tgt-ok'));
     }
   }
-  for (const pid of pids) document.querySelectorAll(`#app .pchip[data-id="${CSS.escape(pid)}"], #app .board.opp[data-id="${CSS.escape(pid)}"]`).forEach((el) => el.classList.add('tgt-ok'));
+  for (const pid of pids) document.querySelectorAll(`#app .pchip[data-id="${CSS.escape(pid)}"], #app .omini[data-id="${CSS.escape(pid)}"], #app .board.opp[data-id="${CSS.escape(pid)}"]`).forEach((el) => el.classList.add('tgt-ok'));
 }
 
 async function landBack(ds) {
@@ -2345,7 +2492,7 @@ export function closeZoom() {
 // Lleva debajo una sombra suave, la imagen completa de Scryfall (sin recortar copyright ni artista), el texto en
 // castellano (cardview.js) y, si está en tu mano y la puedes pagar, «Lanzar». Nunca enseña una carta oculta de otro.
 const pcView = () => lastPointer() === 'mouse' && S.layout !== 'tall';
-function showZoom(iid, { pc = pcView(), peek = false, info = false } = {}) {
+function showZoom(iid, { pc = pcView(), peek = false, info = false, rival = false } = {}) {
   closeZoom();
   pvHide();
   if (peek) pc = false;
@@ -2357,7 +2504,8 @@ function showZoom(iid, { pc = pcView(), peek = false, info = false } = {}) {
   if (!c || !d || (c.down && c.ctrl !== v.me && c.owner !== v.me)) return;
   const z = { face: c.face || 0 };
   const el = document.createElement('div');
-  el.className = `zoomv ${pc ? 'pcv' : ''} ${peek ? 'peek' : ''} ${info ? 'info' : ''}`;
+  el.className = `zoomv ${pc ? 'pcv' : ''} ${peek ? 'peek' : ''} ${info ? 'info' : ''} ${rival ? 'rinfo' : ''}`;
+  el._t = Date.now();
   el.dataset.i = iid;
   el.dataset.z = c.z;
   payHi = payGlow(iid);
@@ -2393,6 +2541,8 @@ function showZoom(iid, { pc = pcView(), peek = false, info = false } = {}) {
     el.innerHTML = `<div class="zv-box"><div class="zv-shadow" aria-hidden="true"></div>${big}</div>${flip}${pay}${info ? '' : acts}${tr}`;
   };
   el.addEventListener('click', (e) => {
+    // Móvil: el segundo toque de un doble toque en una carta tuya del campo cae ya sobre la carta ampliada
+    if (!pc && !peek && Date.now() - el._t < 350 && landDouble(V()?.cards[iid])) return;
     if (e.target === el && !pc) return closeZoom();
     if (e.target.closest('.zv-card') && d.faces?.length > 1) {
       z.face = (z.face + 1) % d.faces.length;
@@ -2404,7 +2554,8 @@ function showZoom(iid, { pc = pcView(), peek = false, info = false } = {}) {
   draw();
   document.body.appendChild(el);
   zoomEl = el;
-  if (info) {
+  if (rival) placePcZoom(el, iid);
+  else if (info) {
     // A la izquierda (a la derecha con el modo zurdo), sin bajar hasta la mano: así nunca tapa la carta elegida
     if (document.querySelector('#app .game.lefty')) placePcZoom(el, iid);
     el.style.maxHeight = `${Math.round(Math.max(220, handLiftTop() - el.getBoundingClientRect().top))}px`;
@@ -2500,6 +2651,16 @@ function refreshCardText() {
   if (box && S.inspect) box.innerHTML = inspectHtml();
 }
 document.addEventListener('mesa:tr', () => S.screen === 'game' && refreshCardText());
+addEventListener(
+  'pointerdown',
+  (e) => {
+    if (!zoomEl?.classList.contains('rinfo')) return;
+    const t = e.target;
+    if (t?.closest?.('.zoomv') || rivalCardAt(t)) return;
+    closeZoom();
+  },
+  true
+);
 escClosers.push({ p: 1, fn: () => (zoomEl ? (zoomEl.classList.contains('peek') ? A.handSelect(null) : closeZoom(), true) : false) }, { p: 5, fn: () => S.screen === 'game' && closeDrawer() });
 afterRender.push(() => S.screen !== 'game' && closeZoom());
 
@@ -4305,7 +4466,7 @@ setArrowSource(() => {
   const chip = (pid) => {
     if (!pid) return null;
     const q = CSS.escape(pid);
-    return game.querySelector(`.por[data-id="${q}"] .pface`) || game.querySelector(`.pchip[data-id="${q}"]`) || game.querySelector(`.side[data-id="${q}"] .avatar .life`);
+    return game.querySelector(`.omini[data-id="${q}"] .om-h .life`) || game.querySelector(`.por[data-id="${q}"] .pface`) || game.querySelector(`.pchip[data-id="${q}"]`) || game.querySelector(`.side[data-id="${q}"] .avatar .life`);
   };
   const out = [];
   for (const c of Object.values(v.cards)) {
