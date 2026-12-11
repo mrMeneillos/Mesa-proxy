@@ -21,7 +21,7 @@ from ui import hand_point, hand_click
 BASE = os.environ.get('MESA_BASE', 'http://localhost:8080/')
 SHOTS = '/tmp/shots-mesa3d'
 os.makedirs(SHOTS, exist_ok=True)
-NET = {'peerHost': '127.0.0.1', 'peerPort': '9000', 'peerPath': '/myapp', 'peerSecure': False, 'cardLang': 'en', 'prioTimer': False, 'anim': False, 'music': {'on': False}}
+NET = {'prio': True, 'peerHost': '127.0.0.1', 'peerPort': '9000', 'peerPath': '/myapp', 'peerSecure': False, 'cardLang': 'en', 'prioTimer': False, 'anim': False, 'music': {'on': False}}
 ONLY = os.environ.get('MESA3D_ONLY', '2,4,6')
 NAMES = ['Ana', 'Luis', 'Marta', 'Pablo', 'Iker', 'Sara']
 

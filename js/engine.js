@@ -158,6 +158,7 @@ export function log(st, m, extra = {}) {
   const e = { i: st.nid++, t: Date.now(), m, k: extra.k || '', by: extra.by || null };
   if (extra.to) e.to = extra.to; // solo lo ven estos jugadores
   if (extra.ow) e.ow = String(extra.ow).slice(0, 300); // aviso de acción fuera de fase: el texto de la notificación
+  if (extra.cast) e.cast = extra.cast; // carta lanzada (pública): los demás la ven en grande
   if (extra.gfx) e.gfx = String(extra.gfx).slice(0, 200); // efecto global: notificación para todos
   if (extra.trig) {
     // Disparo de una carta: los móviles lo notifican; a los rivales, con su texto para que lo comprueben
@@ -616,6 +617,9 @@ const splitPendingNames = (st) => [...new Set((st.dmgSplit?.need || []).filter((
 
 // ---------- prioridad y pila ----------
 
+// Prioridad (settings.prio). Sin ella, lo que se lanza o se activa se resuelve al momento, sin esperar a que pasen
+// los demás. Las salas de la app empiezan sin prioridad (net.js); una partida sin el ajuste (las pruebas), con ella.
+export const prioOn = (st) => st.settings?.prio !== false;
 const isConnected = (ctx, pid) => !ctx.connected || ctx.connected(pid);
 
 // Da la prioridad al siguiente jugador que no haya pasado. Si todos han pasado, se resuelve la carta de arriba.
@@ -921,6 +925,10 @@ const whyText = (ps) => {
 // Ajustes de la sala que puede cambiar el anfitrión durante la partida
 function roomSetting(st, P, a, ctx) {
   if (!ctx.isHost(P.id)) return 'Solo el anfitrión puede cambiar los ajustes de la sala';
+  if ('prio' in a && !!a.prio !== prioOn(st)) {
+    st.settings.prio = !!a.prio;
+    log(st, `${P.name} ${a.prio ? 'activa' : 'quita'} la prioridad: ${a.prio ? 'lo que se lanza espera en la pila a que todos pasen' : 'lo que se lanza se resuelve al momento'}.`, { by: P.id });
+  }
   if ('offWarn' in a) {
     st.settings.offWarn = !!a.offWarn;
     log(st, `${P.name} ${a.offWarn ? 'activa' : 'quita'} los avisos de acciones fuera de fase.`, { by: P.id });
@@ -1910,7 +1918,7 @@ const ACTIONS = {
       extra = tax ? ` desde la zona de mando (impuesto de comandante: +${tax})` : ' desde la zona de mando';
     } else if (from !== 'hand') extra = ` desde ${from === 'library' ? 'la biblioteca' : 'el ' + ZONE_NAMES[from]}`;
     const how = sc.notes.filter((n) => !/^impuesto/.test(n));
-    log(st, `${P.name} lanza ${nameFor(st, c, ctx)}${extra}${how.length ? ` con ${how.join(', ')}` : ''}${payTxt ? ` (${payTxt})` : ''}${it.fxText ? `: ${it.fxText}` : ''}.`, { k: 'stack', by: P.id });
+    log(st, `${P.name} lanza ${nameFor(st, c, ctx)}${extra}${how.length ? ` con ${how.join(', ')}` : ''}${payTxt ? ` (${payTxt})` : ''}${it.fxText ? `: ${it.fxText}` : ''}.`, { k: 'stack', by: P.id, ...(c.down ? {} : { cast: { def: c.def, face: c.face || 0 } }) });
     afterStackAdd(st, P.id, ctx);
   },
 
@@ -2792,11 +2800,14 @@ export function apply(st, pid, a, ctx) {
   pruneShown(st);
   if (a.type === 'cast') statCount(st, P.id, 'spells');
   if (a.type === 'play') statCount(st, P.id, 'lands');
-  // En solitario no hay a quién pasar la prioridad: lo que haya en la pila se resuelve solo
-  if (alive(st).length === 1)
+  // En solitario no hay a quién pasar la prioridad, y sin prioridad no se espera a nadie: lo que haya en la pila se
+  // resuelve solo (si su dueño tiene que decidir algo, como contrarrestar, se espera a que lo decida)
+  if (alive(st).length === 1 || !prioOn(st))
     for (let g = 0; g < 50 && st.stack.length; g++) {
+      const n = st.stack.length;
       resolveTop(st, ctx);
       checkState(st, ctx);
+      if (st.stack.length === n && (st.pendingChoice || []).some((x) => x.kind === 'counter')) break;
     }
   if (!st.stack.length) {
     st.turn.prio = null;

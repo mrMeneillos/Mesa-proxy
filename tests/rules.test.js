@@ -847,3 +847,23 @@ test('sacrificar: un permanente tuyo va al cementerio de su dueño (una ficha de
   ok(apply(st, 'a', { type: 'sacrifice', iid: tok }, ctx));
   assert.ok(!st.cards[tok], 'la ficha deja de existir');
 });
+
+test('sin prioridad: lo que se lanza se resuelve al momento y el registro lleva la carta lanzada', () => {
+  const st = setup();
+  st.settings.prio = false;
+  const bear = give(st, 'b', 'bear');
+  const bolt = give(st, 'a', 'bolt', 'hand');
+  ok(apply(st, 'a', { type: 'cast', iid: bolt, targets: [{ c: bear }] }, ctx));
+  assert.equal(st.stack.length, 0, 'no espera en la pila');
+  assert.equal(st.turn.prio, null);
+  assert.equal(st.cards[bear].z, 'graveyard');
+  const e = st.log.find((x) => x.cast);
+  assert.equal(e.by, 'a');
+  assert.equal(e.cast.def, st.cards[bolt].def);
+  // El anfitrión la vuelve a activar: ahora espera a que pase el rival
+  ok(apply(st, 'a', { type: 'roomSet', prio: true }, { ...ctx, isHost: () => true }));
+  const b2 = give(st, 'b', 'bear');
+  ok(apply(st, 'a', { type: 'cast', iid: give(st, 'a', 'bolt', 'hand'), targets: [{ c: b2 }] }, ctx));
+  assert.equal(st.stack.length, 1);
+  assert.equal(st.turn.prio, 'b');
+});

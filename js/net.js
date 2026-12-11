@@ -120,7 +120,8 @@ export class HostRoom extends Emitter {
       this.pid = 'p' + uid(8);
       this.lobby = {
         code,
-        settings: { format: 'casual', life: 20, max: 8, ...settings },
+        // Prioridad: desactivada salvo que el anfitrión la active (Ajustes > Juego; se recuerda para sus salas)
+        settings: { format: 'casual', life: 20, max: 8, prio: store.settings().prio === true, ...settings },
         seats: [{ id: this.pid, name: me.name, token: null, host: true, connected: true, deckName: me.deckName, deck: me.deck, color: 0 }],
       };
       this.game = null;
@@ -508,7 +509,7 @@ export class HostRoom extends Emitter {
     const bg = pickBackground(store.get('lastBg'));
     store.set('lastBg', bg);
     this.game = createGame({
-      settings: { life: this.lobby.settings.life, format: this.lobby.settings.format, commander: !!f.commander, freeMull: f.freeMull, smooth: this.lobby.settings.smooth !== false, mana: this.lobby.settings.mana !== false, rules: this.lobby.settings.rules !== false, auto: this.lobby.settings.auto !== false, autoDraw: true, bg },
+      settings: { life: this.lobby.settings.life, format: this.lobby.settings.format, commander: !!f.commander, freeMull: f.freeMull, smooth: this.lobby.settings.smooth !== false, mana: this.lobby.settings.mana !== false, rules: this.lobby.settings.rules !== false, auto: this.lobby.settings.auto !== false, prio: this.lobby.settings.prio === true, autoDraw: true, bg },
       seats: seats.map((s) => ({ id: s.id, name: s.name, deck: s.deck })),
       getDef: (id) => this.defs.get(id),
       rng,

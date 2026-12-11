@@ -10,7 +10,7 @@ from ui import VISIBLE_JS, visible_point, hand_loc, hand_click, hand_point, touc
 BASE = os.environ.get('MESA_BASE', 'http://localhost:8080/')
 SHOTS = '/tmp/shots'
 os.makedirs(SHOTS, exist_ok=True)
-NET = {'name': '', 'peerHost': '127.0.0.1', 'peerPort': '9000', 'peerPath': '/myapp', 'peerSecure': False, 'prioTimer': False, 'anim': False}
+NET = {'name': '', 'prio': True, 'peerHost': '127.0.0.1', 'peerPort': '9000', 'peerPath': '/myapp', 'peerSecure': False, 'prioTimer': False, 'anim': False}
 
 DECK_A = """Deck
 4 Lightning Bolt (M10) 146

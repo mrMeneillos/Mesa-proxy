@@ -1464,6 +1464,7 @@ SCREENS.game = {
     S.lastPrioState = `${v.stack.length}:${v.turn.prio}:${v.stack.at(-1)?.sid}`;
     S.lastPrio = v.v;
     notifyTriggers(v);
+    notifyCasts(v);
     notifyWarnings(v);
     const myTrig = (v.pendingTrig || []).find((t) => t.pid === v.me);
     if (myTrig && S.trigAsked !== myTrig.id && !S.sheets.length) {
@@ -1507,6 +1508,53 @@ function notifyTriggers(v) {
   }
   if (fresh.some((e) => e.trig === v.me)) navigator.vibrate?.([20, 30, 20]);
 }
+
+// Sin prioridad, cuando un rival lanza una carta, los demás la ven en grande con quién la lanza, hasta hacer clic (o Esc). Sale del
+// registro (la carta lanzada es pública; las boca abajo no llevan su carta). Si lanza otra, se cambia a esa.
+// Al entrar en la partida no se repiten las de antes.
+let castEl = null;
+function notifyCasts(v) {
+  const log = v.log || [];
+  const last = log.length ? log[log.length - 1].i : 0;
+  if (S.castSeenGame !== v.gid || S.castSeen == null) {
+    S.castSeenGame = v.gid;
+    S.castSeen = last;
+    return;
+  }
+  const fresh = log.filter((e) => e.cast && e.i > S.castSeen && e.by !== v.me);
+  S.castSeen = Math.max(S.castSeen, last);
+  const e = fresh.at(-1);
+  // (con la prioridad activada ya se ve en la pila)
+  if (e && v.settings.prio === false) showCast(e);
+}
+function showCast(e) {
+  const d = def(e.cast.def);
+  const who = pl(e.by)?.name || '';
+  if (!d) return;
+  const nm = nameOf(d, e.cast.face || 0);
+  const src = imgOf(d, e.cast.face || 0, 'normal');
+  closeCast();
+  castEl = document.createElement('div');
+  castEl.className = 'castbig';
+  castEl.setAttribute('role', 'dialog');
+  castEl.setAttribute('aria-label', `${who} lanza ${nm}`);
+  // La imagen de Scryfall entera (sin recortar copyright ni artista); sin imagen, la carta de texto
+  castEl.innerHTML = `<p class="cb-who"><b>${esc(who)}</b> lanza <b>${esc(nm)}</b></p>${src ? `<img class="cb-card" src="${esc(src)}" alt="${esc(nm)}">` : `<div class="cb-card txt"><span class="txtcard"><b>${esc(nm)}</b><i>${esc(typeOf(d, e.cast.face || 0) || '')}</i></span></div>`}<p class="cb-hint">Haz clic para cerrar</p>`;
+  castEl.addEventListener('click', (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    closeCast();
+  });
+  document.body.appendChild(castEl);
+}
+function closeCast() {
+  if (!castEl) return false;
+  castEl.remove();
+  castEl = null;
+  return true;
+}
+escClosers.push({ p: 0, fn: () => closeCast() });
+afterRender.push(() => S.screen !== 'game' && closeCast());
 
 // Avisos de acciones fuera de fase (los apunta el anfitrión en el registro con «ow»): a los demás, una notificación
 // breve con ⚠ (si no los han quitado en Ajustes > Juego > Avisos de reglas); a quien la hizo, que se ha avisado y

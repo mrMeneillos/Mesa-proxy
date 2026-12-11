@@ -207,10 +207,11 @@ function gameHtml() {
     ${sw('ruleWarn', 'Avisos de reglas', s.ruleWarn !== false, 'Avisos breves cuando alguien hace algo fuera de su momento')}
     ${seg('oneTap', 'Lanzar con (móvil)', [['0', 'Dos toques'], ['1', 'Un toque']], s.oneTap ? '1' : '0', 'Con dos toques, el primero solo la eleva')}
     ${sw('fx', 'Combate visual', s.fx !== false, 'Brillos y flechas al atacar y bloquear')}
-    ${sw('prioTimer', 'Temporizador de la prioridad', s.prioTimer !== false, 'Si quien la tiene tarda, pasa sola tras una cuenta atrás')}
+    ${v?.settings.prio === false ? '' : sw('prioTimer', 'Temporizador de la prioridad', s.prioTimer !== false, 'Si quien la tiene tarda, pasa sola tras una cuenta atrás')}
     ${
       v
         ? `<label class="set-row ${host ? '' : 'off'}"><span><b>Automatizaciones</b><small>${v.settings.auto !== false ? 'La app aplica efectos, disparos, maná y combate. Quítalo para jugar a mano' : 'Modo manual: todo se hace a mano'}${host ? '' : ' · Lo decide el anfitrión'}</small></span><input type="checkbox" class="switch" data-ch="roomAuto" ${v.settings.auto !== false ? 'checked' : ''} ${host ? '' : 'disabled'}></label>
+          <label class="set-row ${host ? '' : 'off'}"><span><b>Prioridad</b><small>${v.settings.prio !== false ? 'Lo que se lanza espera en la pila a que todos pasen' : 'Lo que se lanza se resuelve al momento; los demás lo ven en grande'}${host ? '' : ' · Lo decide el anfitrión'}</small></span><input type="checkbox" class="switch" data-ch="roomPrio" ${v.settings.prio !== false ? 'checked' : ''} ${host ? '' : 'disabled'}></label>
           <label class="set-row ${host ? '' : 'off'}"><span><b>Avisos de acciones fuera de fase</b><small>${host ? 'Para toda la sala' : 'Lo decide el anfitrión para toda la sala'}</small></span><input type="checkbox" class="switch" data-ch="roomOffWarn" ${v.settings.offWarn !== false ? 'checked' : ''} ${host ? '' : 'disabled'}></label>`
         : ''
     }`;
@@ -218,6 +219,11 @@ function gameHtml() {
 A.roomAuto = (on) => {
   if (!S.room?.isHost) return;
   S.room.do({ type: 'roomSet', auto: !!on });
+};
+A.roomPrio = (on) => {
+  if (!S.room?.isHost) return;
+  store.saveSettings({ ...store.settings(), prio: !!on });
+  S.room.do({ type: 'roomSet', prio: !!on });
 };
 A.roomOffWarn = (on) => {
   if (!S.room?.isHost) return;
