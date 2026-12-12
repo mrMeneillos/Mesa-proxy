@@ -3,7 +3,7 @@ import { comHtml, vozMarca, discordUrl, discordBtn } from './charla.js';
 import { esc, norm } from '../util.js';
 import * as store from '../store.js';
 import { parseDecklist, exportDecklist } from '../parser.js';
-import { resolveEntries, searchCards } from '../scryfall.js';
+import { resolveEntries, searchCards, printsOf } from '../scryfall.js';
 import { FORMATS, validateDeck, legalName } from '../formats.js';
 import { GROUPS, deckGroup, imgOf, nameOf, typeOf, face } from '../cardinfo.js';
 import { S, SCREENS, SHEETS, A, go, render, toast, openSheet, closeSheet, ask, confirmDlg, icon, symText, backBar, faceHtml } from './core.js';
@@ -372,6 +372,7 @@ SHEETS.cardInfo = {
         <button class="btn" data-a="addTo" data-id="${esc(d.id)}" data-sec="side">+1 al banquillo</button>
         ${isLeg ? `<button class="btn" data-a="makeCommander" data-id="${esc(d.id)}">${icon('crown')} Hacer comandante</button>` : ''}
         ${sh.sec === 'main' || sh.sec === 'side' ? `<button class="btn" data-a="moveSec" data-id="${esc(d.id)}" data-sec="${sh.sec}">${sh.sec === 'main' ? 'Pasar al banquillo' : 'Pasar al mazo'}</button>` : ''}
+        ${['main', 'side', 'commander'].includes(sh.sec) ? `<button class="btn" data-a="printsOpen" data-id="${esc(d.id)}">${icon('image')} Cambiar imagen</button>` : ''}
         ${sh.sec === 'main' || sh.sec === 'side' ? `<button class="btn danger" data-a="removeAll" data-id="${esc(d.id)}" data-sec="${sh.sec}">Quitar todas</button>` : ''}
       </div>`
           : ''
@@ -384,6 +385,74 @@ SHEETS.cardInfo = {
     </div>`;
   },
 };
+
+// ---------- Cambiar la imagen de una carta del mazo (sus impresiones en Scryfall) ----------
+// Se elige entre todas las impresiones de la carta; la elegida sustituye a la del mazo (en el mazo, el banquillo y como
+// comandante), y es la que se ve en la partida, también para los rivales. Las reglas no cambian: es la misma carta.
+A.printsOpen = (ds) => {
+  const sh = S.sheets.at(-1);
+  openSheet('prints', { id: ds.id, deck: sh.deck, sec: sh.sec, list: null, err: null });
+  const d = store.getCard(ds.id);
+  if (!d) return;
+  printsOf(d.name)
+    .then((list) => {
+      const top = S.sheets.at(-1);
+      if (top?.type !== 'prints' || top.id !== ds.id) return;
+      top.list = list;
+      render();
+    })
+    .catch(() => {
+      const top = S.sheets.at(-1);
+      if (top?.type !== 'prints') return;
+      top.err = 'No se han podido cargar las impresiones. Comprueba la conexión y vuelve a probar.';
+      render();
+    });
+};
+SHEETS.prints = {
+  title: () => 'Cambiar imagen',
+  wide: true,
+  html(sh) {
+    if (sh.err) return `<p class="hint">${esc(sh.err)}</p>`;
+    if (!sh.list) return '<p class="hint">Buscando sus impresiones en Scryfall…</p>';
+    if (!sh.list.length) return '<p class="hint">No hay otras imágenes de esta carta.</p>';
+    return `<p class="hint">${sh.list.length} impresiones. Toca la que quieras usar.</p><div class="prints-grid">${sh.list
+      .map(
+        (p, i) =>
+          `<button class="pcard ${p.def.id === sh.id ? 'on' : ''}" data-a="printPick" data-n="${i}" aria-pressed="${p.def.id === sh.id}"><img src="${esc(imgOf(p.def, 0, 'small') || '')}" alt="${esc(nameOf(p.def))} (${esc(p.setName)})" loading="lazy"><span>${esc(p.setName)} · ${esc(p.def.cn || '')}${p.lang !== 'en' ? ` · ${esc(p.lang.toUpperCase())}` : ''}</span></button>`
+      )
+      .join('')}</div>`;
+  },
+};
+A.printPick = (ds) => {
+  const sh = S.sheets.at(-1);
+  const p = sh?.list?.[+ds.n];
+  if (!p) return;
+  const from = sh.id;
+  const to = p.def.id;
+  if (to !== from) {
+    store.putCards([p.def]);
+    withDeck(sh.deck, (d) => remapIds(d, from, to));
+  }
+  closeSheet();
+  // La ficha de la carta pasa a la impresión elegida
+  const info = S.sheets.at(-1);
+  if (info?.type === 'cardInfo') info.id = to;
+  toast('Imagen cambiada');
+  render();
+};
+function remapIds(d, from, to) {
+  for (const k of ['main', 'side']) {
+    const out = [];
+    for (const e of d[k]) {
+      const id = e.id === from ? to : e.id;
+      const ex = out.find((x) => x.id === id);
+      if (ex) ex.n += e.n;
+      else out.push({ ...e, id });
+    }
+    d[k] = out;
+  }
+  d.commanders = [...new Set(d.commanders.map((id) => (id === from ? to : id)))];
+}
 
 function withDeck(id, fn) {
   const d = store.getDeck(id);

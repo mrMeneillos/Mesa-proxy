@@ -2320,3 +2320,9 @@ body #sheet.pin .sheet { pointer-events: auto; position: fixed; right: auto; bot
 .castbig .cb-card.txt { display: grid; background: #0b1530; }
 .castbig .cb-card.txt .txtcard { display: grid; align-content: center; gap: 8px; padding: 16px; font-size: 18px; text-align: center; }
 .castbig .cb-hint { margin: 0; color: var(--muted); font-size: 13px; }
+
+/* ---------- Cambiar la imagen de una carta del mazo ---------- */
+.prints-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; }
+.prints-grid .pcard { display: flex; flex-direction: column; gap: 4px; min-height: 44px; padding: 4px; border-radius: 10px; border: 2px solid transparent; background: rgba(255, 255, 255, 0.04); color: inherit; font-size: 12px; text-align: center; cursor: pointer; }
+.prints-grid .pcard img { width: 100%; aspect-ratio: 488 / 680; object-fit: cover; border-radius: 4.75% / 3.4%; }
+.prints-grid .pcard.on { border-color: var(--accent, #3aa0ff); }

@@ -441,6 +441,14 @@ export async function tokenFor(src, want) {
   return null;
 }
 
+// Todas las impresiones de una carta (ediciones, promos, arte alternativo, otros idiomas), de la más nueva a la más
+// antigua, para elegir su imagen. Solo las que tienen imagen. Como mucho 3 páginas (525 impresiones).
+export async function printsOf(name) {
+  const q = `!"${String(name).split(' // ')[0].replace(/"/g, '')}"`;
+  const list = await searchAll(q, 'prints', 3);
+  return list.filter(okImage).map((c) => ({ def: compact(c), setName: c.set_name || (c.set || '').toUpperCase(), lang: c.lang || 'en' }));
+}
+
 export async function cardById(id) {
   return compact(await api(`/cards/${encodeURIComponent(id)}`));
 }
