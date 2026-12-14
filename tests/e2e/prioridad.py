@@ -1,6 +1,7 @@
 """Sala sin prioridad (lo normal en la app): Ana en el PC (anfitriona) y Luis en el móvil girado.
 · Luis lanza Lightning Bolt: se resuelve al momento (la pila queda vacía, nadie tiene la prioridad).
-· Ana ve la carta en grande con «Luis lanza Lightning Bolt»; se queda hasta hacer clic. Luis no la ve.
+· Ana ve la carta en grande con «Luis lanza Lightning Bolt» y su texto, hasta cerrarla (botón, clic fuera o Esc).
+· Luis también la ve, porque es un instantáneo; si lanza una criatura, solo la ven los demás.
 Uso: python3 tests/e2e/prioridad.py (con los servidores de prueba en marcha, como run.py).
 """
 import os
@@ -33,12 +34,31 @@ def run_prio(browser):
     ana.wait_for_selector('.castbig', timeout=5000)
     txt = ana.locator('.castbig .cb-who').inner_text()
     assert 'Luis' in txt and 'Lightning Bolt' in txt, txt
-    assert not luis.locator('.castbig').count(), 'quien la lanza no la ve en grande'
+    assert ana.locator('.castbig .cb-txt').inner_text().strip(), 'debería verse el texto de la carta'
+    # Un instantáneo: quien lo lanza también lo ve (va directo al cementerio)
+    luis.wait_for_selector('.castbig', timeout=5000)
+    assert 'Has lanzado' in luis.locator('.castbig .cb-who').inner_text()
     time.sleep(1.5)
-    assert ana.locator('.castbig').count(), 'debe quedarse hasta hacer clic'
+    assert ana.locator('.castbig').count(), 'debe quedarse hasta cerrarla'
+    # Un clic dentro del cuadro no la cierra; el botón sí
+    ana.locator('.castbig .cb-who').click()
+    assert ana.locator('.castbig').count(), 'un clic dentro no debe cerrarla'
     shot(ana, 'prioridad-carta')
-    ana.locator('.castbig').click()
-    until(lambda: not ana.locator('.castbig').count(), 4, 'el clic no la cierra')
+    ana.locator('.castbig [data-cb=close]').click()
+    until(lambda: not ana.locator('.castbig').count(), 4, 'el botón no la cierra')
+    luis.keyboard.press('Escape')
+    until(lambda: not luis.locator('.castbig').count(), 4, 'Esc no la cierra')
+    # Un permanente: lo ven los demás, pero quien lo lanza no
+    bear = put(ana, 'Luis', 'Grizzly Bears', 'hand')
+    close_sheets(luis)
+    do(luis, {'type': 'cast', 'iid': bear, 'force': True, 'free': True})
+    until(lambda: GF(ana)['cards'][bear]['z'] == 'battlefield', 8, 'la criatura no ha entrado')
+    ana.wait_for_selector('.castbig', timeout=5000)
+    assert 'Grizzly Bears' in ana.locator('.castbig .cb-who').inner_text()
+    time.sleep(0.8)
+    assert not luis.locator('.castbig').count(), 'quien lanza un permanente no lo ve en grande'
+    ana.mouse.click(5, 5)
+    until(lambda: not ana.locator('.castbig').count(), 4, 'un clic fuera no la cierra')
     for p in PS:
         p.context.close()
     return [e for e in errors if 'net::ERR_FAILED' not in e]

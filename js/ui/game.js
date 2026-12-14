@@ -2,7 +2,7 @@
 import { esc } from '../util.js';
 import * as store from '../store.js';
 import { PHASES, ZONE_NAMES, phaseIndex, manaBack } from '../engine.js';
-import { imgOf, nameOf, face, boardRow, ptOf, isLand, isCreature, hasKw, abilityLines, typeOf, creatureNow, typeNow, crewOf, PT_COUNTER } from '../cardinfo.js';
+import { imgOf, nameOf, face, isPermanentType, boardRow, ptOf, isLand, isCreature, hasKw, abilityLines, typeOf, creatureNow, typeNow, crewOf, PT_COUNTER } from '../cardinfo.js';
 import { S, SCREENS, SHEETS, A, go, render, renderSheet, toast, openSheet, closeSheet, topSheet, ask, confirmDlg, choose, icon, symText, afterRender, lastPointer, escClosers } from './core.js';
 import { opponentsInOrder, seatPlan, teamGroups, cardTilt, pileLayers, cmdLevel, shownOpponent, viewRule } from '../layout.js';
 import { PALETTE, colorIndex } from '../colors.js';
@@ -1509,10 +1509,20 @@ function notifyTriggers(v) {
   if (fresh.some((e) => e.trig === v.me)) navigator.vibrate?.([20, 30, 20]);
 }
 
-// Sin prioridad, cuando un rival lanza una carta, los demás la ven en grande con quién la lanza, hasta hacer clic (o Esc). Sale del
-// registro (la carta lanzada es pública; las boca abajo no llevan su carta). Si lanza otra, se cambia a esa.
+// Sin prioridad, cuando alguien lanza una carta, los demás la ven en grande con quién la lanza y su texto en
+// castellano, hasta que la cierran (botón «Cerrar», clic fuera o Esc). Quien la lanza también la ve si no es un
+// permanente (instantáneos, conjuros…), porque va directa al cementerio y no daría tiempo a leerla. Sale del registro
+// (la carta lanzada es pública; las boca abajo no llevan su carta). Si se lanzan varias, salen una detrás de otra.
 // Al entrar en la partida no se repiten las de antes.
 let castEl = null;
+let castCur = null;
+const castQ = [];
+const castFace = (e) => e.cast.face || 0;
+function castNonPerm(e) {
+  const d = def(e.cast.def);
+  const f = d && (face(d, castFace(e)) || d);
+  return !!f && !isPermanentType(f.type_line || d.type_line);
+}
 function notifyCasts(v) {
   const log = v.log || [];
   const last = log.length ? log[log.length - 1].i : 0;
@@ -1521,39 +1531,67 @@ function notifyCasts(v) {
     S.castSeen = last;
     return;
   }
-  const fresh = log.filter((e) => e.cast && e.i > S.castSeen && e.by !== v.me);
+  const fresh = log.filter((e) => e.cast && e.i > S.castSeen && (e.by !== v.me || castNonPerm(e)));
   S.castSeen = Math.max(S.castSeen, last);
-  const e = fresh.at(-1);
   // (con la prioridad activada ya se ve en la pila)
-  if (e && v.settings.prio === false) showCast(e);
+  if (v.settings.prio !== false) return;
+  castQ.push(...fresh);
+  if (!castEl) showCast(castQ.shift());
 }
 function showCast(e) {
+  if (!e) return;
   const d = def(e.cast.def);
-  const who = pl(e.by)?.name || '';
-  if (!d) return;
-  const nm = nameOf(d, e.cast.face || 0);
-  const src = imgOf(d, e.cast.face || 0, 'normal');
-  closeCast();
+  if (!d) return showCast(castQ.shift());
+  const mine = e.by === V()?.me;
+  const who = mine ? 'Has' : esc(pl(e.by)?.name || '');
+  const nm = nameOf(d, castFace(e));
+  const src = imgOf(d, castFace(e), 'normal');
+  castCur = e;
   castEl = document.createElement('div');
   castEl.className = 'castbig';
   castEl.setAttribute('role', 'dialog');
-  castEl.setAttribute('aria-label', `${who} lanza ${nm}`);
+  castEl.setAttribute('aria-modal', 'true');
+  castEl.setAttribute('aria-label', `${mine ? 'Has lanzado' : `${pl(e.by)?.name || ''} lanza`} ${nm}`);
+  const more = castQ.length ? `<span class="cb-more">${castQ.length} más</span>` : '';
   // La imagen de Scryfall entera (sin recortar copyright ni artista); sin imagen, la carta de texto
-  castEl.innerHTML = `<p class="cb-who"><b>${esc(who)}</b> lanza <b>${esc(nm)}</b></p>${src ? `<img class="cb-card" src="${esc(src)}" alt="${esc(nm)}">` : `<div class="cb-card txt"><span class="txtcard"><b>${esc(nm)}</b><i>${esc(typeOf(d, e.cast.face || 0) || '')}</i></span></div>`}<p class="cb-hint">Haz clic para cerrar</p>`;
+  const img = src ? `<img class="cb-card" src="${esc(src)}" alt="${esc(nm)}">` : `<div class="cb-card txt"><span class="txtcard"><b>${esc(nm)}</b><i>${esc(typeOf(d, castFace(e)) || '')}</i></span></div>`;
+  castEl.innerHTML = `<div class="cb-box">
+      <p class="cb-who"><b>${who}</b> ${mine ? 'lanzado' : 'lanza'} <b>${esc(nm)}</b>${more}</p>
+      <div class="cb-main">${img}<div class="cb-txt">${cardTextHtml(d, castFace(e))}</div></div>
+      <div class="cb-acts"><button class="btn primary" data-cb="close">${castQ.length ? 'Siguiente' : 'Cerrar'}</button></div>
+    </div>`;
   castEl.addEventListener('click', (ev) => {
-    ev.preventDefault();
-    ev.stopPropagation();
-    closeCast();
+    // Cierra el botón o un clic fuera del cuadro; dentro (p. ej. «Texto oficial en inglés») no
+    if (ev.target.closest('[data-cb=close]') || !ev.target.closest('.cb-box')) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      closeCast(true);
+    }
   });
   document.body.appendChild(castEl);
+  castEl.querySelector('[data-cb=close]')?.focus({ preventScroll: true });
 }
-function closeCast() {
+// El texto traducido llega más tarde: se actualiza al repintar
+afterRender.push(() => {
+  if (!castEl || !castCur) return;
+  const d = def(castCur.cast.def);
+  const box = castEl.querySelector('.cb-txt');
+  const html = d ? cardTextHtml(d, castFace(castCur)) : '';
+  if (box && box.dataset.h !== html) {
+    box.innerHTML = html;
+    box.dataset.h = html;
+  }
+});
+function closeCast(next = false) {
   if (!castEl) return false;
   castEl.remove();
   castEl = null;
+  castCur = null;
+  if (next && S.screen === 'game') showCast(castQ.shift());
+  else castQ.length = 0;
   return true;
 }
-escClosers.push({ p: 0, fn: () => closeCast() });
+escClosers.push({ p: 0, fn: () => closeCast(true) });
 afterRender.push(() => S.screen !== 'game' && closeCast());
 
 // Avisos de acciones fuera de fase (los apunta el anfitrión en el registro con «ow»): a los demás, una notificación
