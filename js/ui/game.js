@@ -89,6 +89,9 @@ function cardFace(c, size = 'small') {
   return body + (c.down ? `<span class="downmark">${stateMark('down')}</span>` : '');
 }
 
+// Nombre corto de una habilidad para la marca sobre la carta (el nombre entero va en el título)
+const KW_SHORT = { indestructible: 'Indestr.', hexproof: 'Antimal.', unblockable: 'Imbloq.', flying: 'Volar', trample: 'Arrollar', 'first strike': '1.er golpe', 'double strike': 'Doble golpe', deathtouch: 'T. mortal', lifelink: 'V. vital', vigilance: 'Vigil.', haste: 'Prisa', menace: 'Amenaza', reach: 'Alcance' };
+const kwShort = (k) => KW_SHORT[k] || kwName(k);
 function badges(c) {
   const d = def(c.def);
   // Contadores con su símbolo: tu carta, toca para sumar uno y mantén pulsado (o clic derecho) para quitarlo
@@ -118,6 +121,12 @@ function badges(c) {
   if (exN) extra += `<b class="flag exw" title="Ha exiliado ${exN} carta${exN === 1 ? '' : 's'}">Exilió ${exN}</b>`;
   if (c.crew && c.z === 'battlefield') extra += `<b class="flag crew" title="${esc(`Tripulado por ${c.crew.by.map((i) => nameOf(def(V().cards[i]?.def), V().cards[i]?.face || 0)).join(', ')}`)}">Tripulado</b>`;
   if (c.cmd) extra += `<b class="flag cmd">${icon('crown')}</b>`;
+  // Lo que ha recibido hasta el final del turno (Acciones de un hechizo, efectos): habilidades y escudo
+  if (c.z === 'battlefield' && c.gain?.length) {
+    const ks = c.gain.filter((k) => !selfKeywords(d, c.face || 0).kw.includes(k));
+    if (ks.length) extra += `<b class="flag gain" title="${esc(`Hasta el final del turno: ${ks.map(kwName).join(', ')}`)}">${esc(ks.map(kwShort).join(' · '))}</b>`;
+  }
+  if (c.z === 'battlefield' && (V().shields || []).some((x) => x.c === c.iid)) extra += '<b class="flag shield" title="Escudo: se previene el daño que se le haría este turno">🛡</b>';
   if (c.dbl && c.z === 'battlefield') extra += '<b class="flag dbl" title="Hace el doble de daño hasta el final del turno">×2</b>';
   if (c.note) extra += `<b class="note">${esc(c.note)}</b>`;
   if (c.dmg && c.z === 'battlefield' && hurt == null) extra += `<b class="dmg">${c.dmg} daño</b>`;
@@ -1594,6 +1603,25 @@ const SFX = [
   { k: 'lose', t: 'lose', on: 'p', label: 'Perder vidas', n: true },
   { k: 'draw', t: 'draw', on: 'p', label: 'Robar cartas', n: true },
   { k: 'token', t: 'token', on: 'p', label: 'Crear ficha', n: true, me: true },
+  { k: 'grant', t: 'grant', on: 'c', label: 'Dar habilidad', cre: true, kws: true },
+  { k: 'pump', t: 'pump', on: 'c', label: '+X/+X', cre: true, pt: true },
+  { k: 'shield', t: 'shield', on: 'pc', label: 'Escudo (prevenir el daño)' },
+];
+// Las que se pueden dar (hasta el final del turno), en el orden en que salen
+const GRANTS = [
+  ['indestructible', 'Indestructible'],
+  ['hexproof', 'Antimaleficio'],
+  ['unblockable', 'Imbloqueable'],
+  ['flying', 'Volar'],
+  ['trample', 'Arrollar'],
+  ['first strike', 'Dañar primero'],
+  ['double strike', 'Dañar dos veces'],
+  ['deathtouch', 'Toque mortal'],
+  ['lifelink', 'Vínculo vital'],
+  ['vigilance', 'Vigilancia'],
+  ['haste', 'Prisa'],
+  ['menace', 'Amenaza'],
+  ['reach', 'Alcance'],
 ];
 function openSpellFx(iid) {
   const c = V()?.cards[iid];
@@ -1616,23 +1644,31 @@ SHEETS.spellFx = {
       const opt = (r, label, sub) =>
         `<button class="sfx-t ${same(r) ? 'on' : ''}" data-a="sfxTg" data-i="${i}" data-p="${esc(r.p || '')}" data-c="${esc(r.c || '')}" aria-pressed="${!!same(r)}"><b>${esc(label)}</b><small>${esc(sub)}</small></button>`;
       let tgs = '';
+      const players = () => v.players.filter((p) => !p.out).map((p) => opt({ p: p.id }, p.id === v.me ? 'Tú' : p.name, `${p.life} vidas`)).join('');
+      if (a.on === 'pc') tgs = players();
       if (a.on === 'p') tgs = v.players.filter((p) => !p.out).map((p) => opt({ p: p.id }, p.id === v.me ? 'Tú' : p.name, `${p.life} vidas`)).join('');
-      else
-        tgs = v.players
+      if (a.on !== 'p')
+        tgs += v.players
           .flatMap((p) => v.zones[p.id].battlefield.map((x) => v.cards[x]))
           .filter((c) => {
             const d = c && def(c.def);
             if (!d || (c.down && c.ctrl !== v.me)) return false;
+            if (a.pt || a.kws) return creatureNow(d, c);
             return !a.cre || creatureNow(d, c) || /\b(Planeswalker|Battle)\b/.test(typeNow(d, c));
           })
           .map((c) => opt({ c: c.iid }, nameOf(def(c.def), c.face), c.ctrl === v.me ? 'tuya' : `de ${pl(c.ctrl)?.name || ''}`))
           .join('');
       const unit = a.t === 'draw' ? 'Cartas' : a.t === 'damage' ? 'Daño' : a.t === 'token' ? 'Fichas' : 'Vidas';
       const num = a.n ? `<div class="sfx-n"><span>${unit}</span><button class="qty" data-a="sfxN" data-i="${i}" data-d="-1" aria-label="Menos">−</button><b>${s.n}</b><button class="qty" data-a="sfxN" data-i="${i}" data-d="1" aria-label="Más">+</button></div>` : '';
-      const q = a.t === 'token' ? '¿Para quién?' : a.on === 'p' ? '¿A quién?' : '¿A qué permanente?';
-      return `<section class="sfx-b"><h4 class="grp">${a.label} · ${q}</h4><div class="sfx-tgs">${tgs || '<p class="hint">No hay ninguno.</p>'}</div>${num}${a.t === 'token' ? '<p class="hint">La ficha la eliges al aplicar.</p>' : ''}</section>`;
+      const q = a.t === 'token' ? '¿Para quién?' : a.on === 'p' ? '¿A quién?' : a.on === 'pc' ? '¿A quién o a qué?' : a.cre && (a.pt || a.kws) ? '¿A qué criatura?' : '¿A qué permanente?';
+      const kws = a.kws
+        ? `<p class="hint">Hasta el final del turno (puedes marcar varias):</p><div class="sfx-acts sfx-kw">${GRANTS.map(([k, label]) => `<button class="chip ${s.kw?.includes(k) ? 'on' : ''}" data-a="sfxKw" data-i="${i}" data-k="${esc(k)}" aria-pressed="${!!s.kw?.includes(k)}">${s.kw?.includes(k) ? '✓ ' : ''}${label}</button>`).join('')}</div>`
+        : '';
+      const step = (f, label) => `<div class="sfx-n"><span>${label}</span><button class="qty" data-a="sfxPt" data-i="${i}" data-f="${f}" data-d="-1" aria-label="${label}: menos">−</button><b>${s[f] > 0 ? '+' : ''}${s[f]}</b><button class="qty" data-a="sfxPt" data-i="${i}" data-f="${f}" data-d="1" aria-label="${label}: más">+</button></div>`;
+      const pts = a.pt ? `<p class="hint">Hasta el final del turno:</p>${step('p', 'Fuerza')}${step('tt', 'Resistencia')}` : '';
+      return `<section class="sfx-b"><h4 class="grp">${a.label} · ${q}</h4>${kws}${pts}<div class="sfx-tgs">${tgs || '<p class="hint">No hay ninguno.</p>'}</div>${num}${a.t === 'token' ? '<p class="hint">La ficha la eliges al aplicar.</p>' : ''}</section>`;
     };
-    const ready = sh.sel.length && sh.sel.every((s) => s.ref);
+    const ready = sh.sel.length && sh.sel.every((s) => s.ref && (s.k !== 'grant' || s.kw?.length) && (s.k !== 'pump' || s.p || s.tt));
     return `${chips}${sh.sel.map(block).join('')}${sfxDone(sh)}
       <div class="actions"><button class="btn primary" data-a="sfxGo" ${ready ? '' : 'disabled'}>Aplicar${sh.sel.length > 1 ? ` (${sh.sel.length})` : ''}</button><button class="btn" data-a="sfxEnd">Hecho</button></div>`;
   },
@@ -1644,7 +1680,7 @@ A.sfxKind = (ds) => {
   if (i >= 0) sh.sel.splice(i, 1);
   else {
     // En el orden de la lista; la ficha, para ti si no dices otra cosa
-    sh.sel.push({ k: ds.k, ref: sfxOf(ds.k).me ? { p: V().me } : null, n: 1 });
+    sh.sel.push({ k: ds.k, ref: sfxOf(ds.k).me ? { p: V().me } : null, n: 1, kw: [], p: 1, tt: 1 });
     sh.sel.sort((a, b) => SFX.findIndex((x) => x.k === a.k) - SFX.findIndex((x) => x.k === b.k));
   }
   renderSheet();
@@ -1655,6 +1691,18 @@ A.sfxTg = (ds) => {
   s.ref = ds.p ? { p: ds.p } : { c: ds.c };
   renderSheet();
 };
+A.sfxKw = (ds) => {
+  const s = topSheet().sel[+ds.i];
+  if (!s) return;
+  s.kw = s.kw?.includes(ds.k) ? s.kw.filter((k) => k !== ds.k) : [...(s.kw || []), ds.k];
+  renderSheet();
+};
+A.sfxPt = (ds) => {
+  const s = topSheet().sel[+ds.i];
+  if (!s) return;
+  s[ds.f] = Math.max(-20, Math.min(20, (s[ds.f] || 0) + parseInt(ds.d, 10)));
+  renderSheet();
+};
 A.sfxN = (ds) => {
   const s = topSheet().sel[+ds.i];
   if (!s) return;
@@ -1663,7 +1711,7 @@ A.sfxN = (ds) => {
 };
 A.sfxGo = async () => {
   const sh = topSheet();
-  if (!sh?.sel.length || !sh.sel.every((s) => s.ref)) return;
+  if (!sh?.sel.length || !sh.sel.every((s) => s.ref && (s.k !== 'grant' || s.kw?.length) && (s.k !== 'pump' || s.p || s.tt))) return;
   const v = V();
   const whoOf = (r) => (r.p ? (r.p === v.me ? 'ti' : pl(r.p)?.name) : nameOf(def(v.cards[r.c]?.def), v.cards[r.c]?.face || 0));
   let tok = null;
@@ -1674,8 +1722,9 @@ A.sfxGo = async () => {
       tok = s;
       continue;
     }
-    await act({ type: 'spellFx', iid: sh.iid, t: a.t, n: s.n, ref: s.ref });
-    sh.done.push(a.n ? `${a.label}: ${s.n} — ${whoOf(s.ref)}` : `${a.label}: ${whoOf(s.ref)}`);
+    await act({ type: 'spellFx', iid: sh.iid, t: a.t, n: s.n, ref: s.ref, ...(a.kws ? { kw: s.kw } : {}), ...(a.pt ? { p: s.p, tt: s.tt } : {}) });
+    const what = a.kws ? `Gana ${s.kw.map(kwName).join(', ')}` : a.pt ? `${s.p >= 0 ? '+' : ''}${s.p}/${s.tt >= 0 ? '+' : ''}${s.tt}` : a.n ? `${a.label}: ${s.n}` : a.label;
+    sh.done.push(`${what} — ${whoOf(s.ref)}`);
   }
   sh.sel = [];
   if (tok) {

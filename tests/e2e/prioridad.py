@@ -2,6 +2,7 @@
 · Luis lanza Lightning Bolt: se resuelve al momento (la pila queda vacía, nadie tiene la prioridad).
 · Ana ve la carta en grande con «Luis lanza Lightning Bolt» y su texto, hasta cerrarla (botón, clic fuera o Esc).
 · Luis también la ve, porque es un instantáneo, con «Acciones»: 2 de daño a Ana que cuentan en las estadísticas.
+· Con las Acciones también da habilidades y escudo a una criatura, y se ve sobre la carta.
 · Si lanza una criatura, solo la ven los demás.
 Uso: python3 tests/e2e/prioridad.py (con los servidores de prueba en marcha, como run.py).
 """
@@ -78,6 +79,20 @@ def run_prio(browser):
     until(lambda: len(GF(ana)['zones'][ana_id]['battlefield']) == toks0 + 1, 6, 'no se crea la ficha para Ana')
     # Se vuelve a las Acciones
     luis.wait_for_selector('#sheet .sfx-done li')
+    # Dar habilidades y escudo a una criatura de Luis: se ve sobre la carta
+    bear = put(ana, 'Luis', 'Grizzly Bears', 'battlefield')
+    luis.wait_for_selector(f'#sheet [data-a=sfxKind][data-k=grant]')
+    luis.locator('#sheet [data-a=sfxKind][data-k=grant]').click()
+    luis.locator('#sheet [data-a=sfxKind][data-k=shield]').click()
+    luis.locator('#sheet [data-a=sfxKw][data-k=indestructible]').click()
+    luis.locator('#sheet [data-a=sfxKw][data-k=unblockable]').click()
+    luis.locator(f'#sheet .sfx-b >> nth=0 >> [data-a=sfxTg][data-c="{bear}"]').click()
+    luis.locator(f'#sheet .sfx-b >> nth=1 >> [data-a=sfxTg][data-c="{bear}"]').click()
+    luis.locator('#sheet [data-a=sfxGo]').click()
+    until(lambda: set(GF(ana)['cards'][bear].get('gain') or []) == {'indestructible', 'unblockable'}, 6, 'no gana las habilidades')
+    ana.wait_for_selector(f'#app .cd[data-i="{bear}"] .flag.gain', timeout=5000)
+    assert 'Indestr.' in ana.locator(f'#app .cd[data-i="{bear}"] .flag.gain').first.inner_text()
+    ana.wait_for_selector(f'#app .cd[data-i="{bear}"] .flag.shield', timeout=5000)
     luis.locator('#sheet [data-a=sfxEnd]').click()
     until(lambda: not luis.locator('#sheet [data-a=sfxKind]').count(), 4, '«Hecho» no cierra')
     # Un permanente: lo ven los demás, pero quien lo lanza no

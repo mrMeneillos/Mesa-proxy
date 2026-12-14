@@ -121,7 +121,7 @@ export function kwSplit(s) {
 const PROT_ES = { white: 'el blanco', blue: 'el azul', black: 'el negro', red: 'el rojo', green: 'el verde', creatures: 'las criaturas', everything: 'todo', artifacts: 'los artefactos', enchantments: 'los encantamientos', instants: 'los instantáneos', sorceries: 'los conjuros', multicolored: 'lo multicolor', monocolored: 'lo monocolor', planeswalkers: 'los planeswalkers' };
 export const KW_ES = {
   flying: 'volar', reach: 'alcance', trample: 'arrollar', 'first strike': 'dañar primero', 'double strike': 'dañar dos veces', deathtouch: 'toque mortal', lifelink: 'vínculo vital',
-  menace: 'amenaza', vigilance: 'vigilancia', indestructible: 'indestructible', haste: 'prisa', hexproof: 'antimaleficio', shroud: 'velo', infect: 'infectar', wither: 'marchitar',
+  unblockable: 'imbloqueable', menace: 'amenaza', vigilance: 'vigilancia', indestructible: 'indestructible', haste: 'prisa', hexproof: 'antimaleficio', shroud: 'velo', infect: 'infectar', wither: 'marchitar',
   defender: 'defensor', ward: 'guarda', fear: 'miedo', intimidate: 'intimidar', shadow: 'sombra', horsemanship: 'equitación', skulk: 'merodear', toxic: 'tóxico',
   plainswalk: 'cruzallanuras', islandwalk: 'cruzaislas', swampwalk: 'cruzapantanos', mountainwalk: 'cruzamontañas', forestwalk: 'cruzabosques',
 };

@@ -967,3 +967,21 @@ test('con 3 jugadores: si los dos últimos pierden a la vez, es empate', () => {
   ok(apply(st, 'a', { type: 'life', to: 'a', d: 0 }, ctx));
   assert.deepEqual(st.over, { winner: null });
 });
+
+test('«Acciones»: dar habilidades, +X/+X y escudo hasta el final del turno', () => {
+  const st = setup();
+  const bolt = give(st, 'a', 'bolt', 'graveyard');
+  const bear = give(st, 'a', 'bear');
+  ok(apply(st, 'a', { type: 'spellFx', iid: bolt, t: 'grant', kw: ['indestructible', 'unblockable', 'trampa'], ref: { c: bear } }, ctx));
+  assert.deepEqual(st.cards[bear].gain, ['indestructible', 'unblockable']);
+  const ch = charsOf(st, st.cards[bear], getDef);
+  assert.ok(ch.kw.has('indestructible') && ch.unblockable);
+  ok(apply(st, 'a', { type: 'spellFx', iid: bolt, t: 'pump', p: 2, tt: -1, ref: { c: bear } }, ctx));
+  assert.deepEqual(st.cards[bear].pump, { p: 2, t: -1 });
+  ok(apply(st, 'a', { type: 'spellFx', iid: bolt, t: 'shield', ref: { p: 'a' } }, ctx));
+  assert.ok(st.shields.some((x) => x.p === 'a'));
+  assert.equal(apply(st, 'a', { type: 'spellFx', iid: bolt, t: 'grant', kw: [], ref: { c: bear } }, ctx).ok, false);
+  // Al final del turno se van
+  ok(apply(st, 'a', { type: 'endTurn' }, ctx));
+  assert.ok(!st.cards[bear].gain?.length && !st.cards[bear].pump);
+});

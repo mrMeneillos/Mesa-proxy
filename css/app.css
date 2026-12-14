@@ -2369,3 +2369,8 @@ body #sheet.pin .sheet { pointer-events: auto; position: fixed; right: auto; bot
 .sfx-n b { min-width: 2ch; text-align: center; font-size: 18px; }
 .sfx-done { margin: 8px 0; padding-left: 0; list-style: none; color: #8fe0a8; font-size: 14px; }
 .sfx-b { margin-top: 6px; padding-top: 4px; border-top: 1px solid rgba(255, 255, 255, 0.08); }
+
+/* Lo que ha recibido una carta hasta el final del turno: habilidades (arriba, centrado) y escudo */
+.cd .flag.gain { bottom: auto; top: 16%; max-width: 94%; overflow: hidden; text-overflow: ellipsis; background: rgba(46, 160, 90, 0.92); color: #fff; font-size: 10px; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.35); }
+.cd .flag.shield { bottom: auto; top: 26px; left: 4px; transform: none; padding: 0 4px; background: rgba(58, 160, 255, 0.9); font-size: 12px; box-shadow: 0 0 8px rgba(58, 160, 255, 0.8); }
+.sfx-kw .chip { min-height: 40px; }

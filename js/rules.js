@@ -82,6 +82,8 @@ export function charsOf(S, c, getDef, statics = null) {
   if (!c) return r;
   for (const [k, n] of Object.entries(c.ctr || {})) if (n > 0 && KW_COUNTERS.includes(k.toLowerCase())) kw.add(k.toLowerCase());
   for (const k of c.gain || []) kw.add(k);
+  // «No se puede bloquear» dado hasta el final del turno (Acciones de un hechizo)
+  if ((c.gain || []).includes('unblockable')) r.unblockable = true;
   let dp = 0;
   let dt = 0;
   if (up && c.z === 'battlefield') {

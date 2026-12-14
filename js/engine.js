@@ -620,6 +620,8 @@ const splitPendingNames = (st) => [...new Set((st.dmgSplit?.need || []).filter((
 // Prioridad (settings.prio). Sin ella, lo que se lanza o se activa se resuelve al momento, sin esperar a que pasen
 // los demás. Las salas de la app empiezan sin prioridad (net.js); una partida sin el ajuste (las pruebas), con ella.
 export const prioOn = (st) => st.settings?.prio !== false;
+// Habilidades que se pueden dar a mano desde las «Acciones» de un hechizo (hasta el final del turno)
+export const GRANT_KW = ['indestructible', 'hexproof', 'unblockable', 'flying', 'trample', 'first strike', 'double strike', 'deathtouch', 'lifelink', 'vigilance', 'haste', 'menace', 'reach'];
 const isConnected = (ctx, pid) => !ctx.connected || ctx.connected(pid);
 
 // Da la prioridad al siguiente jugador que no haya pasado. Si todos han pasado, se resuelve la carta de arriba.
@@ -1669,6 +1671,7 @@ export function viewFor(st, pid) {
     combat: st.combat || null,
     stats: st.stats || null,
     fog: st.fog ?? null, // niebla de este turno (para la vista previa de los bloqueos)
+    shields: (st.shields || []).filter((x) => x.left > 0), // daño que se previene este turno (escudos): público
     combatFx: st.combatFx || null, // golpes del último combate (animación)
     dmgSplit: st.dmgSplit || null, // daño de combate por repartir (público: todos ven quién reparte)
     shuf: { ...(st.shuf || {}) }, // cuántas veces ha barajado cada jugador (animación; sin el orden)
@@ -2045,17 +2048,25 @@ const ACTIONS = {
     if (!c) return err(e);
     if (c.owner !== P.id && c.ctrl !== P.id) return err('Solo quien la lanzó puede usar sus acciones');
     const t = String(a.t || '');
-    const KIND = { damage: 'pc', destroy: 'c', exile: 'c', bounce: 'c', gain: 'p', lose: 'p', draw: 'p' };
+    const KIND = { damage: 'pc', destroy: 'c', exile: 'c', bounce: 'c', gain: 'p', lose: 'p', draw: 'p', grant: 'c', pump: 'c', shield: 'pc' };
     if (!KIND[t]) return err('Acción no válida');
     const ref = a.ref && (a.ref.p ? { p: String(a.ref.p) } : a.ref.c ? { c: String(a.ref.c) } : null);
     if (!ref || !KIND[t].includes(ref.p ? 'p' : 'c')) return err('Elige a quién afecta');
     const tg = ref.p ? player(st, ref.p) : st.cards[ref.c];
     if (!tg || (ref.p && tg.out) || (ref.c && tg.z !== 'battlefield')) return err('Ese objetivo ya no está');
-    const n = ['destroy', 'exile', 'bounce'].includes(t) ? 1 : clampInt(a.n, 0, 1, 99);
+    const n = ['destroy', 'exile', 'bounce', 'grant', 'pump', 'shield'].includes(t) ? 1 : clampInt(a.n, 0, 1, 99);
     if (!n) return err('Escribe cuánto');
+    // Habilidades hasta el final del turno (lo que entiende la app: se ven sobre la carta y cuentan en las reglas)
+    const kw = t === 'grant' ? [...new Set((Array.isArray(a.kw) ? a.kw : []).map(String))].filter((k) => GRANT_KW.includes(k)) : [];
+    if (t === 'grant' && !kw.length) return err('Elige qué habilidad gana');
+    const pp = clampInt(a.p, 0, -20, 20);
+    const tt = clampInt(a.tt, 0, -20, 20);
+    if (t === 'pump' && !pp && !tt) return err('Escribe cuánto cambia la fuerza o la resistencia');
+    if (['grant', 'pump'].includes(t) && !creatureNow(ctx.getDef(tg.def), tg)) return err('Solo a criaturas');
     if (t === 'damage' && ref.c && !creatureNow(ctx.getDef(tg.def), tg) && !/\b(Planeswalker|Battle)\b/.test(typeNow(ctx.getDef(tg.def), tg))) return err('Solo se hace daño a criaturas, planeswalkers y batallas');
     const wasOn = ref.c ? tg.z : null;
-    applyFx(st, { ctrl: P.id, src: c.iid, kind: 'spell', forced: true, fx: [{ t, n, tg: true, ref }] }, ctx);
+    const e2 = t === 'grant' ? { kw } : t === 'pump' ? { p: (pp < 0 ? '' : '+') + pp, tt: (tt < 0 ? '' : '+') + tt } : t === 'shield' ? { n: 'all' } : { n };
+    applyFx(st, { ctrl: P.id, src: c.iid, kind: 'spell', forced: true, fx: [{ t, tg: true, ref, ...e2 }] }, ctx);
     if (ref.p && t === 'lose' && tg.id !== P.id) statDamage(st, P.id, { p: tg }, n);
     if (ref.p && t === 'gain') statHeal(st, P.id, tg.id, n);
     if (ref.c && wasOn === 'battlefield' && tg.z !== 'battlefield' && ['destroy', 'exile', 'bounce'].includes(t)) {
