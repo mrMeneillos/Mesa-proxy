@@ -6,7 +6,7 @@ import { shuffle as shuf, clampInt } from './util.js';
 import { typeOf, nameOf, isPermanentType, loyaltyOf, isLand, isCreature, creatureNow, typeNow, crewOf } from './cardinfo.js';
 import { castEffects, activatedAbilities, triggeredAbilities, entersWith, describe, normText, kwName } from './effects.js';
 import { lethalOf, autoSplit, cleanPlan, splitTotal, splitWarnings } from './reparto.js';
-import { initStats, statTurn, statDamage, lifeSnap, statLife, statCount, statOut, statEnd, statRevive } from './stats.js';
+import { initStats, statTurn, statDamage, statHeal, lifeSnap, statLife, statCount, statOut, statEnd, statRevive } from './stats.js';
 import { emptyPool, parseCost, manaCostOf, manaSources, planPayment, allocate, costText, manaOptions, convokeApply, MANA, manaPain, commanderIdentity } from './mana.js';
 import { autoOn, rulesOn, fieldCards, fieldStatics, charsOf, sourceOf, canTarget, quality, qualityName, blockIssue, legendDupes, maxHand, spellCost, colorsOf, landIssues, castTiming, abilityTiming, attackIssues, tapIssues } from './rules.js';
 
@@ -2552,7 +2552,12 @@ const ACTIONS = {
     if (!T) return err('Jugador desconocido');
     const d = clampInt(a.d, 0, -999, 999);
     T.life += d;
-    log(st, '', { by: P.id, merge: `life:${P.id}:${T.id}`, d, fmt: (s) => `${T.name}: ${s > 0 ? '+' : ''}${s} vidas (queda en ${T.life})${P.id !== T.id ? ` — ${P.name}` : ''}.` });
+    // Quién se lo hace (opcional, para las estadísticas): un jugador de la partida, o él mismo
+    const S = a.src ? player(st, a.src) : null;
+    if (S && d < 0) statDamage(st, S.id, { p: T }, -d);
+    if (S && d > 0) statHeal(st, S.id, T.id, d);
+    const why = S ? (S.id === T.id ? ' (a sí mismo)' : d < 0 ? ` (daño de ${S.name})` : ` (le cura ${S.name})`) : '';
+    log(st, '', { by: P.id, merge: `life:${P.id}:${T.id}:${S?.id || ''}`, d, fmt: (s) => `${T.name}: ${s > 0 ? '+' : ''}${s} vidas${why} (queda en ${T.life})${P.id !== T.id ? ` — ${P.name}` : ''}.` });
   },
 
   stat(st, P, a) {

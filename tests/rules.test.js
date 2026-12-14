@@ -867,3 +867,20 @@ test('sin prioridad: lo que se lanza se resuelve al momento y el registro lleva 
   assert.equal(st.stack.length, 1);
   assert.equal(st.turn.prio, 'b');
 });
+
+test('vidas a mano con «¿Quién lo hace?»: cuenta como daño o curación de ese jugador', () => {
+  const st = setup();
+  ok(apply(st, 'b', { type: 'life', to: 'b', d: -3, src: 'a' }, ctx));
+  ok(apply(st, 'b', { type: 'life', to: 'b', d: -2, src: 'b' }, ctx));
+  ok(apply(st, 'a', { type: 'life', to: 'b', d: 4, src: 'a' }, ctx));
+  ok(apply(st, 'b', { type: 'life', to: 'b', d: -1 }, ctx));
+  const T = st.stats;
+  assert.ok(T, 'la partida debería tener estadísticas');
+  assert.equal(T.p.a.to.b, 3);
+  assert.equal(T.p.a.dmg, 3);
+  assert.equal(T.p.b.self, 2);
+  assert.equal(T.p.b.taken, 5);
+  assert.equal(T.p.a.heal.b, 4);
+  assert.equal(T.last.b, 'a');
+  assert.ok(st.log.some((e) => /daño de/.test(e.m || '')));
+});

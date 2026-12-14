@@ -4150,7 +4150,15 @@ SHEETS.pstats = {
       .join('')}</li>`;
     const cmds = Object.values(v.cards).filter((c) => c.cmd && c.owner !== p.id && c.def);
     const back = p.out && p.lost && R().isHost ? `<div class="check bad">${esc(p.id === v.me ? 'Has' : `${p.name} ha`)} perdido: ${esc(p.lost)}.<div class="actions"><button class="btn block" data-a="revive">Ha sido un error: devolver a la partida</button></div></div>` : p.out && p.lost ? `<p class="check bad">Ha perdido: ${esc(p.lost)}.</p>` : '';
+    // ¿Quién le quita o le da las vidas? (para las estadísticas: quién atacó más a quién). Se queda elegido
+    // mientras la hoja está abierta; «Sin indicar» no cuenta para nadie.
+    const who = (id, label) => `<button class="chip ${(sh.src || '') === id ? 'on' : ''}" data-a="lifeSrc" data-id="${esc(id)}" aria-pressed="${(sh.src || '') === id}">${label}</button>`;
+    const srcRow = v.players.length > 1 ? `<div class="life-src" role="group" aria-label="Quién lo hace"><span>¿Quién lo hace?</span>${who('', 'Sin indicar')}${v.players
+      .filter((o) => o.id !== p.id)
+      .map((o) => who(o.id, esc(o.id === v.me ? `${o.name} (tú)` : o.name)))
+      .join('')}${who(p.id, p.id === v.me ? 'Yo mismo' : 'Él mismo')}</div>` : '';
     return `${back}<div class="life-big ${p.life <= 0 ? 'dead' : ''}">${p.life}<small>vidas</small></div>
+      ${srcRow}
       <ul class="ctr-list">
         ${row('Vidas', 'life', p.life, [-5, -1, 1, 5])}
         ${row('Veneno', 'poison', p.poison)}
@@ -4163,8 +4171,14 @@ SHEETS.pstats = {
 A.pAdj = (ds) => {
   const pid = topSheet().pid;
   const d = parseInt(ds.d, 10);
-  if (ds.k === 'life') act({ type: 'life', to: pid, d });
+  if (ds.k === 'life') act({ type: 'life', to: pid, d, ...(topSheet().src ? { src: topSheet().src } : {}) });
   else act({ type: 'stat', to: pid, k: ds.k, d });
+};
+A.lifeSrc = (ds) => {
+  const sh = topSheet();
+  if (sh?.type !== 'pstats') return;
+  sh.src = ds.id || null;
+  renderSheet();
 };
 A.cmdAdj = (ds) => act({ type: 'cmdDmg', to: topSheet().pid, src: ds.src, d: parseInt(ds.d, 10) });
 A.revive = async () => {

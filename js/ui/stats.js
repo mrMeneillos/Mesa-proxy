@@ -102,6 +102,30 @@ function awards(v, s) {
   return out.length ? `<ul class="sc-awards">${out.join('')}</ul>` : '';
 }
 
+// ---------- quién dañó a quién ----------
+// Una barra por jugador con el daño que ha recibido, partida por colores según quién se lo hizo (también el que se
+// hizo a sí mismo). Cuenta el daño de las cartas y los cambios de vida a mano en los que se dijo quién fue.
+function dmgChart(v, s) {
+  const rows = s.rows.map((r) => {
+    const parts = s.rows.filter((a) => a.id !== r.id && a.to?.[r.id] > 0).map((a) => ({ id: a.id, n: a.to[r.id] }));
+    if (r.self > 0) parts.push({ id: r.id, n: r.self, self: true });
+    parts.sort((a, b) => b.n - a.n);
+    return { r, parts, total: parts.reduce((t, x) => t + x.n, 0) };
+  });
+  const max = Math.max(...rows.map((x) => x.total), 0);
+  if (!max) return '<p class="hint">Aún nadie ha hecho daño a nadie. Al quitar vidas a mano, elige «¿Quién lo hace?» para que cuente aquí.</p>';
+  const seg = (r, x) =>
+    `<span class="sd-seg ${x.self ? 'self' : ''}" style="flex:${x.n};--pc:${colorOf(v, x.id)}" title="${esc(x.self ? `${nameOf(v, r.id)} a sí mismo` : `${nameOf(v, x.id)} → ${nameOf(v, r.id)}`)}: ${x.n}">${x.n}</span>`;
+  const bars = rows
+    .map(
+      ({ r, parts, total }) => `<li><span class="sd-name" style="--pc:${colorOf(v, r.id)}">${esc(r.name)}</span><span class="sd-track"><span class="sd-bar" style="width:${(total / max) * 100}%">${parts.map((x) => seg(r, x)).join('')}</span></span><b class="sd-n">${total}</b></li>`
+    )
+    .join('');
+  const legend = s.rows.map((r) => `<span class="sd-key" style="--pc:${colorOf(v, r.id)}">${esc(r.name)}</span>`).join('');
+  const heals = s.rows.flatMap((a) => Object.entries(a.heal || {}).filter(([, n]) => n > 0).map(([to, n]) => `${esc(a.name)} → ${esc(nameOf(v, to))}: +${n}`));
+  return `<p class="hint">Daño recibido por cada jugador, según quién se lo hizo.</p><ul class="sc-dmg" role="list">${bars}</ul><p class="sd-legend">${legend}<span class="sd-key self">A sí mismo (rayado)</span></p>${heals.length ? `<p class="hint">Curaciones: ${heals.join(' · ')}</p>` : ''}`;
+}
+
 // ---------- una tarjeta por jugador ----------
 function playerCard(v, r, k) {
   const place = r.win ? '🏆 Gana' : r.out ? `${HOW[r.out.how] || 'eliminado'} · turno ${r.out.n}${r.out.by ? ` · por ${esc(nameOf(v, r.out.by))}` : ''}` : v.over ? `${k + 1}º` : 'Sigue en juego';
@@ -114,6 +138,7 @@ function playerCard(v, r, k) {
       ${st('Daño recibido', r.taken)}
       ${st('De comandante', r.cmd)}
       ${st('Vidas ganadas', r.gained)}
+      ${r.healed ? st('Vidas dadas a otros', r.healed) : ''}
       ${st('Daño a sí mismo', r.self)}
       ${st('Eliminaciones', r.kills)}
       ${st('Hechizos', r.spells)}
@@ -142,6 +167,6 @@ SHEETS.stats = {
       <p class="sc-big">${v.over ? (win ? `🏆 Gana ${esc(win.name)}` : 'Empate') : 'Partida en curso'}</p>
       <p class="hint">${fmtTime(s.ms)} · ${s.turns} turno${s.turns === 1 ? '' : 's'} (${Math.ceil(s.turns / Math.max(1, v.players.length))} ronda${Math.ceil(s.turns / Math.max(1, v.players.length)) === 1 ? '' : 's'})${s.first ? ` · empezó ${esc(nameOf(v, s.first))}` : ''}</p>
     </div>`;
-    return `${head}${awards(v, s)}<h4 class="grp">Vidas por turno</h4>${lifeChart(v, s, sh.pt)}<h4 class="grp">Jugadores</h4><div class="sc-ps">${s.rows.map((r, k) => playerCard(v, r, k)).join('')}</div>`;
+    return `${head}${awards(v, s)}<h4 class="grp">Vidas por turno</h4>${lifeChart(v, s, sh.pt)}${v.players.length > 1 ? `<h4 class="grp">Quién dañó a quién</h4>${dmgChart(v, s)}` : ''}<h4 class="grp">Jugadores</h4><div class="sc-ps">${s.rows.map((r, k) => playerCard(v, r, k)).join('')}</div>`;
   },
 };

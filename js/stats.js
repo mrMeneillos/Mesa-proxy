@@ -5,6 +5,7 @@
 //   t0, t1: inicio y fin (ms) · cur: { n, pid, t } turno en curso · turns: [{ n, pid, ms }] turnos acabados
 //   life: [{ n, l: { pid: vidas } }] vidas al empezar cada turno (y al final)
 //   p: { pid: { dmg, cmd, creat, taken, self, gained, lost, kills, spells, lands, drawn, tokens, deaths, to: { pid: daño } } }
+//   (cada p lleva también heal: { pid: vidas que le ha dado a ese jugador } y healed: total, de los cambios a mano)
 //   elim: { pid: { n, by, how, order } } · last: { pid: quién le hizo daño por última vez }
 // }
 
@@ -69,6 +70,15 @@ export function statLife(st, before) {
     if (d > 0) P(st, p.id).gained += d;
     else if (d < 0) P(st, p.id).lost -= d;
   }
+}
+
+// Vidas que `from` le da a otro jugador (cambio de vida a mano diciendo quién le cura)
+export function statHeal(st, from, toPid, n) {
+  if (!st.stats || !(n > 0) || !from || from === toPid) return;
+  const s = P(st, from);
+  s.healed = (s.healed || 0) + n;
+  s.heal ||= {};
+  s.heal[toPid] = (s.heal[toPid] || 0) + n;
 }
 
 export function statCount(st, pid, key, n = 1) {

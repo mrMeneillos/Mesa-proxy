@@ -2342,3 +2342,20 @@ body #sheet.pin .sheet { pointer-events: auto; position: fixed; right: auto; bot
 .prints-grid .pcard { display: flex; flex-direction: column; gap: 4px; min-height: 44px; padding: 4px; border-radius: 10px; border: 2px solid transparent; background: rgba(255, 255, 255, 0.04); color: inherit; font-size: 12px; text-align: center; cursor: pointer; }
 .prints-grid .pcard img { width: 100%; aspect-ratio: 488 / 680; object-fit: cover; border-radius: 4.75% / 3.4%; }
 .prints-grid .pcard.on { border-color: var(--accent, #3aa0ff); }
+
+/* ---------- ¿Quién lo hace? al cambiar vidas, y gráfico «Quién dañó a quién» ---------- */
+.life-src { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0; }
+.life-src > span { width: 100%; font-size: 13px; color: var(--muted); }
+.life-src .chip { min-height: 44px; }
+.sc-dmg { list-style: none; margin: 6px 0; padding: 0; display: grid; gap: 6px; }
+.sc-dmg li { display: grid; grid-template-columns: minmax(60px, 7em) 1fr auto; align-items: center; gap: 8px; }
+.sc-dmg .sd-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-left: 4px solid var(--pc); padding-left: 6px; font-size: 13px; }
+.sc-dmg .sd-track { min-width: 0; height: 22px; border-radius: 6px; background: rgba(255, 255, 255, 0.05); overflow: hidden; }
+.sc-dmg .sd-bar { display: flex; height: 100%; min-width: 4px; }
+.sc-dmg .sd-seg { display: grid; place-items: center; min-width: 0; overflow: hidden; background: var(--pc); color: #fff; font: 600 11px/1 system-ui, sans-serif; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6); }
+.sc-dmg .sd-seg + .sd-seg { border-left: 1px solid rgba(0, 0, 0, 0.35); }
+.sc-dmg .sd-seg.self, .sd-legend .sd-key.self::before { background: repeating-linear-gradient(135deg, var(--pc) 0 5px, rgba(0, 0, 0, 0.35) 5px 8px); }
+.sc-dmg .sd-n { font-variant-numeric: tabular-nums; }
+.sd-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 4px 0 8px; font-size: 12px; color: var(--muted); }
+.sd-legend .sd-key::before { content: ''; display: inline-block; width: 10px; height: 10px; margin-right: 5px; border-radius: 2px; background: var(--pc); vertical-align: -1px; }
+.sd-legend .sd-key.self { --pc: #8a94a8; }
