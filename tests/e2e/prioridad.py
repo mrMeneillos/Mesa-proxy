@@ -55,12 +55,28 @@ def run_prio(browser):
     luis.locator('.castbig [data-cb=acts]').click()
     luis.wait_for_selector('#sheet [data-a=sfxKind]')
     assert not luis.locator('.castbig').count()
+    # Dos a la vez: 2 de daño a Ana y una ficha para Ana
     luis.locator('#sheet [data-a=sfxKind][data-k=dmgP]').click()
-    luis.locator(f'#sheet [data-a=sfxTg][data-p="{ana_id}"]').click()
-    luis.locator('#sheet [data-a=sfxN][data-d="1"]').click()
+    luis.locator('#sheet [data-a=sfxKind][data-k=token]').click()
+    assert luis.locator('#sheet .sfx-b').count() == 2, 'deberían verse las dos acciones marcadas'
+    assert luis.locator('#sheet [data-a=sfxGo][disabled]').count(), 'sin objetivo no se puede aplicar'
+    luis.locator(f'#sheet .sfx-b >> nth=0 >> [data-a=sfxTg][data-p="{ana_id}"]').click()
+    luis.locator('#sheet .sfx-b >> nth=0 >> [data-a=sfxN][data-d="1"]').click()
+    luis.locator(f'#sheet .sfx-b >> nth=1 >> [data-a=sfxTg][data-p="{ana_id}"]').click()
+    toks0 = len(GF(ana)['zones'][ana_id]['battlefield'])
     luis.locator('#sheet [data-a=sfxGo]').click()
     until(lambda: player(ana, 'Ana')['life'] == life0 - 2, 6, 'las Acciones no hacen daño')
     until(lambda: GF(ana)['stats']['p'][pid_of(ana, 'Luis')]['to'].get(ana_id, 0) == dmg0 + 2, 6, 'el daño de las Acciones no cuenta en las estadísticas')
+    # Se abre la hoja de fichas (para Ana): una personalizada
+    luis.wait_for_selector('#sheet .tk-cu', timeout=5000)
+    assert 'Ana' in luis.locator('#sheet .sheet-h h2').first.inner_text()
+    luis.locator('#sheet .tk-cu summary').click()
+    luis.fill('#sheet .tk-cu [name=n]', 'Soldado')
+    luis.fill('#sheet .tk-cu [name=pt]', '1/1')
+    luis.locator('#sheet .tk-cu button.btn').click()
+    luis.locator('#sheet [data-a=tkGo]').click()
+    until(lambda: len(GF(ana)['zones'][ana_id]['battlefield']) == toks0 + 1, 6, 'no se crea la ficha para Ana')
+    # Se vuelve a las Acciones
     luis.wait_for_selector('#sheet .sfx-done li')
     luis.locator('#sheet [data-a=sfxEnd]').click()
     until(lambda: not luis.locator('#sheet [data-a=sfxKind]').count(), 4, '«Hecho» no cierra')

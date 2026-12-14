@@ -294,7 +294,7 @@ const thumb = (d) => {
 };
 
 SHEETS.tokens = {
-  title: () => 'Crear fichas',
+  title: (sh) => (sh.forPid && sh.forPid !== V()?.me ? `Crear fichas para ${V()?.players.find((p) => p.id === sh.forPid)?.name || ''}` : 'Crear fichas'),
   form: true,
   cls: () => (S.layout === 'tall' ? 'tk-sheet' : S.layout === 'wide' ? 'tk-sheet up' : 'modal tk-sheet'),
   html(sh) {
@@ -333,7 +333,7 @@ SHEETS.tokens = {
         <div class="tk-opts">
           <span class="tk-n"><button class="qty" data-a="tkN" data-d="-1" aria-label="Una menos" ${sh.n <= 1 ? 'disabled' : ''}>${ico('minus')}</button><b aria-label="Cantidad">${sh.n}</b><button class="qty" data-a="tkN" data-d="1" aria-label="Una más">${ico('plus')}</button></span>
           <label class="check-row"><input type="checkbox" data-ch="tkTap" ${sh.tapped ? 'checked' : ''}><span>Entra girada</span></label>
-          ${combat ? `<label class="check-row"><input type="checkbox" data-ch="tkAtt" ${sh.att ? 'checked' : ''}><span>Entra atacando</span></label>` : ''}
+          ${combat && !sh.forPid ? `<label class="check-row"><input type="checkbox" data-ch="tkAtt" ${sh.att ? 'checked' : ''}><span>Entra atacando</span></label>` : ''}
         </div>
         <button class="btn primary tk-go" data-a="tkGo" ${sel ? '' : 'disabled'}>${ico('tokenPlus')} Crear${sel ? ` ${sh.n}` : ''}</button>
       </div>`;
@@ -444,8 +444,9 @@ A.tkGo = async () => {
   if (!d) return toast('No se ha encontrado esa ficha', 'err');
   if (!d.custom) store.putCards([d]);
   store.set('tokRecent', pushRecent(recent(), d));
-  closeSheet(true);
-  act({ type: 'token', def: d, n: sh.n || 1, tapped: !!sh.tapped, attacking: !!(sh.att && inCombatMine()) });
+  // Desde las «Acciones» de un hechizo se vuelve a esa hoja; si no, se cierra todo
+  closeSheet(!sh.fromFx);
+  act({ type: 'token', def: d, n: sh.n || 1, tapped: !!sh.tapped, ...(sh.forPid ? { for: sh.forPid } : { attacking: !!(sh.att && inCombatMine()) }) });
 };
 // Desde la carta o la pila: «Crear sus fichas»
 A.gTokens = () => openSheet('tokens', { iid: topSheet()?.iid || null });

@@ -1580,9 +1580,10 @@ function showCast(e) {
   castEl.querySelector('[data-cb=close]')?.focus({ preventScroll: true });
 }
 // ---------- «Acciones» de un instantáneo o conjuro lanzado ----------
-// Quien lo lanzó elige qué hace (daño a un jugador o a una criatura, destruir, exiliar o devolver un permanente, ganar o
-// perder vidas, robar), a quién y cuánto. Se puede aplicar varias veces (p. ej. repartir daño) y cuenta para las
-// estadísticas. Las reglas no se bloquean: se avisa, como siempre.
+// Quien lo lanzó marca lo que hace (se pueden marcar varias: daño a un jugador o a una criatura, destruir, exiliar o
+// devolver un permanente, ganar o perder vidas, robar, crear fichas), y en cada una a quién y cuánto. «Aplicar» las
+// hace en orden; la ficha va la última, porque se elige en la hoja de fichas (con las de esta carta primero) y puede
+// ser para ti o para otro jugador. Cuenta para las estadísticas. Las reglas no se bloquean: se avisa, como siempre.
 const SFX = [
   { k: 'dmgP', t: 'damage', on: 'p', label: 'Daño a un jugador', n: true },
   { k: 'dmgC', t: 'damage', on: 'c', label: 'Daño a una criatura', n: true, cre: true },
@@ -1592,69 +1593,97 @@ const SFX = [
   { k: 'gain', t: 'gain', on: 'p', label: 'Ganar vidas', n: true },
   { k: 'lose', t: 'lose', on: 'p', label: 'Perder vidas', n: true },
   { k: 'draw', t: 'draw', on: 'p', label: 'Robar cartas', n: true },
+  { k: 'token', t: 'token', on: 'p', label: 'Crear ficha', n: true, me: true },
 ];
 function openSpellFx(iid) {
   const c = V()?.cards[iid];
   const d = c && def(c.def);
   if (!d) return;
-  openSheet('spellFx', { iid, name: nameOf(d, c.face || 0), k: null, ref: null, n: 1, done: [] });
+  openSheet('spellFx', { iid, name: nameOf(d, c.face || 0), sel: [], done: [] });
 }
+const sfxOf = (k) => SFX.find((x) => x.k === k);
 SHEETS.spellFx = {
   title: (sh) => `Acciones de ${sh.name}`,
   html(sh) {
     const v = V();
-    const a = SFX.find((x) => x.k === sh.k);
-    const chips = `<div class="sfx-acts" role="group" aria-label="Qué hace">${SFX.map((x) => `<button class="chip ${x.k === sh.k ? 'on' : ''}" data-a="sfxKind" data-k="${x.k}" aria-pressed="${x.k === sh.k}">${x.label}</button>`).join('')}</div>`;
-    if (!a) return `<p class="hint">¿Qué hace la carta?</p>${chips}${sfxDone(sh)}<div class="actions"><button class="btn block" data-a="sfxEnd">Hecho</button></div>`;
-    const same = (r) => sh.ref && (r.p ? sh.ref.p === r.p : sh.ref.c === r.c);
-    const opt = (r, label, sub) => `<button class="sfx-t ${same(r) ? 'on' : ''}" data-a="sfxTg" data-p="${esc(r.p || '')}" data-c="${esc(r.c || '')}" aria-pressed="${!!same(r)}"><b>${esc(label)}</b><small>${esc(sub)}</small></button>`;
-    let tgs = '';
-    if (a.on === 'p') tgs = v.players.filter((p) => !p.out).map((p) => opt({ p: p.id }, p.id === v.me ? 'Tú' : p.name, `${p.life} vidas`)).join('');
-    else
-      tgs = v.players
-        .flatMap((p) => v.zones[p.id].battlefield.map((i) => v.cards[i]))
-        .filter((c) => {
-          const d = c && def(c.def);
-          if (!d || (c.down && c.ctrl !== v.me)) return false;
-          return !a.cre || creatureNow(d, c) || /\b(Planeswalker|Battle)\b/.test(typeNow(d, c));
-        })
-        .map((c) => opt({ c: c.iid }, nameOf(def(c.def), c.face), c.ctrl === v.me ? 'tuya' : `de ${pl(c.ctrl)?.name || ''}`))
-        .join('');
-    const num = a.n ? `<div class="sfx-n"><span>${a.t === 'draw' ? 'Cartas' : a.t === 'damage' ? 'Daño' : 'Vidas'}</span><button class="qty" data-a="sfxN" data-d="-1" aria-label="Menos">−</button><b>${sh.n}</b><button class="qty" data-a="sfxN" data-d="1" aria-label="Más">+</button></div>` : '';
-    return `${chips}<h4 class="grp">${a.on === 'p' ? '¿A quién?' : '¿A qué permanente?'}</h4><div class="sfx-tgs">${tgs || '<p class="hint">No hay ninguno.</p>'}</div>${num}${sfxDone(sh)}
-      <div class="actions"><button class="btn primary" data-a="sfxGo" ${sh.ref ? '' : 'disabled'}>Aplicar</button><button class="btn" data-a="sfxEnd">Hecho</button></div>`;
+    const on = (k) => sh.sel.some((x) => x.k === k);
+    const chips = `<p class="hint">Marca todo lo que hace la carta (puedes marcar varias).</p><div class="sfx-acts" role="group" aria-label="Qué hace">${SFX.map(
+      (x) => `<button class="chip ${on(x.k) ? 'on' : ''}" data-a="sfxKind" data-k="${x.k}" aria-pressed="${on(x.k)}">${on(x.k) ? '✓ ' : ''}${x.label}</button>`
+    ).join('')}</div>`;
+    const block = (s, i) => {
+      const a = sfxOf(s.k);
+      const same = (r) => s.ref && (r.p ? s.ref.p === r.p : s.ref.c === r.c);
+      const opt = (r, label, sub) =>
+        `<button class="sfx-t ${same(r) ? 'on' : ''}" data-a="sfxTg" data-i="${i}" data-p="${esc(r.p || '')}" data-c="${esc(r.c || '')}" aria-pressed="${!!same(r)}"><b>${esc(label)}</b><small>${esc(sub)}</small></button>`;
+      let tgs = '';
+      if (a.on === 'p') tgs = v.players.filter((p) => !p.out).map((p) => opt({ p: p.id }, p.id === v.me ? 'Tú' : p.name, `${p.life} vidas`)).join('');
+      else
+        tgs = v.players
+          .flatMap((p) => v.zones[p.id].battlefield.map((x) => v.cards[x]))
+          .filter((c) => {
+            const d = c && def(c.def);
+            if (!d || (c.down && c.ctrl !== v.me)) return false;
+            return !a.cre || creatureNow(d, c) || /\b(Planeswalker|Battle)\b/.test(typeNow(d, c));
+          })
+          .map((c) => opt({ c: c.iid }, nameOf(def(c.def), c.face), c.ctrl === v.me ? 'tuya' : `de ${pl(c.ctrl)?.name || ''}`))
+          .join('');
+      const unit = a.t === 'draw' ? 'Cartas' : a.t === 'damage' ? 'Daño' : a.t === 'token' ? 'Fichas' : 'Vidas';
+      const num = a.n ? `<div class="sfx-n"><span>${unit}</span><button class="qty" data-a="sfxN" data-i="${i}" data-d="-1" aria-label="Menos">−</button><b>${s.n}</b><button class="qty" data-a="sfxN" data-i="${i}" data-d="1" aria-label="Más">+</button></div>` : '';
+      const q = a.t === 'token' ? '¿Para quién?' : a.on === 'p' ? '¿A quién?' : '¿A qué permanente?';
+      return `<section class="sfx-b"><h4 class="grp">${a.label} · ${q}</h4><div class="sfx-tgs">${tgs || '<p class="hint">No hay ninguno.</p>'}</div>${num}${a.t === 'token' ? '<p class="hint">La ficha la eliges al aplicar.</p>' : ''}</section>`;
+    };
+    const ready = sh.sel.length && sh.sel.every((s) => s.ref);
+    return `${chips}${sh.sel.map(block).join('')}${sfxDone(sh)}
+      <div class="actions"><button class="btn primary" data-a="sfxGo" ${ready ? '' : 'disabled'}>Aplicar${sh.sel.length > 1 ? ` (${sh.sel.length})` : ''}</button><button class="btn" data-a="sfxEnd">Hecho</button></div>`;
   },
 };
 const sfxDone = (sh) => (sh.done.length ? `<ul class="sfx-done">${sh.done.map((t) => `<li>✓ ${esc(t)}</li>`).join('')}</ul>` : '');
 A.sfxKind = (ds) => {
   const sh = topSheet();
-  sh.k = ds.k;
-  sh.ref = null;
-  sh.n = 1;
+  const i = sh.sel.findIndex((x) => x.k === ds.k);
+  if (i >= 0) sh.sel.splice(i, 1);
+  else {
+    // En el orden de la lista; la ficha, para ti si no dices otra cosa
+    sh.sel.push({ k: ds.k, ref: sfxOf(ds.k).me ? { p: V().me } : null, n: 1 });
+    sh.sel.sort((a, b) => SFX.findIndex((x) => x.k === a.k) - SFX.findIndex((x) => x.k === b.k));
+  }
   renderSheet();
 };
 A.sfxTg = (ds) => {
-  const sh = topSheet();
-  sh.ref = ds.p ? { p: ds.p } : { c: ds.c };
+  const s = topSheet().sel[+ds.i];
+  if (!s) return;
+  s.ref = ds.p ? { p: ds.p } : { c: ds.c };
   renderSheet();
 };
 A.sfxN = (ds) => {
-  const sh = topSheet();
-  sh.n = Math.max(1, Math.min(99, sh.n + parseInt(ds.d, 10)));
+  const s = topSheet().sel[+ds.i];
+  if (!s) return;
+  s.n = Math.max(1, Math.min(99, s.n + parseInt(ds.d, 10)));
   renderSheet();
 };
 A.sfxGo = async () => {
   const sh = topSheet();
-  const a = SFX.find((x) => x.k === sh.k);
-  if (!a || !sh.ref) return;
+  if (!sh?.sel.length || !sh.sel.every((s) => s.ref)) return;
   const v = V();
-  const who = sh.ref.p ? (sh.ref.p === v.me ? 'ti' : pl(sh.ref.p)?.name) : nameOf(def(v.cards[sh.ref.c]?.def), v.cards[sh.ref.c]?.face || 0);
-  // (si el anfitrión lo rechaza, sale su aviso como en cualquier acción)
-  await act({ type: 'spellFx', iid: sh.iid, t: a.t, n: sh.n, ref: sh.ref });
-  const top = topSheet();
-  if (top?.type !== 'spellFx') return;
-  top.done.push(a.n ? `${a.label}: ${sh.n} — ${who}` : `${a.label}: ${who}`);
-  top.ref = null;
+  const whoOf = (r) => (r.p ? (r.p === v.me ? 'ti' : pl(r.p)?.name) : nameOf(def(v.cards[r.c]?.def), v.cards[r.c]?.face || 0));
+  let tok = null;
+  // (si el anfitrión rechaza alguna, sale su aviso como en cualquier acción)
+  for (const s of sh.sel) {
+    const a = sfxOf(s.k);
+    if (a.t === 'token') {
+      tok = s;
+      continue;
+    }
+    await act({ type: 'spellFx', iid: sh.iid, t: a.t, n: s.n, ref: s.ref });
+    sh.done.push(a.n ? `${a.label}: ${s.n} — ${whoOf(s.ref)}` : `${a.label}: ${whoOf(s.ref)}`);
+  }
+  sh.sel = [];
+  if (tok) {
+    sh.done.push(`Crear ${tok.n === 1 ? 'una ficha' : `${tok.n} fichas`} para ${whoOf(tok.ref)} (elígela)`);
+    // Encima de esta hoja: al crearla se vuelve aquí
+    openSheet('tokens', { iid: sh.iid, forPid: tok.ref.p, n: tok.n, fromFx: true });
+    return;
+  }
   renderSheet();
 };
 A.sfxEnd = () => closeSheet();

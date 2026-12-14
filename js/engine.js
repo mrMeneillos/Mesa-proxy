@@ -2493,6 +2493,22 @@ const ACTIONS = {
     const d = ctx.addDef(a.def);
     if (!d) return err('Ficha no válida');
     const n = clampInt(a.n, 1, 1, 50);
+    // Para otro jugador (p. ej. un hechizo que da una ficha al jugador que recibe el efecto): suya desde que entra
+    const F = a.for && a.for !== P.id ? player(st, a.for) : null;
+    if (a.for && a.for !== P.id && (!F || F.out)) return err('Ese jugador ya no está en la partida');
+    if (F) {
+      for (let i = 0; i < n; i++) {
+        const c = mk(st, d.id, F.id, 'battlefield');
+        c.tok = true;
+        c.z = 'stackgone';
+        moveTo(st, c, 'battlefield', ctx, { ctrl: F.id });
+        if (a.tapped) c.tapped = true;
+      }
+      statCount(st, P.id, 'tokens', n);
+      const pt = d.power != null && d.toughness != null ? ` ${d.power}/${d.toughness}` : '';
+      log(st, `${P.name} crea ${n === 1 ? 'una ficha' : n + ' fichas'} de ${d.name}${pt} para ${F.name}${a.tapped ? (n === 1 ? ' (girada)' : ' (giradas)') : ''}.`, { by: P.id });
+      return;
+    }
     // «Entra atacando»: solo en el combate de tu turno (no se declaran: ni se giran ni disparan «al atacar»)
     const combat = ['combat', 'attack', 'block', 'damage'].includes(PHASES[st.turn.phase]?.k) && st.turn.active === P.id;
     const to = a.attacking && combat ? attackTarget(st, P, a.to, ctx) : null;

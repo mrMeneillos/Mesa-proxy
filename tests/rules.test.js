@@ -903,3 +903,14 @@ test('«Acciones» de un instantáneo ya lanzado: daño, destruir y ganar vidas 
   // Sin objetivo válido
   assert.ok(apply(st, 'a', { type: 'spellFx', iid: bolt, t: 'destroy', ref: { p: 'b' } }, ctx).ok === false);
 });
+
+test('fichas para otro jugador: son suyas y cuentan como creadas por quien lo hace', () => {
+  const st = setup();
+  const before = st.zones.b.battlefield.length;
+  ok(apply(st, 'a', { type: 'token', def: { id: 'tk-soldier', name: 'Soldier', type_line: 'Token Creature — Soldier', power: '1', toughness: '1', custom: true }, n: 2, for: 'b' }, ctx));
+  assert.equal(st.zones.b.battlefield.length, before + 2);
+  const t = st.cards[st.zones.b.battlefield.at(-1)];
+  assert.equal(t.ctrl, 'b');
+  assert.equal(t.owner, 'b');
+  assert.equal(st.stats.p.a.tokens, 2);
+});
