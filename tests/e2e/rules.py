@@ -1295,8 +1295,10 @@ with sync_playwright() as pw:
             tap_until_changes(a, a, 'Luis', '#sheet [data-a=pAdj][data-k=life][data-d="-5"]', 'life')
         until(lambda: player(a, 'Luis')['life'] <= 0, 6, 'Luis a 0')
         time.sleep(0.4)
-        assert not player(a, 'Luis')['out']
-        assert 'ha perdido (puede abandonar desde el menú)' in logs(a)
+        # Quedarse a 0 vidas se aplica siempre, también sin «Aplicar las reglas»: Luis pierde y gana Ana
+        until(lambda: player(a, 'Luis')['out'], 6, 'Luis debería perder a 0 vidas')
+        until(lambda: a.evaluate("window.__mesa.S.room.view.over?.winner") == pid_of(a, 'Ana'), 6, 'la partida debería acabar')
+        close_sheets(a)
         leave(a, [b])
 
     # ---------------------------------------------------------------- 4. Seis jugadores

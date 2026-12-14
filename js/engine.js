@@ -977,7 +977,9 @@ function keepLegend(st, pid, iids, keep, ctx) {
   log(st, `Regla de leyendas: ${pname(st, pid)} se queda con un ${nm}; ${gone.length === 1 ? 'el otro va' : `los otros ${gone.length} van`} al cementerio.`, { k: 'stack', by: pid });
 }
 
-// Fin de partida: 0 vidas, 10 contadores de veneno, 21 de daño de un comandante o robar con la biblioteca vacía
+// Fin de partida: 0 vidas, 10 contadores de veneno, 21 de daño de un comandante o robar con la biblioteca vacía.
+// Con 3 o más jugadores, quien pierde sale y la partida sigue con los demás (se salta su turno); acaba cuando queda
+// uno (gana) o ninguno (empate, si pierden a la vez).
 function lossCheck(st, ctx) {
   const losers = [];
   for (const p of st.players) {
@@ -988,7 +990,10 @@ function lossCheck(st, ctx) {
       delete p.lossWarned;
       continue;
     }
-    if (rulesOn(st.settings)) losers.push([p, why]);
+    // 0 vidas, 10 de veneno o 21 de un comandante: se pierde siempre, también con las reglas sin aplicar (si fue un
+    // error, el anfitrión lo devuelve a la partida desde sus contadores). Robar sin cartas solo se aplica con las
+    // reglas; si no, se avisa.
+    if (rulesOn(st.settings) || !p.drewEmpty || p.life <= 0 || p.poison >= 10 || cmd) losers.push([p, why]);
     else if (p.lossWarned !== why) {
       // Sin aplicar las reglas: solo se avisa (una vez)
       p.lossWarned = why;

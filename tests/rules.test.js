@@ -167,10 +167,11 @@ test('con «Aplicar las reglas» desactivado todo se avisa y se deja hacer', () 
   ok(apply(st, 'a', { type: 'cast', iid: give(st, 'a', 'murder', 'hand'), targets: [{ c: troll }] }, ctx));
   assert.ok(warned(st, /sin tener la prioridad; elige como objetivo a Hexproof Troll/));
   passAll(st);
+  // Quedarse a 0 vidas no es una regla que se avise: se pierde siempre (el anfitrión puede devolverlo a la partida)
   P(st, 'b').life = 0;
   ok(apply(st, 'a', { type: 'chat', text: 'hola' }, ctx));
-  assert.equal(P(st, 'b').out, false);
-  assert.ok(warned(st, /Luis se ha quedado en 0 vidas: ha perdido/));
+  assert.equal(P(st, 'b').out, true);
+  assert.deepEqual(st.over, { winner: 'a' });
 });
 
 // ---------- bloqueos ----------
@@ -913,4 +914,56 @@ test('fichas para otro jugador: son suyas y cuentan como creadas por quien lo ha
   assert.equal(t.ctrl, 'b');
   assert.equal(t.owner, 'b');
   assert.equal(st.stats.p.a.tokens, 2);
+});
+
+function setup3({ rules = true } = {}) {
+  const deck = { main: [{ id: 'mtn', n: 30 }] };
+  const seats = [{ id: 'a', name: 'Ana', deck }, { id: 'b', name: 'Luis', deck }, { id: 'c', name: 'Marta', deck }];
+  seed = 7;
+  const st = createGame({ settings: { life: 20, mana: false, rules }, seats, getDef, rng });
+  for (const s of seats) ok(apply(st, s.id, { type: 'keep', bottom: [] }, ctx));
+  st.turn.active = 'a';
+  st.turn.first = 'a';
+  return st;
+}
+
+test('fin de partida a 0 vidas con 2 jugadores, también con las reglas sin aplicar', () => {
+  for (const rules of [true, false]) {
+    const st = setup({ rules });
+    ok(apply(st, 'b', { type: 'life', to: 'b', d: -20 }, ctx));
+    assert.ok(P(st, 'b').out, `con rules=${rules} Luis debería perder`);
+    assert.deepEqual(st.over, { winner: 'a' });
+    assert.equal(st.stats.t1 != null, true);
+  }
+  // Por veneno y por daño en negativo
+  const st = setup({ rules: false });
+  ok(apply(st, 'a', { type: 'stat', to: 'b', k: 'poison', d: 10 }, ctx));
+  assert.deepEqual(st.over, { winner: 'a' });
+});
+
+test('con 3 jugadores: quien pierde sale, se salta su turno y gana el último', () => {
+  const st = setup3({ rules: false });
+  ok(apply(st, 'a', { type: 'life', to: 'b', d: -25, src: 'a' }, ctx));
+  assert.ok(P(st, 'b').out);
+  assert.equal(st.over, null, 'la partida sigue con 2');
+  assert.equal(st.stats.elim.b.by, 'a');
+  // El turno de Luis se salta
+  ok(apply(st, 'a', { type: 'endTurn' }, ctx));
+  assert.equal(st.turn.active, 'c');
+  // Marta pierde en su propio turno: gana Ana y no se rompe nada
+  ok(apply(st, 'c', { type: 'life', to: 'c', d: -20 }, ctx));
+  assert.deepEqual(st.over, { winner: 'a' });
+  // El anfitrión la devuelve: la partida sigue
+  ok(apply(st, 'a', { type: 'revive', pid: 'c' }, { ...ctx, isHost: () => true }));
+  assert.equal(st.over, null);
+  assert.ok(!P(st, 'c').out && P(st, 'c').life >= 1);
+});
+
+test('con 3 jugadores: si los dos últimos pierden a la vez, es empate', () => {
+  const st = setup3();
+  ok(apply(st, 'a', { type: 'life', to: 'c', d: -20 }, ctx));
+  P(st, 'a').life = 0;
+  P(st, 'b').life = 0;
+  ok(apply(st, 'a', { type: 'life', to: 'a', d: 0 }, ctx));
+  assert.deepEqual(st.over, { winner: null });
 });
