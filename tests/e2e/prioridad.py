@@ -1,7 +1,8 @@
 """Sala sin prioridad (lo normal en la app): Ana en el PC (anfitriona) y Luis en el móvil girado.
 · Luis lanza Lightning Bolt: se resuelve al momento (la pila queda vacía, nadie tiene la prioridad).
 · Ana ve la carta en grande con «Luis lanza Lightning Bolt» y su texto, hasta cerrarla (botón, clic fuera o Esc).
-· Luis también la ve, porque es un instantáneo; si lanza una criatura, solo la ven los demás.
+· Luis también la ve, porque es un instantáneo, con «Acciones»: 2 de daño a Ana que cuentan en las estadísticas.
+· Si lanza una criatura, solo la ven los demás.
 Uso: python3 tests/e2e/prioridad.py (con los servidores de prueba en marcha, como run.py).
 """
 import os
@@ -46,8 +47,23 @@ def run_prio(browser):
     shot(ana, 'prioridad-carta')
     ana.locator('.castbig [data-cb=close]').click()
     until(lambda: not ana.locator('.castbig').count(), 4, 'el botón no la cierra')
-    luis.keyboard.press('Escape')
-    until(lambda: not luis.locator('.castbig').count(), 4, 'Esc no la cierra')
+    # «Acciones» (solo para quien la lanzó): 2 de daño más a Ana, que cuentan para las estadísticas
+    assert not ana.locator('.castbig [data-cb=acts]').count(), 'los demás no tienen «Acciones»'
+    ana_id = pid_of(ana, 'Ana')
+    life0 = player(ana, 'Ana')['life']
+    dmg0 = (GF(ana)['stats']['p'][pid_of(ana, 'Luis')]['to'] or {}).get(ana_id, 0)
+    luis.locator('.castbig [data-cb=acts]').click()
+    luis.wait_for_selector('#sheet [data-a=sfxKind]')
+    assert not luis.locator('.castbig').count()
+    luis.locator('#sheet [data-a=sfxKind][data-k=dmgP]').click()
+    luis.locator(f'#sheet [data-a=sfxTg][data-p="{ana_id}"]').click()
+    luis.locator('#sheet [data-a=sfxN][data-d="1"]').click()
+    luis.locator('#sheet [data-a=sfxGo]').click()
+    until(lambda: player(ana, 'Ana')['life'] == life0 - 2, 6, 'las Acciones no hacen daño')
+    until(lambda: GF(ana)['stats']['p'][pid_of(ana, 'Luis')]['to'].get(ana_id, 0) == dmg0 + 2, 6, 'el daño de las Acciones no cuenta en las estadísticas')
+    luis.wait_for_selector('#sheet .sfx-done li')
+    luis.locator('#sheet [data-a=sfxEnd]').click()
+    until(lambda: not luis.locator('#sheet [data-a=sfxKind]').count(), 4, '«Hecho» no cierra')
     # Un permanente: lo ven los demás, pero quien lo lanza no
     bear = put(ana, 'Luis', 'Grizzly Bears', 'hand')
     close_sheets(luis)

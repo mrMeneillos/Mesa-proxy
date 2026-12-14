@@ -884,3 +884,22 @@ test('vidas a mano con «¿Quién lo hace?»: cuenta como daño o curación de e
   assert.equal(T.last.b, 'a');
   assert.ok(st.log.some((e) => /daño de/.test(e.m || '')));
 });
+
+test('«Acciones» de un instantáneo ya lanzado: daño, destruir y ganar vidas cuentan para las estadísticas', () => {
+  const st = setup();
+  const bolt = give(st, 'a', 'bolt', 'graveyard');
+  const bear = give(st, 'b', 'bear');
+  ok(apply(st, 'a', { type: 'spellFx', iid: bolt, t: 'damage', n: 3, ref: { p: 'b' } }, ctx));
+  assert.equal(st.players.find((p) => p.id === 'b').life, 17);
+  assert.equal(st.stats.p.a.to.b, 3);
+  ok(apply(st, 'a', { type: 'spellFx', iid: bolt, t: 'destroy', ref: { c: bear } }, ctx));
+  assert.equal(st.cards[bear].z, 'graveyard');
+  assert.equal(st.stats.p.a.removed, 1);
+  assert.equal(st.stats.p.a.rem.b, 1);
+  ok(apply(st, 'a', { type: 'spellFx', iid: bolt, t: 'gain', n: 2, ref: { p: 'a' } }, ctx));
+  assert.equal(st.players.find((p) => p.id === 'a').life, 22);
+  // Solo quien la lanzó
+  assert.ok(apply(st, 'b', { type: 'spellFx', iid: bolt, t: 'damage', n: 1, ref: { p: 'a' } }, ctx).ok === false);
+  // Sin objetivo válido
+  assert.ok(apply(st, 'a', { type: 'spellFx', iid: bolt, t: 'destroy', ref: { p: 'b' } }, ctx).ok === false);
+});

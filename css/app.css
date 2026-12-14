@@ -2355,3 +2355,16 @@ body #sheet.pin .sheet { pointer-events: auto; position: fixed; right: auto; bot
 .sc-sankey .sk-tot { fill: var(--muted, #9aa8c4); font-weight: 400; }
 .sc-sankey .sk-n { fill: #fff; font: 600 12px system-ui, sans-serif; text-anchor: middle; paint-order: stroke; stroke: rgba(0, 0, 0, 0.55); stroke-width: 3px; pointer-events: none; }
 .sc-sankey .sk-h { fill: var(--muted, #9aa8c4); font: 12px system-ui, sans-serif; }
+
+/* ---------- «Acciones» de un instantáneo o conjuro lanzado ---------- */
+.castbig .cb-acts { gap: 10px; }
+.sfx-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+.sfx-acts .chip { min-height: 44px; }
+.sfx-tgs { flex: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
+.sfx-acts, .sfx-n, .sfx-done { flex: none; }
+.sfx-t { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-height: 44px; padding: 6px 10px; border-radius: 10px; border: 2px solid rgba(255, 255, 255, 0.12); background: rgba(255, 255, 255, 0.04); color: inherit; text-align: left; cursor: pointer; }
+.sfx-t small { color: var(--muted); font-size: 12px; }
+.sfx-t.on { border-color: var(--accent, #3aa0ff); background: rgba(58, 160, 255, 0.15); }
+.sfx-n { display: flex; align-items: center; gap: 8px; margin: 10px 0; }
+.sfx-n b { min-width: 2ch; text-align: center; font-size: 18px; }
+.sfx-done { margin: 8px 0; padding-left: 0; list-style: none; color: #8fe0a8; font-size: 14px; }

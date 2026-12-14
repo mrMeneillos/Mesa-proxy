@@ -1558,9 +1558,17 @@ function showCast(e) {
   castEl.innerHTML = `<div class="cb-box">
       <p class="cb-who"><b>${who}</b> ${mine ? 'lanzado' : 'lanza'} <b>${esc(nm)}</b>${more}</p>
       <div class="cb-main">${img}<div class="cb-txt">${cardTextHtml(d, castFace(e))}</div></div>
-      <div class="cb-acts"><button class="btn primary" data-cb="close">${castQ.length ? 'Siguiente' : 'Cerrar'}</button></div>
+      <div class="cb-acts">${mine && e.cast.iid && castNonPerm(e) ? `<button class="btn" data-cb="acts">Acciones</button>` : ''}<button class="btn primary" data-cb="close">${castQ.length ? 'Siguiente' : 'Cerrar'}</button></div>
     </div>`;
   castEl.addEventListener('click', (ev) => {
+    // «Acciones»: aplicar a mano lo que hace la carta (cuenta para las estadísticas)
+    if (ev.target.closest('[data-cb=acts]')) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      const iid = e.cast.iid;
+      closeCast(false);
+      return openSpellFx(iid);
+    }
     // Cierra el botón o un clic fuera del cuadro; dentro (p. ej. «Texto oficial en inglés») no
     if (ev.target.closest('[data-cb=close]') || !ev.target.closest('.cb-box')) {
       ev.preventDefault();
@@ -1571,6 +1579,86 @@ function showCast(e) {
   document.body.appendChild(castEl);
   castEl.querySelector('[data-cb=close]')?.focus({ preventScroll: true });
 }
+// ---------- «Acciones» de un instantáneo o conjuro lanzado ----------
+// Quien lo lanzó elige qué hace (daño a un jugador o a una criatura, destruir, exiliar o devolver un permanente, ganar o
+// perder vidas, robar), a quién y cuánto. Se puede aplicar varias veces (p. ej. repartir daño) y cuenta para las
+// estadísticas. Las reglas no se bloquean: se avisa, como siempre.
+const SFX = [
+  { k: 'dmgP', t: 'damage', on: 'p', label: 'Daño a un jugador', n: true },
+  { k: 'dmgC', t: 'damage', on: 'c', label: 'Daño a una criatura', n: true, cre: true },
+  { k: 'destroy', t: 'destroy', on: 'c', label: 'Destruir un permanente' },
+  { k: 'exile', t: 'exile', on: 'c', label: 'Exiliar un permanente' },
+  { k: 'bounce', t: 'bounce', on: 'c', label: 'Devolver a la mano' },
+  { k: 'gain', t: 'gain', on: 'p', label: 'Ganar vidas', n: true },
+  { k: 'lose', t: 'lose', on: 'p', label: 'Perder vidas', n: true },
+  { k: 'draw', t: 'draw', on: 'p', label: 'Robar cartas', n: true },
+];
+function openSpellFx(iid) {
+  const c = V()?.cards[iid];
+  const d = c && def(c.def);
+  if (!d) return;
+  openSheet('spellFx', { iid, name: nameOf(d, c.face || 0), k: null, ref: null, n: 1, done: [] });
+}
+SHEETS.spellFx = {
+  title: (sh) => `Acciones de ${sh.name}`,
+  html(sh) {
+    const v = V();
+    const a = SFX.find((x) => x.k === sh.k);
+    const chips = `<div class="sfx-acts" role="group" aria-label="Qué hace">${SFX.map((x) => `<button class="chip ${x.k === sh.k ? 'on' : ''}" data-a="sfxKind" data-k="${x.k}" aria-pressed="${x.k === sh.k}">${x.label}</button>`).join('')}</div>`;
+    if (!a) return `<p class="hint">¿Qué hace la carta?</p>${chips}${sfxDone(sh)}<div class="actions"><button class="btn block" data-a="sfxEnd">Hecho</button></div>`;
+    const same = (r) => sh.ref && (r.p ? sh.ref.p === r.p : sh.ref.c === r.c);
+    const opt = (r, label, sub) => `<button class="sfx-t ${same(r) ? 'on' : ''}" data-a="sfxTg" data-p="${esc(r.p || '')}" data-c="${esc(r.c || '')}" aria-pressed="${!!same(r)}"><b>${esc(label)}</b><small>${esc(sub)}</small></button>`;
+    let tgs = '';
+    if (a.on === 'p') tgs = v.players.filter((p) => !p.out).map((p) => opt({ p: p.id }, p.id === v.me ? 'Tú' : p.name, `${p.life} vidas`)).join('');
+    else
+      tgs = v.players
+        .flatMap((p) => v.zones[p.id].battlefield.map((i) => v.cards[i]))
+        .filter((c) => {
+          const d = c && def(c.def);
+          if (!d || (c.down && c.ctrl !== v.me)) return false;
+          return !a.cre || creatureNow(d, c) || /\b(Planeswalker|Battle)\b/.test(typeNow(d, c));
+        })
+        .map((c) => opt({ c: c.iid }, nameOf(def(c.def), c.face), c.ctrl === v.me ? 'tuya' : `de ${pl(c.ctrl)?.name || ''}`))
+        .join('');
+    const num = a.n ? `<div class="sfx-n"><span>${a.t === 'draw' ? 'Cartas' : a.t === 'damage' ? 'Daño' : 'Vidas'}</span><button class="qty" data-a="sfxN" data-d="-1" aria-label="Menos">−</button><b>${sh.n}</b><button class="qty" data-a="sfxN" data-d="1" aria-label="Más">+</button></div>` : '';
+    return `${chips}<h4 class="grp">${a.on === 'p' ? '¿A quién?' : '¿A qué permanente?'}</h4><div class="sfx-tgs">${tgs || '<p class="hint">No hay ninguno.</p>'}</div>${num}${sfxDone(sh)}
+      <div class="actions"><button class="btn primary" data-a="sfxGo" ${sh.ref ? '' : 'disabled'}>Aplicar</button><button class="btn" data-a="sfxEnd">Hecho</button></div>`;
+  },
+};
+const sfxDone = (sh) => (sh.done.length ? `<ul class="sfx-done">${sh.done.map((t) => `<li>✓ ${esc(t)}</li>`).join('')}</ul>` : '');
+A.sfxKind = (ds) => {
+  const sh = topSheet();
+  sh.k = ds.k;
+  sh.ref = null;
+  sh.n = 1;
+  renderSheet();
+};
+A.sfxTg = (ds) => {
+  const sh = topSheet();
+  sh.ref = ds.p ? { p: ds.p } : { c: ds.c };
+  renderSheet();
+};
+A.sfxN = (ds) => {
+  const sh = topSheet();
+  sh.n = Math.max(1, Math.min(99, sh.n + parseInt(ds.d, 10)));
+  renderSheet();
+};
+A.sfxGo = async () => {
+  const sh = topSheet();
+  const a = SFX.find((x) => x.k === sh.k);
+  if (!a || !sh.ref) return;
+  const v = V();
+  const who = sh.ref.p ? (sh.ref.p === v.me ? 'ti' : pl(sh.ref.p)?.name) : nameOf(def(v.cards[sh.ref.c]?.def), v.cards[sh.ref.c]?.face || 0);
+  // (si el anfitrión lo rechaza, sale su aviso como en cualquier acción)
+  await act({ type: 'spellFx', iid: sh.iid, t: a.t, n: sh.n, ref: sh.ref });
+  const top = topSheet();
+  if (top?.type !== 'spellFx') return;
+  top.done.push(a.n ? `${a.label}: ${sh.n} — ${who}` : `${a.label}: ${who}`);
+  top.ref = null;
+  renderSheet();
+};
+A.sfxEnd = () => closeSheet();
+
 // El texto traducido llega más tarde: se actualiza al repintar
 afterRender.push(() => {
   if (!castEl || !castCur) return;

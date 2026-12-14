@@ -1918,7 +1918,7 @@ const ACTIONS = {
       extra = tax ? ` desde la zona de mando (impuesto de comandante: +${tax})` : ' desde la zona de mando';
     } else if (from !== 'hand') extra = ` desde ${from === 'library' ? 'la biblioteca' : 'el ' + ZONE_NAMES[from]}`;
     const how = sc.notes.filter((n) => !/^impuesto/.test(n));
-    log(st, `${P.name} lanza ${nameFor(st, c, ctx)}${extra}${how.length ? ` con ${how.join(', ')}` : ''}${payTxt ? ` (${payTxt})` : ''}${it.fxText ? `: ${it.fxText}` : ''}.`, { k: 'stack', by: P.id, ...(c.down ? {} : { cast: { def: c.def, face: c.face || 0 } }) });
+    log(st, `${P.name} lanza ${nameFor(st, c, ctx)}${extra}${how.length ? ` con ${how.join(', ')}` : ''}${payTxt ? ` (${payTxt})` : ''}${it.fxText ? `: ${it.fxText}` : ''}.`, { k: 'stack', by: P.id, ...(c.down ? {} : { cast: { def: c.def, face: c.face || 0, iid: c.iid } }) });
     afterStackAdd(st, P.id, ctx);
   },
 
@@ -2030,6 +2030,37 @@ const ACTIONS = {
     st.stack.push({ sid: 's' + st.nid++, kind, src: a.iid || null, srcName: srcName || 'efecto', ctrl: P.id, text });
     log(st, `${P.name} pone en la pila ${kind === 'trigger' ? 'un disparo' : 'una habilidad'} de ${srcName || 'un efecto'}: ${short(text)}`, { k: 'stack', by: P.id });
     afterStackAdd(st, P.id, ctx);
+  },
+
+  // «Acciones» de un instantáneo o conjuro ya lanzado: quien lo lanzó aplica a mano lo que hace la carta (daño a un
+  // jugador o a una criatura, destruir, exiliar o devolver un permanente, ganar o perder vidas, robar). Pasa por los
+  // mismos efectos que la resolución automática, así que cuenta para las estadísticas (daño, quién elimina a quién…).
+  spellFx(st, P, a, ctx) {
+    const [c, e] = cardFor(st, P, a.iid);
+    if (!c) return err(e);
+    if (c.owner !== P.id && c.ctrl !== P.id) return err('Solo quien la lanzó puede usar sus acciones');
+    const t = String(a.t || '');
+    const KIND = { damage: 'pc', destroy: 'c', exile: 'c', bounce: 'c', gain: 'p', lose: 'p', draw: 'p' };
+    if (!KIND[t]) return err('Acción no válida');
+    const ref = a.ref && (a.ref.p ? { p: String(a.ref.p) } : a.ref.c ? { c: String(a.ref.c) } : null);
+    if (!ref || !KIND[t].includes(ref.p ? 'p' : 'c')) return err('Elige a quién afecta');
+    const tg = ref.p ? player(st, ref.p) : st.cards[ref.c];
+    if (!tg || (ref.p && tg.out) || (ref.c && tg.z !== 'battlefield')) return err('Ese objetivo ya no está');
+    const n = ['destroy', 'exile', 'bounce'].includes(t) ? 1 : clampInt(a.n, 0, 1, 99);
+    if (!n) return err('Escribe cuánto');
+    if (t === 'damage' && ref.c && !creatureNow(ctx.getDef(tg.def), tg) && !/\b(Planeswalker|Battle)\b/.test(typeNow(ctx.getDef(tg.def), tg))) return err('Solo se hace daño a criaturas, planeswalkers y batallas');
+    const wasOn = ref.c ? tg.z : null;
+    applyFx(st, { ctrl: P.id, src: c.iid, kind: 'spell', forced: true, fx: [{ t, n, tg: true, ref }] }, ctx);
+    if (ref.p && t === 'lose' && tg.id !== P.id) statDamage(st, P.id, { p: tg }, n);
+    if (ref.p && t === 'gain') statHeal(st, P.id, tg.id, n);
+    if (ref.c && wasOn === 'battlefield' && tg.z !== 'battlefield' && ['destroy', 'exile', 'bounce'].includes(t)) {
+      statCount(st, P.id, 'removed');
+      if (st.stats && tg.ctrl !== P.id) {
+        const s = (st.stats.p[P.id].rem ||= {});
+        s[tg.ctrl] = (s[tg.ctrl] || 0) + 1;
+      }
+    }
+    checkState(st, ctx);
   },
 
   // Decidir un disparo pendiente: objetivos, X, efectos marcados... o no usarlo (skip)
