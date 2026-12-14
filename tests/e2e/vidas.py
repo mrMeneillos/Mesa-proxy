@@ -1,7 +1,7 @@
 """Vidas a mano con «¿Quién lo hace?» y el gráfico «Quién dañó a quién» de las estadísticas.
 · Luis (móvil) se quita 5 vidas diciendo que se las quita Ana: cuenta como daño de Ana a Luis.
 · La elección se queda mientras la hoja está abierta; «Yo mismo» cuenta como daño a sí mismo.
-· En las estadísticas, la barra de Luis muestra los 6 puntos de daño recibido.
+· En las estadísticas, el diagrama de Sankey une a Ana con Luis (5) y a Luis consigo mismo (1).
 Uso: python3 tests/e2e/vidas.py (con los servidores de prueba en marcha, como run.py).
 """
 import os
@@ -37,9 +37,13 @@ def run_vidas(browser):
     close_sheets(luis)
     # El gráfico en las estadísticas
     ana.evaluate("import('./js/ui/core.js').then((m) => m.A.statsOpen())")
-    ana.wait_for_selector('#sheet .sc-dmg li', timeout=5000)
-    t = ana.locator('#sheet .sc-dmg').inner_text()
-    assert 'Luis' in t and '6' in t, t
+    ana.wait_for_selector('#sheet .sc-sankey svg', timeout=5000)
+    assert ana.locator('#sheet .sc-sankey .sk-band').count() == 2, 'debería haber 2 bandas (Ana → Luis y Luis a sí mismo)'
+    assert ana.locator('#sheet .sc-sankey .sk-band.self').count() == 1
+    t = ana.locator('#sheet .sc-sankey svg').get_attribute('aria-label')
+    assert 'Ana a Luis 5' in t and 'Luis a sí mismo 1' in t, t
+    w = ana.evaluate("document.querySelector('#sheet .sc-sankey svg').getBoundingClientRect().width")
+    assert w > 200, w
     shot(ana, 'vidas-quien')
     for p in PS:
         p.context.close()

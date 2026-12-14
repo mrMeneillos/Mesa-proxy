@@ -102,28 +102,79 @@ function awards(v, s) {
   return out.length ? `<ul class="sc-awards">${out.join('')}</ul>` : '';
 }
 
-// ---------- quién dañó a quién ----------
-// Una barra por jugador con el daño que ha recibido, partida por colores según quién se lo hizo (también el que se
-// hizo a sí mismo). Cuenta el daño de las cartas y los cambios de vida a mano en los que se dijo quién fue.
+// ---------- quién dañó a quién (diagrama de Sankey) ----------
+// A la izquierda, quién hace el daño; a la derecha, quién lo recibe. Cada banda une a dos jugadores y es tan gruesa
+// como el daño (el que uno se hace a sí mismo, rayada). Cuenta el daño de las cartas y los cambios de vida a mano en
+// los que se dijo quién fue. SVG hecho a mano: se escala con el ancho de la hoja.
 function dmgChart(v, s) {
-  const rows = s.rows.map((r) => {
-    const parts = s.rows.filter((a) => a.id !== r.id && a.to?.[r.id] > 0).map((a) => ({ id: a.id, n: a.to[r.id] }));
-    if (r.self > 0) parts.push({ id: r.id, n: r.self, self: true });
-    parts.sort((a, b) => b.n - a.n);
-    return { r, parts, total: parts.reduce((t, x) => t + x.n, 0) };
-  });
-  const max = Math.max(...rows.map((x) => x.total), 0);
-  if (!max) return '<p class="hint">Aún nadie ha hecho daño a nadie. Al quitar vidas a mano, elige «¿Quién lo hace?» para que cuente aquí.</p>';
-  const seg = (r, x) =>
-    `<span class="sd-seg ${x.self ? 'self' : ''}" style="flex:${x.n};--pc:${colorOf(v, x.id)}" title="${esc(x.self ? `${nameOf(v, r.id)} a sí mismo` : `${nameOf(v, x.id)} → ${nameOf(v, r.id)}`)}: ${x.n}">${x.n}</span>`;
-  const bars = rows
-    .map(
-      ({ r, parts, total }) => `<li><span class="sd-name" style="--pc:${colorOf(v, r.id)}">${esc(r.name)}</span><span class="sd-track"><span class="sd-bar" style="width:${(total / max) * 100}%">${parts.map((x) => seg(r, x)).join('')}</span></span><b class="sd-n">${total}</b></li>`
-    )
+  const links = [];
+  for (const a of s.rows) {
+    for (const b of s.rows) {
+      const n = a.id === b.id ? a.self || 0 : a.to?.[b.id] || 0;
+      if (n > 0) links.push({ from: a.id, to: b.id, n, self: a.id === b.id });
+    }
+  }
+  const total = links.reduce((t, l) => t + l.n, 0);
+  if (!total) return '<p class="hint">Aún nadie ha hecho daño a nadie. Al quitar vidas a mano, elige «¿Quién lo hace?» para que cuente aquí.</p>';
+  const W = 640;
+  const NW = 14; // ancho de los nodos
+  const GAP = 14; // hueco entre nodos
+  const LX = 150; // x de los nodos de la izquierda
+  const RX = W - 150 - NW; // x de los de la derecha
+  const outOf = (id) => links.filter((l) => l.from === id).reduce((t, l) => t + l.n, 0);
+  const inOf = (id) => links.filter((l) => l.to === id).reduce((t, l) => t + l.n, 0);
+  const left = s.rows.filter((r) => outOf(r.id) > 0);
+  const right = s.rows.filter((r) => inOf(r.id) > 0);
+  const nMax = Math.max(left.length, right.length);
+  const H = Math.max(160, Math.min(420, 70 * nMax));
+  const k = (H - GAP * (nMax - 1)) / Math.max(...[left, right].map((side, i) => side.reduce((t, r) => t + (i ? inOf(r.id) : outOf(r.id)), 0)));
+  const place = (side, val) => {
+    const used = side.reduce((t, r) => t + val(r.id) * k, 0) + GAP * (side.length - 1);
+    let y = (H - used) / 2;
+    return Object.fromEntries(
+      side.map((r) => {
+        const h = val(r.id) * k;
+        const o = { y, h, off: 0 };
+        y += h + GAP;
+        return [r.id, o];
+      })
+    );
+  };
+  const L = place(left, outOf);
+  const R = place(right, inOf);
+  // Bandas: en cada nodo, de la más gruesa a la más fina
+  links.sort((a, b) => b.n - a.n);
+  const mx = (LX + NW + RX) / 2;
+  const bands = links
+    .map((l) => {
+      const h = l.n * k;
+      const y0 = L[l.from].y + L[l.from].off;
+      const y1 = R[l.to].y + R[l.to].off;
+      L[l.from].off += h;
+      R[l.to].off += h;
+      const x0 = LX + NW;
+      const x1 = RX;
+      const d = `M${x0},${y0} C${mx},${y0} ${mx},${y1} ${x1},${y1} L${x1},${y1 + h} C${mx},${y1 + h} ${mx},${y0 + h} ${x0},${y0 + h} Z`;
+      const tip = l.self ? `${nameOf(v, l.from)} a sí mismo: ${l.n}` : `${nameOf(v, l.from)} → ${nameOf(v, l.to)}: ${l.n}`;
+      return `<path class="sk-band ${l.self ? 'self' : ''}" d="${d}" fill="${l.self ? 'url(#sk-self)' : colorOf(v, l.from)}"><title>${esc(tip)}</title></path>${
+        h >= 14 ? `<text class="sk-n" x="${mx}" y="${(y0 + y1) / 2 + h / 2 + 4}">${l.n}</text>` : ''
+      }`;
+    })
     .join('');
-  const legend = s.rows.map((r) => `<span class="sd-key" style="--pc:${colorOf(v, r.id)}">${esc(r.name)}</span>`).join('');
+  const node = (r, o, x, val, side) => {
+    const ty = o.y + o.h / 2 + 4;
+    const tx = side === 'l' ? x - 8 : x + NW + 8;
+    return `<rect x="${x}" y="${o.y}" width="${NW}" height="${Math.max(2, o.h)}" rx="3" fill="${colorOf(v, r.id)}"/><text class="sk-name" x="${tx}" y="${ty}" text-anchor="${side === 'l' ? 'end' : 'start'}">${esc(r.name)} <tspan class="sk-tot">${val}</tspan></text>`;
+  };
+  const nodes = left.map((r) => node(r, L[r.id], LX, outOf(r.id), 'l')).join('') + right.map((r) => node(r, R[r.id], RX, inOf(r.id), 'r')).join('');
   const heals = s.rows.flatMap((a) => Object.entries(a.heal || {}).filter(([, n]) => n > 0).map(([to, n]) => `${esc(a.name)} → ${esc(nameOf(v, to))}: +${n}`));
-  return `<p class="hint">Daño recibido por cada jugador, según quién se lo hizo.</p><ul class="sc-dmg" role="list">${bars}</ul><p class="sd-legend">${legend}<span class="sd-key self">A sí mismo (rayado)</span></p>${heals.length ? `<p class="hint">Curaciones: ${heals.join(' · ')}</p>` : ''}`;
+  const desc = links.map((l) => (l.self ? `${nameOf(v, l.from)} a sí mismo ${l.n}` : `${nameOf(v, l.from)} a ${nameOf(v, l.to)} ${l.n}`)).join('; ');
+  return `<p class="hint">A la izquierda, quién hace el daño; a la derecha, quién lo recibe. Las bandas son tan gruesas como el daño.</p>
+    <figure class="sc-sankey"><svg viewBox="0 0 ${W} ${H + 24}" role="img" aria-label="${esc(`Quién dañó a quién: ${desc}`)}">
+      <defs><pattern id="sk-self" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="8" height="8" fill="#8a94a8"/><rect width="3" height="8" fill="rgba(0,0,0,.35)"/></pattern></defs>
+      <text class="sk-h" x="${LX + NW / 2}" y="${H + 20}" text-anchor="middle">Hace</text><text class="sk-h" x="${RX + NW / 2}" y="${H + 20}" text-anchor="middle">Recibe</text>
+      <g>${bands}</g><g>${nodes}</g>
+    </svg></figure>${heals.length ? `<p class="hint">Curaciones: ${heals.join(' · ')}</p>` : ''}`;
 }
 
 // ---------- una tarjeta por jugador ----------

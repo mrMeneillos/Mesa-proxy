@@ -2343,19 +2343,15 @@ body #sheet.pin .sheet { pointer-events: auto; position: fixed; right: auto; bot
 .prints-grid .pcard img { width: 100%; aspect-ratio: 488 / 680; object-fit: cover; border-radius: 4.75% / 3.4%; }
 .prints-grid .pcard.on { border-color: var(--accent, #3aa0ff); }
 
-/* ---------- ¿Quién lo hace? al cambiar vidas, y gráfico «Quién dañó a quién» ---------- */
+/* ---------- ¿Quién lo hace? al cambiar vidas, y diagrama «Quién dañó a quién» ---------- */
 .life-src { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0; }
 .life-src > span { width: 100%; font-size: 13px; color: var(--muted); }
 .life-src .chip { min-height: 44px; }
-.sc-dmg { list-style: none; margin: 6px 0; padding: 0; display: grid; gap: 6px; }
-.sc-dmg li { display: grid; grid-template-columns: minmax(60px, 7em) 1fr auto; align-items: center; gap: 8px; }
-.sc-dmg .sd-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-left: 4px solid var(--pc); padding-left: 6px; font-size: 13px; }
-.sc-dmg .sd-track { min-width: 0; height: 22px; border-radius: 6px; background: rgba(255, 255, 255, 0.05); overflow: hidden; }
-.sc-dmg .sd-bar { display: flex; height: 100%; min-width: 4px; }
-.sc-dmg .sd-seg { display: grid; place-items: center; min-width: 0; overflow: hidden; background: var(--pc); color: #fff; font: 600 11px/1 system-ui, sans-serif; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6); }
-.sc-dmg .sd-seg + .sd-seg { border-left: 1px solid rgba(0, 0, 0, 0.35); }
-.sc-dmg .sd-seg.self, .sd-legend .sd-key.self::before { background: repeating-linear-gradient(135deg, var(--pc) 0 5px, rgba(0, 0, 0, 0.35) 5px 8px); }
-.sc-dmg .sd-n { font-variant-numeric: tabular-nums; }
-.sd-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 4px 0 8px; font-size: 12px; color: var(--muted); }
-.sd-legend .sd-key::before { content: ''; display: inline-block; width: 10px; height: 10px; margin-right: 5px; border-radius: 2px; background: var(--pc); vertical-align: -1px; }
-.sd-legend .sd-key.self { --pc: #8a94a8; }
+.sc-sankey { margin: 6px 0 10px; }
+.sc-sankey svg { display: block; width: 100%; height: auto; max-height: 460px; overflow: visible; }
+.sc-sankey .sk-band { opacity: 0.62; transition: opacity 0.15s; }
+.sc-sankey .sk-band:hover { opacity: 0.95; }
+.sc-sankey .sk-name { fill: var(--ink, #e8eefc); font: 600 14px system-ui, sans-serif; }
+.sc-sankey .sk-tot { fill: var(--muted, #9aa8c4); font-weight: 400; }
+.sc-sankey .sk-n { fill: #fff; font: 600 12px system-ui, sans-serif; text-anchor: middle; paint-order: stroke; stroke: rgba(0, 0, 0, 0.55); stroke-width: 3px; pointer-events: none; }
+.sc-sankey .sk-h { fill: var(--muted, #9aa8c4); font: 12px system-ui, sans-serif; }

@@ -227,7 +227,7 @@ python3 tests/e2e/charla.py    # chat de voz (micrófono simulado), chat de text
 python3 tests/e2e/rivales.py   # PC: mulligan con 3 rivales, cuadrícula de rivales, sus cartas en grande y doble clic para girar
 python3 tests/e2e/prioridad.py   # sala sin prioridad: se resuelve al momento y la carta lanzada se ve en grande
 python3 tests/e2e/imagenes.py    # cambiar la imagen de una carta del mazo por otra de sus impresiones
-python3 tests/e2e/vidas.py       # vidas a mano con «¿Quién lo hace?» y el gráfico «Quién dañó a quién»
+python3 tests/e2e/vidas.py       # vidas a mano con «¿Quién lo hace?» y el diagrama de Sankey «Quién dañó a quién»
 ```
 
 `mesa3d.py` espía los mensajes que llega a cada móvil y comprueba que barajar no envía el orden, que en una partida a 4 nadie recibe cartas ocultas de otro, que los contadores de las pilas son correctos tras mover cartas, que al pasar el ratón por una carta pagable se elevan la carta y sus fuentes (y con una no pagable, nada), los dos toques del móvil, las fichas de los rivales, el rival ampliado y que nada desborda. `partec.py` comprueba que todos ven el mismo color de reverso y el mismo tapete para cada jugador, que una imagen subida no viaja nunca, que el aviso del comandante llega a todos y que al revelar una carta (a todos o a uno) solo la reciben quienes deben.
